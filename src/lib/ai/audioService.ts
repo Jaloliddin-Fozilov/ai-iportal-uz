@@ -4,7 +4,7 @@ import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
 
 export interface TranscribeResult {
   text: string;
-  provider: 'elevenlabs' | 'groq';
+  provider: 'gigaam' | 'elevenlabs' | 'groq';
   language?: string;
   duration?: number;
 }
@@ -98,8 +98,9 @@ async function cleanTranscription(rawText: string): Promise<string> {
 
 /**
  * Speech-to-Text (STT) Audio Transcription Engine
- * Powered by Groq Whisper Large-v3 with Multilingual Code-Switching & Uzbek Precision Pipeline
- * 100% Free, Unlimited, Multi-Lingual (Uzbek, Russian, English, Kazakh, etc.)
+ * Primary: GigaAM Multilingual Conformer CTC Microservice (Local, 100% Native Uzbek/Russian/English, Free & Unlimited)
+ * Fallback 1: ElevenLabs Scribe v1
+ * Fallback 2: Groq Whisper Large-v3 with Multilingual Cleaner
  */
 export async function transcribeAudio(params: {
   buffer: Buffer;
@@ -111,10 +112,43 @@ export async function transcribeAudio(params: {
   const { buffer, filename = 'audio.mp3', mimeType = 'audio/mpeg', language, prompt } = params;
   const uint8 = new Uint8Array(buffer);
 
+  // -------------------------------------------------------------
+  // TIER 1: Local GigaAM Multilingual Conformer Engine (Native Uzbek, Russian & English)
+  // -------------------------------------------------------------
+  const gigaAmUrl = process.env.GIGAAM_STT_URL || 'http://127.0.0.1:8005/transcribe';
+  try {
+    const gigaFd = new FormData();
+    const blob = new Blob([uint8], { type: mimeType });
+    gigaFd.append('file', blob, filename);
+
+    const resGiga = await fetch(gigaAmUrl, {
+      method: 'POST',
+      body: gigaFd,
+      signal: AbortSignal.timeout(15000),
+    });
+
+    if (resGiga.ok) {
+      const dataGiga = await resGiga.json();
+      const textGiga = (dataGiga.text || '').trim();
+      if (textGiga) {
+        return {
+          text: textGiga,
+          provider: 'gigaam',
+          language: dataGiga.language || 'auto',
+        };
+      }
+    } else {
+      const errText = await resGiga.text().catch(() => '');
+      console.warn(`[AudioService] GigaAM STT error (status ${resGiga.status}):`, errText);
+    }
+  } catch (gigaErr: any) {
+    console.warn('[AudioService] GigaAM microservice unreachable or timed out, trying fallbacks:', gigaErr?.message);
+  }
+
   const groqKey = LoadBalancer.selectKey('groq');
   const fallbackKey = groqKey?.key || process.env.GROQ_API_KEY || process.env.GROQ_API_KEYS?.split(',')[0] || '';
 
-  // Tier 1: ElevenLabs Scribe v1 Engine (State-of-the-art native Uzbek, Russian, English & code-switching)
+  // Tier 2: ElevenLabs Scribe v1 Engine (State-of-the-art native Uzbek, Russian, English & code-switching)
   const elevenKeys = getElevenLabsApiKeys();
   for (const elevenKey of elevenKeys) {
     try {
