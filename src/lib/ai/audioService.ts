@@ -97,10 +97,38 @@ async function cleanTranscription(rawText: string): Promise<string> {
 }
 
 /**
- * Speech-to-Text (STT) Audio Transcription Engine
- * Primary: GigaAM Multilingual Conformer CTC Microservice (Local, 100% Native Uzbek/Russian/English, Free & Unlimited)
- * Fallback 1: ElevenLabs Scribe v1
- * Fallback 2: Groq Whisper Large-v3 with Multilingual Cleaner
+ * Helper to query local GigaAM Multilingual Conformer Microservice
+ */
+async function transcribeWithGigaAM(uint8: Uint8Array, mimeType: string, filename: string): Promise<string | null> {
+  const gigaAmUrl = process.env.GIGAAM_STT_URL || 'http://127.0.0.1:8005/transcribe';
+  try {
+    const gigaFd = new FormData();
+    const blob = new Blob([uint8 as any], { type: mimeType });
+    gigaFd.append('file', blob, filename);
+
+    const resGiga = await fetch(gigaAmUrl, {
+      method: 'POST',
+      body: gigaFd,
+      signal: AbortSignal.timeout(15000),
+    });
+
+    if (resGiga.ok) {
+      const dataGiga = await resGiga.json();
+      return (dataGiga.text || '').trim() || null;
+    }
+  } catch (err: any) {
+    console.warn('[AudioService] GigaAM microservice request failed:', err?.message);
+  }
+  return null;
+}
+
+/**
+ * Speech-to-Text (STT) Universal Multilingual Audio Transcription Engine
+ * - Tier 1: ElevenLabs Scribe v1 (Universal SOTA for 99+ languages: Uzbek, Russian, English, Kazakh, etc.)
+ * - Tier 2: Groq Whisper Large-v3 with Smart Language Router:
+ *     - If detected language is English, Russian, German, French, Spanish, etc. -> Return pristine native text directly.
+ *     - If detected language is Uzbek (or Turkic/Central Asian misclassification) -> Route to Local GigaAM Multilingual for flawless Uzbek Latin.
+ * - Tier 3: Local GigaAM Multilingual Conformer Engine (Resident local microservice fallback)
  */
 export async function transcribeAudio(params: {
   buffer: Buffer;
@@ -113,42 +141,8 @@ export async function transcribeAudio(params: {
   const uint8 = new Uint8Array(buffer);
 
   // -------------------------------------------------------------
-  // TIER 1: Local GigaAM Multilingual Conformer Engine (Native Uzbek, Russian & English)
+  // TIER 1: ElevenLabs Scribe v1 (Universal Multilingual Precision SOTA)
   // -------------------------------------------------------------
-  const gigaAmUrl = process.env.GIGAAM_STT_URL || 'http://127.0.0.1:8005/transcribe';
-  try {
-    const gigaFd = new FormData();
-    const blob = new Blob([uint8], { type: mimeType });
-    gigaFd.append('file', blob, filename);
-
-    const resGiga = await fetch(gigaAmUrl, {
-      method: 'POST',
-      body: gigaFd,
-      signal: AbortSignal.timeout(15000),
-    });
-
-    if (resGiga.ok) {
-      const dataGiga = await resGiga.json();
-      const textGiga = (dataGiga.text || '').trim();
-      if (textGiga) {
-        return {
-          text: textGiga,
-          provider: 'gigaam',
-          language: dataGiga.language || 'auto',
-        };
-      }
-    } else {
-      const errText = await resGiga.text().catch(() => '');
-      console.warn(`[AudioService] GigaAM STT error (status ${resGiga.status}):`, errText);
-    }
-  } catch (gigaErr: any) {
-    console.warn('[AudioService] GigaAM microservice unreachable or timed out, trying fallbacks:', gigaErr?.message);
-  }
-
-  const groqKey = LoadBalancer.selectKey('groq');
-  const fallbackKey = groqKey?.key || process.env.GROQ_API_KEY || process.env.GROQ_API_KEYS?.split(',')[0] || '';
-
-  // Tier 2: ElevenLabs Scribe v1 Engine (State-of-the-art native Uzbek, Russian, English & code-switching)
   const elevenKeys = getElevenLabsApiKeys();
   for (const elevenKey of elevenKeys) {
     try {
@@ -166,7 +160,7 @@ export async function transcribeAudio(params: {
           'xi-api-key': elevenKey,
         },
         body: elevenFd,
-        signal: AbortSignal.timeout(20000),
+        signal: AbortSignal.timeout(15000),
       });
 
       if (resEleven.ok) {
@@ -181,134 +175,142 @@ export async function transcribeAudio(params: {
         }
       } else {
         const errBody = await resEleven.text().catch(() => '');
-        console.warn(`[AudioService] ElevenLabs key ...${elevenKey.slice(-6)} returned status ${resEleven.status}:`, errBody);
+        console.warn(`[AudioService] ElevenLabs key returned status ${resEleven.status}:`, errBody);
       }
     } catch (scribeErr: any) {
-      console.warn('[AudioService] ElevenLabs Scribe failed, trying next key or fallback:', scribeErr?.message);
+      console.warn('[AudioService] ElevenLabs Scribe attempt failed, falling back:', scribeErr?.message);
     }
   }
 
-  try {
-    // If caller explicitly passed a language (e.g. 'ru', 'en', 'uz', 'kk')
-    if (language && language !== 'auto') {
-      const formData = new FormData();
-      const blob = new Blob([uint8], { type: mimeType });
-      formData.append('file', blob, filename);
-      formData.append('model', 'whisper-large-v3');
-      formData.append('language', language);
-      if (prompt) formData.append('prompt', prompt);
+  // -------------------------------------------------------------
+  // TIER 2: Groq Whisper Large-v3 with Smart Language Router
+  // -------------------------------------------------------------
+  const groqKey = LoadBalancer.selectKey('groq');
+  const fallbackKey = groqKey?.key || process.env.GROQ_API_KEY || process.env.GROQ_API_KEYS?.split(',')[0] || '';
 
-      const res = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
+  if (fallbackKey) {
+    try {
+      // Step 1: Automatic Language Detection pass with verbose_json
+      const autoFd = new FormData();
+      const blob = new Blob([uint8], { type: mimeType });
+      autoFd.append('file', blob, filename);
+      autoFd.append('model', 'whisper-large-v3');
+      autoFd.append('response_format', 'verbose_json');
+      if (language && language !== 'auto' && language !== 'multilingual') {
+        autoFd.append('language', language);
+      }
+      if (prompt) {
+        autoFd.append('prompt', prompt);
+      }
+
+      const resAuto = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
         method: 'POST',
         headers: {
           'Authorization': `Bearer ${fallbackKey}`,
         },
-        body: formData,
-        signal: AbortSignal.timeout(30000),
+        body: autoFd,
+        signal: AbortSignal.timeout(20000),
       });
 
-      if (res.ok) {
-        const data = await res.json();
+      if (resAuto.ok) {
+        const dataAuto = await resAuto.json();
         if (groqKey) CircuitBreaker.recordKeySuccess(groqKey);
-        const rawText = (data.text || '').trim();
-        const cleanedText = language === 'uz' ? await cleanTranscription(rawText) : rawText;
-        return {
-          text: cleanedText,
-          provider: 'groq',
-          language,
-        };
-      }
-    }
 
-    const MULTILINGUAL_WHISPER_PROMPT =
-      "Multilingual mixed speech in English, Russian, Uzbek: I need, привет, как дела, va undan keyin soat sakkizda ishga ketaman.";
+        const detectedLang = (dataAuto.language || '').toLowerCase();
+        let rawText = (dataAuto.text || '').trim();
 
-    // Step 1: Automatic Language Detection pass with code-switching seed prompt
-    const autoFd = new FormData();
-    const blob = new Blob([uint8], { type: mimeType });
-    autoFd.append('file', blob, filename);
-    autoFd.append('model', 'whisper-large-v3');
-    autoFd.append('response_format', 'verbose_json');
-    autoFd.append('prompt', MULTILINGUAL_WHISPER_PROMPT);
+        const hasArabic = /[\u0600-\u06FF]/.test(rawText);
+        const isEnglish = detectedLang === 'english' || detectedLang === 'en';
+        const isRussian = detectedLang === 'russian' || detectedLang === 'ru';
+        const isMajorInternational = [
+          'english', 'russian', 'german', 'french', 'spanish', 'italian',
+          'chinese', 'japanese', 'korean', 'portuguese', 'polish', 'dutch', 'ukrainian'
+        ].includes(detectedLang);
 
-    const resAuto = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${fallbackKey}`,
-      },
-      body: autoFd,
-      signal: AbortSignal.timeout(30000),
-    });
-
-    if (resAuto.ok) {
-      const dataAuto = await resAuto.json();
-      if (groqKey) CircuitBreaker.recordKeySuccess(groqKey);
-      const detectedLang = (dataAuto.language || '').toLowerCase();
-      let rawText = (dataAuto.text || '').trim();
-
-      const hasArabic = /[\u0600-\u06FF]/.test(rawText);
-      const hasCyrillic = /[а-яё]/i.test(rawText);
-      const hasLatin = /[a-z]/i.test(rawText);
-      const isMixed = hasCyrillic && hasLatin;
-      const isPureRussian = (detectedLang === 'russian' || hasCyrillic) && !hasLatin && !hasArabic;
-      const isPureEnglish = (detectedLang === 'english' || detectedLang === 'german' || detectedLang === 'french') && hasLatin && !hasCyrillic && !hasArabic;
-
-      // Pure Russian or English is returned directly without hallucination
-      if (isPureRussian && rawText) {
-        return {
-          text: rawText,
-          provider: 'groq',
-          language: 'ru',
-        };
-      }
-      if (isPureEnglish && rawText) {
-        return {
-          text: rawText,
-          provider: 'groq',
-          language: detectedLang || 'en',
-        };
-      }
-
-      // Step 2: For pure Uzbek or regional speech (or if Arabic script artifacts appeared), run targeted Uzbek pass
-      if (!isMixed && (hasArabic || (detectedLang !== 'russian' && detectedLang !== 'english'))) {
-        const uzFd = new FormData();
-        uzFd.append('file', new Blob([uint8], { type: mimeType }), filename);
-        uzFd.append('model', 'whisper-large-v3');
-        uzFd.append('language', 'uz');
-        uzFd.append('prompt', "O'zbekiston Respublikasi Toshkent shahri. Ertaga soat 8:00 da uyg'onib, yarim soat trenirovka qilib, 20 minut choy ichib, bir soatdan ishga ketishim kerak.");
-
-        const resUz = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
-          method: 'POST',
-          headers: {
-            'Authorization': `Bearer ${fallbackKey}`,
-          },
-          body: uzFd,
-          signal: AbortSignal.timeout(30000),
-        });
-
-        if (resUz.ok) {
-          const dataUz = await resUz.json();
-          if (dataUz.text && dataUz.text.trim()) {
-            rawText = dataUz.text.trim();
-          }
+        // 1. If pure English: return directly! Zero Cyrillic!
+        if (isEnglish && rawText) {
+          return {
+            text: rawText,
+            provider: 'groq',
+            language: 'en',
+          };
         }
+
+        // 2. If pure Russian: return directly!
+        if (isRussian && rawText && !hasArabic) {
+          return {
+            text: rawText,
+            provider: 'groq',
+            language: 'ru',
+          };
+        }
+
+        // 3. If any other major international language without Arabic artifacts: return directly!
+        if (isMajorInternational && rawText && !hasArabic) {
+          return {
+            text: rawText,
+            provider: 'groq',
+            language: detectedLang,
+          };
+        }
+
+        // 4. If Central Asian / Turkic / Uzbek speech:
+        // Whisper frequently misclassifies Uzbek as Azerbaijani, Kazakh, Uyghur, or Kyrgyz with phonetic distortions.
+        // For Uzbek accuracy, prioritize local GigaAM Multilingual Conformer!
+        const isCentralAsianOrUzbek =
+          detectedLang === 'uzbek' ||
+          detectedLang === 'azerbaijani' ||
+          detectedLang === 'kazakh' ||
+          detectedLang === 'kyrgyz' ||
+          detectedLang === 'uyghur' ||
+          detectedLang === 'tajik' ||
+          detectedLang === 'persian' ||
+          detectedLang === 'turkish' ||
+          hasArabic;
+
+        if (isCentralAsianOrUzbek) {
+          const gigaText = await transcribeWithGigaAM(uint8, mimeType, filename);
+          if (gigaText) {
+            return {
+              text: gigaText,
+              provider: 'gigaam',
+              language: 'uz',
+            };
+          }
+
+          // If GigaAM unavailable, clean Whisper text with Qwen
+          const cleanedText = await cleanTranscription(rawText);
+          return {
+            text: cleanedText,
+            provider: 'groq',
+            language: 'uz',
+          };
+        }
+
+        return {
+          text: rawText,
+          provider: 'groq',
+          language: detectedLang || 'auto',
+        };
       }
-
-      // Step 3: Polish Uzbek or mixed speech with strict non-substituting cleaner
-      const cleanedText = await cleanTranscription(rawText);
-      return {
-        text: cleanedText,
-        provider: 'groq',
-        language: isMixed ? 'mixed' : 'uz',
-      };
+    } catch (groqErr: any) {
+      console.warn('[AudioService] Groq Whisper failed, trying local fallback:', groqErr?.message);
     }
-
-    const errText = await resAuto.text().catch(() => '');
-    throw new Error(`STT transkripsiya xatosi (HTTP ${resAuto.status}): ${errText}`);
-  } catch (err: any) {
-    if (groqKey) CircuitBreaker.recordKeyFailure(groqKey, 500, err.message);
-    throw new Error(`Audio transkripsiyasida xatolik: ${err.message}`);
   }
+
+  // -------------------------------------------------------------
+  // TIER 3: Local GigaAM Multilingual Fallback
+  // -------------------------------------------------------------
+  const localGigaText = await transcribeWithGigaAM(uint8, mimeType, filename);
+  if (localGigaText) {
+    return {
+      text: localGigaText,
+      provider: 'gigaam',
+      language: 'auto',
+    };
+  }
+
+  throw new Error('Audio transkripsiyasida xatolik: Barcha STT provayderlari band yoki ulanib bo\'lmadi.');
 }
 
 /**

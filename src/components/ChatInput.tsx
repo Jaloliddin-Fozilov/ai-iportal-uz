@@ -391,7 +391,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
         {isTranscribing && (
           <div className="flex items-center gap-2 px-3.5 py-2 mb-2 rounded-2xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold animate-pulse">
             <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-600" />
-            <span>Audio o'zbek tilida matnga aylantirilmoqda (STT)...</span>
+            <span>Audio matnga aylantirilmoqda (STT)...</span>
           </div>
         )}
 
