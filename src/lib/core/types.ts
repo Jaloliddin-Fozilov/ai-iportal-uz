@@ -78,6 +78,9 @@ export type ProviderId =
   | 'cloudflare' 
   | 'huggingface'
   | 'elevenlabs'
+  | 'siliconflow'
+  | 'pollinations'
+  | 'fal'
   | 'microsoft';
 
 export interface AIModelMeta {

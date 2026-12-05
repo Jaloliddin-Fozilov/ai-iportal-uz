@@ -378,7 +378,11 @@ export const ClusterMeshModal: React.FC<ClusterMeshModalProps> = ({ isOpen, onCl
                     <option value="openrouter">OpenRouter Free Tier</option>
                     <option value="mistral">Mistral AI Free</option>
                     <option value="cloudflare">Cloudflare Workers AI</option>
-                    <option value="huggingface">Hugging Face Serverless</option>
+                    <option value="huggingface">Hugging Face (Video & Vision)</option>
+                    <option value="siliconflow">SiliconFlow AI (Media & LLM)</option>
+                    <option value="pollinations">Pollinations Gen AI</option>
+                    <option value="fal">fal.ai Media GPU</option>
+                    <option value="elevenlabs">ElevenLabs Audio</option>
                   </select>
 
                   <input

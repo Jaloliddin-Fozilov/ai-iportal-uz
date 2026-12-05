@@ -263,6 +263,22 @@ export async function POST(req: NextRequest) {
             method = 'GET';
             probeUrl = 'https://api.elevenlabs.io/v1/user/subscription';
             probeHeaders = { 'xi-api-key': k.key };
+          } else if (k.provider === 'huggingface') {
+            method = 'GET';
+            probeUrl = 'https://huggingface.co/api/whoami-v2';
+            probeHeaders = { 'Authorization': `Bearer ${k.key}` };
+          } else if (k.provider === 'siliconflow') {
+            method = 'GET';
+            probeUrl = 'https://api.siliconflow.com/v1/models?sub_type=text-to-image';
+            probeHeaders = { 'Authorization': `Bearer ${k.key}` };
+          } else if (k.provider === 'pollinations') {
+            method = 'GET';
+            probeUrl = 'https://gen.pollinations.ai/account/balance';
+            probeHeaders = { 'Authorization': `Bearer ${k.key}` };
+          } else if (k.provider === 'fal') {
+            method = 'GET';
+            probeUrl = 'https://rest.alpha.fal.ai/tokens/current';
+            probeHeaders = { 'Authorization': `Key ${k.key}` };
           } else {
             method = 'GET';
             probeUrl = 'https://api.cloudflare.com/client/v4/user/tokens/verify';
@@ -309,6 +325,28 @@ export async function POST(req: NextRequest) {
                 }
               }
             } catch (e) {}
+          } else if (k.provider === 'pollinations' && res.ok) {
+            try {
+              const polData = JSON.parse(await res.clone().text());
+              const bal = Number(polData?.balance ?? polData?.accountBalance?.total ?? 0);
+              realQuota.limitRequests = 500;
+              realQuota.remainingRequests = bal > 0 ? 500 : 0;
+              realQuota.limitTokens = 100;
+              realQuota.remainingTokens = Math.max(0, Math.round(bal * 100));
+              if (bal <= 0) {
+                realQuota.isRateLimited = true;
+                realQuota.errorMessage = 'Pollen balansi tugagan';
+              }
+            } catch (e) {}
+          } else if (k.provider === 'huggingface' && res.ok) {
+            try {
+              await res.clone().text();
+              realQuota.limitRequests = 1000;
+              realQuota.remainingRequests = 1000;
+            } catch (e) {}
+          } else if (k.provider === 'siliconflow' && res.ok) {
+            realQuota.limitRequests = 500;
+            realQuota.remainingRequests = 500;
           }
 
           if (errorMessage) realQuota.errorMessage = errorMessage;

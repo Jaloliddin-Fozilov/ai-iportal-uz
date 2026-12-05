@@ -1671,7 +1671,7 @@ server.listen(process.env.PORT || 8080);`}
                     <span>AI Provayder Kalitlari Boshqaruvi</span>
                   </h2>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Groq, Gemini, SambaNova, Cerebras, OpenRouter, Mistral, Cloudflare, HuggingFace bepul kalitlarini qo'shing.
+                    Groq, Gemini, SambaNova, Cerebras, OpenRouter, Mistral, Cloudflare, HuggingFace, SiliconFlow, Pollinations, fal.ai va ElevenLabs kalitlarini qo'shing.
                   </p>
                 </div>
 
@@ -1707,7 +1707,10 @@ server.listen(process.env.PORT || 8080);`}
                       <option value="openrouter">OpenRouter Mesh</option>
                       <option value="mistral">Mistral AI</option>
                       <option value="cloudflare">Cloudflare Workers AI</option>
-                      <option value="huggingface">HuggingFace Hub</option>
+                      <option value="huggingface">HuggingFace Hub (Video & Vision)</option>
+                      <option value="siliconflow">SiliconFlow AI (FLUX & Video)</option>
+                      <option value="pollinations">Pollinations Gen AI (Media)</option>
+                      <option value="fal">fal.ai Media GPU (Wan / Kling)</option>
                       <option value="elevenlabs">ElevenLabs (Audio STT & TTS)</option>
                     </select>
                   </div>
@@ -1757,6 +1760,9 @@ server.listen(process.env.PORT || 8080);`}
                           <option value="mistral">Mistral</option>
                           <option value="cloudflare">Cloudflare AI</option>
                           <option value="huggingface">HuggingFace (hf_)</option>
+                          <option value="siliconflow">SiliconFlow (sk-...)</option>
+                          <option value="pollinations">Pollinations (sk_...)</option>
+                          <option value="fal">fal.ai (fal_ / key_)</option>
                           <option value="elevenlabs">ElevenLabs (sk_ / xi-)</option>
                         </select>
                       </div>

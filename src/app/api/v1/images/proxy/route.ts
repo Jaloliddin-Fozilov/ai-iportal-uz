@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { LoadBalancer } from '@/lib/core/balancer';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -59,11 +60,12 @@ export async function GET(req: NextRequest) {
     const promptMatchForApi = decodedUrl.match(/\/prompt\/([^?]+)/);
     const extractedPrompt = promptParam ? decodeURIComponent(promptParam) : (promptMatchForApi ? decodeURIComponent(promptMatchForApi[1]) : '');
 
-    if (!imageBuffer && extractedPrompt && process.env.POLLINATIONS_API_KEY) {
+    const pollinationsKey = (LoadBalancer.selectKey('pollinations')?.key || process.env.POLLINATIONS_API_KEY || '').trim();
+    if (!imageBuffer && extractedPrompt && pollinationsKey) {
       try {
         const polGenUrl = `https://gen.pollinations.ai/image/${encodeURIComponent(extractedPrompt)}?model=black-forest-labs/flux.1-schnell&width=1024&height=1024`;
         const polRes = await fetch(polGenUrl, {
-          headers: { Authorization: `Bearer ${process.env.POLLINATIONS_API_KEY.trim()}` },
+          headers: { Authorization: `Bearer ${pollinationsKey}` },
           signal: AbortSignal.timeout(25000),
         });
         if (polRes.ok && (polRes.headers.get('content-type') || '').includes('image')) {
@@ -75,12 +77,13 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    if (!imageBuffer && extractedPrompt && process.env.SILICONFLOW_API_KEY) {
+    const siliconflowKey = (LoadBalancer.selectKey('siliconflow')?.key || process.env.SILICONFLOW_API_KEY || '').trim();
+    if (!imageBuffer && extractedPrompt && siliconflowKey) {
       try {
         const sfRes = await fetch('https://api.siliconflow.com/v1/images/generations', {
           method: 'POST',
           headers: {
-            'Authorization': `Bearer ${process.env.SILICONFLOW_API_KEY.trim()}`,
+            'Authorization': `Bearer ${siliconflowKey}`,
             'Content-Type': 'application/json',
           },
           body: JSON.stringify({

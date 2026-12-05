@@ -128,11 +128,6 @@ export async function PUT(req: NextRequest) {
     const body = await req.json();
     const { providerId, model } = body;
 
-    const provider = masterRouter.getProvider(providerId as ProviderId);
-    if (!provider) {
-      return NextResponse.json({ success: false, error: 'Provayder topilmadi' }, { status: 404 });
-    }
-
     const allKeys = getProviderKeys(providerId as ProviderId);
     if (allKeys.length === 0) {
       return NextResponse.json(
@@ -143,6 +138,38 @@ export async function PUT(req: NextRequest) {
 
     const keyItem = allKeys[0];
     const startTime = Date.now();
+
+    const mediaProbeMap: Record<string, { url: string; headers: Record<string, string> }> = {
+      huggingface: { url: 'https://huggingface.co/api/whoami-v2', headers: { Authorization: `Bearer ${keyItem.key}` } },
+      siliconflow: { url: 'https://api.siliconflow.com/v1/models?sub_type=text-to-image', headers: { Authorization: `Bearer ${keyItem.key}` } },
+      pollinations: { url: 'https://gen.pollinations.ai/account/balance', headers: { Authorization: `Bearer ${keyItem.key}` } },
+      elevenlabs: { url: 'https://api.elevenlabs.io/v1/user/subscription', headers: { 'xi-api-key': keyItem.key } },
+      cloudflare: { url: 'https://api.cloudflare.com/client/v4/user/tokens/verify', headers: { Authorization: `Bearer ${keyItem.key}` } },
+      fal: { url: 'https://rest.alpha.fal.ai/tokens/current', headers: { Authorization: `Key ${keyItem.key}` } },
+    };
+
+    if (mediaProbeMap[providerId]) {
+      const probe = mediaProbeMap[providerId];
+      const probeRes = await fetch(probe.url, { headers: probe.headers, signal: AbortSignal.timeout(8000) });
+      const latency = Date.now() - startTime;
+      if (!probeRes.ok) {
+        return NextResponse.json(
+          { success: false, error: `${providerId} HTTP ${probeRes.status}` },
+          { status: 400 }
+        );
+      }
+      return NextResponse.json({
+        success: true,
+        provider: providerId,
+        latencyMs: latency,
+        response: 'Media API Online',
+      });
+    }
+
+    const provider = masterRouter.getProvider(providerId as ProviderId);
+    if (!provider) {
+      return NextResponse.json({ success: false, error: 'Provayder topilmadi' }, { status: 404 });
+    }
 
     const response = await provider.chat(
       {

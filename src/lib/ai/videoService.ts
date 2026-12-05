@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import { execFileSync } from 'child_process';
-import { loadStore } from '../storage/dataStore';
+import { loadStore, getProviderKeys } from '../storage/dataStore';
 import { CircuitBreaker } from '../core/circuitBreaker';
 import { LoadBalancer } from '../core/balancer';
 import { WorkerNode } from '../core/types';
@@ -114,11 +114,8 @@ function getHfTokens(): string[] {
     .split(',')
     .map((t) => t.trim().replace(/['"]/g, ''))
     .filter(Boolean);
-  const fromBalancer = LoadBalancer.selectKey('huggingface')?.key;
-  if (fromBalancer && !fromEnv.includes(fromBalancer)) {
-    fromEnv.unshift(fromBalancer);
-  }
-  return fromEnv;
+  const fromStore = getProviderKeys('huggingface').map((k) => k.key).filter(Boolean);
+  return Array.from(new Set([...fromStore, ...fromEnv]));
 }
 
 /**
@@ -332,7 +329,7 @@ async function callGradioVideoSpace(
  * Provider 1 (Optional): fal.ai Queue API (if FAL_KEY is configured — Wan 2.5 / LTX-Video)
  */
 async function generateWithFalAi(prompt: string, aspectRatio: VideoAspectRatio, refImageUrl: string | null): Promise<{ url: string; engine: string; hasAudio: boolean } | null> {
-  const falKey = process.env.FAL_KEY?.trim();
+  const falKey = (LoadBalancer.selectKey('fal')?.key || process.env.FAL_KEY || '').trim();
   if (!falKey) return null;
 
   const modelEndpoint = refImageUrl
@@ -394,7 +391,7 @@ async function generateWithFalAi(prompt: string, aspectRatio: VideoAspectRatio, 
  * Provider 2 (Optional): SiliconFlow Video API (if SILICONFLOW_API_KEY is configured — Wan 2.2)
  */
 async function generateWithSiliconFlow(prompt: string, aspectRatio: VideoAspectRatio, refImageUrl: string | null): Promise<{ url: string; engine: string; hasAudio: boolean } | null> {
-  const sfKey = process.env.SILICONFLOW_API_KEY?.trim();
+  const sfKey = (LoadBalancer.selectKey('siliconflow')?.key || process.env.SILICONFLOW_API_KEY || '').trim();
   if (!sfKey) return null;
 
   const payload: Record<string, any> = {
@@ -450,7 +447,7 @@ async function generateWithSiliconFlow(prompt: string, aspectRatio: VideoAspectR
  * Provider 3 (Optional): Pollinations Video API (if POLLINATIONS_API_KEY is configured)
  */
 async function generateWithPollinations(prompt: string, aspectRatio: VideoAspectRatio): Promise<{ url: string; engine: string; hasAudio: boolean } | null> {
-  const polKey = process.env.POLLINATIONS_API_KEY?.trim();
+  const polKey = (LoadBalancer.selectKey('pollinations')?.key || process.env.POLLINATIONS_API_KEY || '').trim();
   if (!polKey) return null;
 
   const url = `https://gen.pollinations.ai/video/${encodeURIComponent(prompt)}?model=seedance&aspectRatio=${encodeURIComponent(aspectRatio)}`;

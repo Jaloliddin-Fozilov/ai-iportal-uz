@@ -108,6 +108,14 @@ function getInitialData(): StoreData {
   addKeysFromEnv('cloudflare', 'CLOUDFLARE_API_TOKEN');
   addKeysFromEnv('huggingface', 'HUGGINGFACE_API_KEYS');
   addKeysFromEnv('huggingface', 'HUGGINGFACE_API_KEY');
+  addKeysFromEnv('huggingface', 'HF_TOKENS');
+  addKeysFromEnv('huggingface', 'HF_TOKEN');
+  addKeysFromEnv('siliconflow', 'SILICONFLOW_API_KEYS');
+  addKeysFromEnv('siliconflow', 'SILICONFLOW_API_KEY');
+  addKeysFromEnv('pollinations', 'POLLINATIONS_API_KEYS');
+  addKeysFromEnv('pollinations', 'POLLINATIONS_API_KEY');
+  addKeysFromEnv('fal', 'FAL_KEYS');
+  addKeysFromEnv('fal', 'FAL_KEY');
   addKeysFromEnv('elevenlabs', 'ELEVENLABS_API_KEYS');
   addKeysFromEnv('elevenlabs', 'ELEVENLABS_API_KEY');
 
@@ -350,6 +358,9 @@ export function detectProviderFromKey(key: string, fallback: ProviderId = 'groq'
   if (k.startsWith('csk-')) return 'cerebras';
   if (k.startsWith('sk-or-')) return 'openrouter';
   if (k.startsWith('hf_')) return 'huggingface';
+  if (k.startsWith('fal_') || k.startsWith('key_')) return 'fal';
+  if (/^sk-[a-z0-9]{40,}$/i.test(k)) return 'siliconflow';
+  if (k.startsWith('sk_') && /[A-Z]/.test(k)) return 'pollinations';
   if (k.startsWith('sk_') || k.startsWith('xi-') || k.startsWith('xi_')) return 'elevenlabs';
   if (k.startsWith('sn_') || k.length === 64) return 'sambanova';
   return fallback;
