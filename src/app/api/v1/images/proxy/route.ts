@@ -55,6 +55,57 @@ export async function GET(req: NextRequest) {
       }
     }
 
+    // 0b. Authenticated Pollinations Gen API (gen.pollinations.ai) & SiliconFlow FLUX fallback when Cloudflare daily quota hits limit
+    const promptMatchForApi = decodedUrl.match(/\/prompt\/([^?]+)/);
+    const extractedPrompt = promptParam ? decodeURIComponent(promptParam) : (promptMatchForApi ? decodeURIComponent(promptMatchForApi[1]) : '');
+
+    if (!imageBuffer && extractedPrompt && process.env.POLLINATIONS_API_KEY) {
+      try {
+        const polGenUrl = `https://gen.pollinations.ai/image/${encodeURIComponent(extractedPrompt)}?model=black-forest-labs/flux.1-schnell&width=1024&height=1024`;
+        const polRes = await fetch(polGenUrl, {
+          headers: { Authorization: `Bearer ${process.env.POLLINATIONS_API_KEY.trim()}` },
+          signal: AbortSignal.timeout(25000),
+        });
+        if (polRes.ok && (polRes.headers.get('content-type') || '').includes('image')) {
+          imageBuffer = await polRes.arrayBuffer();
+          contentType = polRes.headers.get('content-type') || 'image/jpeg';
+        }
+      } catch (polErr) {
+        console.warn('[ImageProxy] Pollinations gen API failed:', polErr);
+      }
+    }
+
+    if (!imageBuffer && extractedPrompt && process.env.SILICONFLOW_API_KEY) {
+      try {
+        const sfRes = await fetch('https://api.siliconflow.com/v1/images/generations', {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${process.env.SILICONFLOW_API_KEY.trim()}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            model: 'black-forest-labs/FLUX.1-schnell',
+            prompt: extractedPrompt,
+            image_size: '1024x1024',
+          }),
+          signal: AbortSignal.timeout(25000),
+        });
+        if (sfRes.ok) {
+          const sfData = await sfRes.json().catch(() => ({}));
+          const imgOutUrl = sfData?.images?.[0]?.url || sfData?.data?.[0]?.url;
+          if (imgOutUrl) {
+            const dlRes = await fetch(imgOutUrl, { signal: AbortSignal.timeout(15000) });
+            if (dlRes.ok) {
+              imageBuffer = await dlRes.arrayBuffer();
+              contentType = dlRes.headers.get('content-type') || 'image/jpeg';
+            }
+          }
+        }
+      } catch (sfErr) {
+        console.warn('[ImageProxy] SiliconFlow FLUX failed:', sfErr);
+      }
+    }
+
     // 1. Fallback High-Res Pipeline (if Cloudflare not available or failed)
     if (!imageBuffer) {
       try {

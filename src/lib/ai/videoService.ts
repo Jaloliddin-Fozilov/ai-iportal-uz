@@ -396,16 +396,9 @@ async function generateWithSiliconFlow(prompt: string, aspectRatio: VideoAspectR
   const sfKey = process.env.SILICONFLOW_API_KEY?.trim();
   if (!sfKey) return null;
 
-  const sizeMap: Record<VideoAspectRatio, string> = {
-    '16:9': '1280x720',
-    '9:16': '720x1280',
-    '1:1': '960x960',
-  };
-
   const payload: Record<string, any> = {
-    model: refImageUrl ? 'Wan-AI/Wan2.2-I2V-A14B' : 'Wan-AI/Wan2.2-T2V-A14B',
+    model: 'MiniMaxAI/MiniMax-H3',
     prompt,
-    image_size: sizeMap[aspectRatio] || '1280x720',
   };
   if (refImageUrl) payload.image = refImageUrl;
 
@@ -424,7 +417,7 @@ async function generateWithSiliconFlow(prompt: string, aspectRatio: VideoAspectR
   const { requestId } = await subRes.json();
   if (!requestId) throw new Error('SiliconFlow missing requestId');
 
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 45; i++) {
     await new Promise((r) => setTimeout(r, 2000));
     const stRes = await fetch('https://api.siliconflow.com/v1/video/status', {
       method: 'POST',
@@ -435,12 +428,14 @@ async function generateWithSiliconFlow(prompt: string, aspectRatio: VideoAspectR
       body: JSON.stringify({ requestId }),
       signal: AbortSignal.timeout(10000),
     });
-    if (!stRes.ok) continue;
+    if (!stRes.ok) {
+      throw new Error(`SiliconFlow status HTTP ${stRes.status}`);
+    }
     const stData = await stRes.json();
     if (stData.status === 'Succeed') {
       const videoUrl = stData?.results?.videos?.[0]?.url;
       if (videoUrl) {
-        return { url: videoUrl, engine: 'Wan 2.2 (SiliconFlow)', hasAudio: false };
+        return { url: videoUrl, engine: 'MiniMax-H3 (SiliconFlow)', hasAudio: false };
       }
     }
     if (stData.status === 'Failed') {
@@ -544,38 +539,7 @@ async function executeVideoJob(job: VideoJob, params: VideoGenerationParams): Pr
       errors.push(e?.message);
     }
 
-    // Tier 2: SiliconFlow Wan 2.2 (if SILICONFLOW_API_KEY configured)
-    if (!remoteVideoUrl) {
-      try {
-        const sfOut = await generateWithSiliconFlow(enhancedPrompt, job.aspectRatio, refImageUrl);
-        if (sfOut) {
-          remoteVideoUrl = sfOut.url;
-          usedEngine = sfOut.engine;
-          hasAudio = sfOut.hasAudio;
-        }
-      } catch (e: any) {
-        errors.push(e?.message);
-      }
-    }
-
-    // Tier 3: Pollinations Video (if POLLINATIONS_API_KEY configured)
-    if (!remoteVideoUrl && !isI2V) {
-      try {
-        const polOut = await generateWithPollinations(enhancedPrompt, job.aspectRatio);
-        if (polOut) {
-          remoteVideoUrl = polOut.url;
-          usedEngine = polOut.engine;
-          hasAudio = polOut.hasAudio;
-          if (process.env.POLLINATIONS_API_KEY) {
-            downloadHeaders['Authorization'] = `Bearer ${process.env.POLLINATIONS_API_KEY.trim()}`;
-          }
-        }
-      } catch (e: any) {
-        errors.push(e?.message);
-      }
-    }
-
-    // Tier 4 (Free HuggingFace Spaces: LTX-2.5 Audio+Video & LTX-Video-Distilled)
+    // Tier 2 (Primary Free Authenticated): HuggingFace Spaces (LTX-2.5 Audio+Video & LTX-Video-Distilled)
     if (!remoteVideoUrl) {
       const hfTokens = getHfTokens();
       const tokenCandidates: (string | undefined)[] = hfTokens.length > 0 ? hfTokens : [undefined];
@@ -583,7 +547,7 @@ async function executeVideoJob(job: VideoJob, params: VideoGenerationParams): Pr
       for (const hfToken of tokenCandidates) {
         if (remoteVideoUrl) break;
 
-        // 4a. Lightricks LTX-2.5 (HD + Synchronized AAC Audio)
+        // 2a. Lightricks LTX-2.5 (HD + Synchronized AAC Audio)
         try {
           job.stage = 'LTX-2.5 Audio+Video dvigateli ishlamoqda (~15s)...';
           job.progress = 50;
@@ -605,7 +569,7 @@ async function executeVideoJob(job: VideoJob, params: VideoGenerationParams): Pr
           errors.push(`LTX-2.5: ${e?.message}`);
         }
 
-        // 4b. Lightricks LTX-Video-Distilled (~9s ultra-fast fallback)
+        // 2b. Lightricks LTX-Video-Distilled (~9s ultra-fast fallback)
         try {
           job.stage = 'LTX-Turbo zaxira GPU dvigateliga o‘tilmoqda...';
           job.progress = 70;
@@ -644,6 +608,36 @@ async function executeVideoJob(job: VideoJob, params: VideoGenerationParams): Pr
           console.warn('[VideoService] LTX-Distilled fallback failed:', e2?.message);
           errors.push(`LTX-Turbo: ${e2?.message}`);
         }
+      }
+    }
+
+    // Tier 3: SiliconFlow / Pollinations Video Fallback (if configured & HF exhausted)
+    if (!remoteVideoUrl) {
+      try {
+        const sfOut = await generateWithSiliconFlow(enhancedPrompt, job.aspectRatio, refImageUrl);
+        if (sfOut) {
+          remoteVideoUrl = sfOut.url;
+          usedEngine = sfOut.engine;
+          hasAudio = sfOut.hasAudio;
+        }
+      } catch (e: any) {
+        errors.push(e?.message);
+      }
+    }
+
+    if (!remoteVideoUrl && !isI2V) {
+      try {
+        const polOut = await generateWithPollinations(enhancedPrompt, job.aspectRatio);
+        if (polOut) {
+          remoteVideoUrl = polOut.url;
+          usedEngine = polOut.engine;
+          hasAudio = polOut.hasAudio;
+          if (process.env.POLLINATIONS_API_KEY) {
+            downloadHeaders['Authorization'] = `Bearer ${process.env.POLLINATIONS_API_KEY.trim()}`;
+          }
+        }
+      } catch (e: any) {
+        errors.push(e?.message);
       }
     }
 
