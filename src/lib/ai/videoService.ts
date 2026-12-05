@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
+import { execFileSync } from 'child_process';
 import { loadStore } from '../storage/dataStore';
 import { CircuitBreaker } from '../core/circuitBreaker';
 import { LoadBalancer } from '../core/balancer';
@@ -104,7 +105,7 @@ function getDimensions(aspectRatio: VideoAspectRatio = '16:9'): { width: number;
       return { width: 640, height: 640 };
     case '16:9':
     default:
-      return { width: 896, height: 512 };
+      return { width: 768, height: 512 };
   }
 }
 
@@ -467,7 +468,7 @@ async function generateWithPollinations(prompt: string, aspectRatio: VideoAspect
   return { url, engine: 'Seedance (Pollinations)', hasAudio: false };
 }
 
-async function cacheGeneratedVideo(remoteUrl: string, jobId: string, headers: Record<string, string> = {}): Promise<string> {
+async function cacheGeneratedVideo(remoteUrl: string, jobId: string, headers: Record<string, string> = {}): Promise<{ localUrl: string; localPath: string }> {
   ensureVideoDir();
   const filename = `${jobId}.mp4`;
   const targetPath = path.join(VIDEO_DIR, filename);
@@ -484,7 +485,62 @@ async function cacheGeneratedVideo(remoteUrl: string, jobId: string, headers: Re
   fs.writeFileSync(targetPath, Buffer.from(arrBuf));
   cleanupOldVideos();
 
-  return `/api/v1/videos/file/${filename}`;
+  return { localUrl: `/api/v1/videos/file/${filename}`, localPath: targetPath };
+}
+
+/**
+ * Extracts the last frame of an MP4 video so a seamless continuation clip can be generated.
+ */
+function extractLastFrame(videoPath: string, outImageName: string): string | null {
+  try {
+    ensureVideoDir();
+    const outPath = path.join(VIDEO_DIR, outImageName);
+    execFileSync('ffmpeg', [
+      '-y',
+      '-sseof', '-0.12',
+      '-i', videoPath,
+      '-frames:v', '1',
+      '-q:v', '2',
+      outPath,
+    ], { stdio: 'ignore' });
+    if (fs.existsSync(outPath) && fs.statSync(outPath).size > 1000) {
+      return outPath;
+    }
+  } catch (e) {
+    console.warn('[VideoService] Failed to extract last frame for extend:', e);
+  }
+  return null;
+}
+
+/**
+ * Seamlessly stitches two MP4 clips (with or without audio) into a single continuous MP4.
+ */
+function concatVideos(clip1Path: string, clip2Path: string, outputPath: string): boolean {
+  const listFile = `${outputPath}.txt`;
+  try {
+    fs.writeFileSync(listFile, `file '${clip1Path}'\nfile '${clip2Path}'\n`, 'utf-8');
+    execFileSync('ffmpeg', [
+      '-y',
+      '-f', 'concat',
+      '-safe', '0',
+      '-i', listFile,
+      '-c:v', 'libx264',
+      '-preset', 'fast',
+      '-crf', '20',
+      '-c:a', 'aac',
+      '-b:a', '128k',
+      '-movflags', '+faststart',
+      outputPath,
+    ], { stdio: 'ignore' });
+    return fs.existsSync(outputPath) && fs.statSync(outputPath).size > 5000;
+  } catch (e) {
+    console.warn('[VideoService] FFmpeg concat failed:', e);
+    return false;
+  } finally {
+    if (fs.existsSync(listFile)) {
+      try { fs.unlinkSync(listFile); } catch {}
+    }
+  }
 }
 
 async function executeVideoJob(job: VideoJob, params: VideoGenerationParams): Promise<VideoJob> {
@@ -516,7 +572,8 @@ async function executeVideoJob(job: VideoJob, params: VideoGenerationParams): Pr
     saveJobsToDisk();
 
     const { width, height } = getDimensions(job.aspectRatio);
-    const duration = Math.min(Math.max(job.duration || 3.5, 2.0), 4.0);
+    const requestedDuration = Math.min(Math.max(job.duration || 5.0, 2.0), 10.0);
+    const singleShotLtx25Duration = Math.min(requestedDuration, 5.0);
     const imageFileObj = refImageUrl
       ? { path: refImageUrl, url: refImageUrl, meta: { _type: 'gradio.FileData' } }
       : null;
@@ -525,6 +582,7 @@ async function executeVideoJob(job: VideoJob, params: VideoGenerationParams): Pr
     let downloadHeaders: Record<string, string> = {};
     let usedEngine = '';
     let hasAudio = false;
+    let activeHfToken: string | undefined = undefined;
     const errors: string[] = [];
 
     // Tier 1: fal.ai (if FAL_KEY configured)
@@ -543,25 +601,72 @@ async function executeVideoJob(job: VideoJob, params: VideoGenerationParams): Pr
     if (!remoteVideoUrl) {
       const hfTokens = getHfTokens();
       const tokenCandidates: (string | undefined)[] = hfTokens.length > 0 ? hfTokens : [undefined];
+      const preferLongDistilled = requestedDuration > 5.5 && requestedDuration <= 8.5;
 
       for (const hfToken of tokenCandidates) {
         if (remoteVideoUrl) break;
 
-        // 2a. Lightricks LTX-2.5 (HD + Synchronized AAC Audio)
+        // If user specifically picked 8s mode, try LTX-Distilled 8.0s single-pass first
+        if (preferLongDistilled) {
+          try {
+            job.stage = `LTX-Turbo ${requestedDuration}s uzun video yaratmoqda...`;
+            job.progress = 50;
+            job.updatedAt = Date.now();
+
+            const fnName = isI2V ? 'image_to_video' : 'text_to_video';
+            const distWidth = job.aspectRatio === '9:16' ? 512 : job.aspectRatio === '1:1' ? 576 : 768;
+            const distHeight = job.aspectRatio === '9:16' ? 768 : job.aspectRatio === '1:1' ? 576 : 512;
+
+            remoteVideoUrl = await callGradioVideoSpace(
+              'https://lightricks-ltx-video-distilled.hf.space',
+              fnName,
+              [
+                enhancedPrompt,
+                'worst quality, inconsistent motion, blurry, jittery, distorted, watermark',
+                imageFileObj,
+                null,
+                distHeight,
+                distWidth,
+                isI2V ? 'image-to-video' : 'text-to-video',
+                Math.min(requestedDuration, 8.0),
+                9,
+                42,
+                true,
+                1,
+                true,
+              ],
+              hfToken,
+              110000
+            );
+            usedEngine = 'LTX-Video Extended (8s)';
+            hasAudio = false;
+            activeHfToken = hfToken;
+            if (hfToken) downloadHeaders['Authorization'] = `Bearer ${hfToken}`;
+            break;
+          } catch (eLong: any) {
+            console.warn('[VideoService] LTX-Distilled 8s attempt failed, falling back to LTX-2.5:', eLong?.message);
+            errors.push(`LTX-Extended: ${eLong?.message}`);
+          }
+        }
+
+        // 2a. Lightricks LTX-2.5 (5.0s HD + Synchronized AAC Audio)
         try {
-          job.stage = 'LTX-2.5 Audio+Video dvigateli ishlamoqda (~15s)...';
-          job.progress = 50;
+          job.stage = requestedDuration > 8.5
+            ? '1-qism (5s Audio+Video) yaratilmoqda...'
+            : 'LTX-2.5 Audio+Video dvigateli ishlamoqda (5s HD)...';
+          job.progress = 45;
           job.updatedAt = Date.now();
 
           remoteVideoUrl = await callGradioVideoSpace(
             'https://lightricks-ltx-2-5.hf.space',
             'run',
-            [enhancedPrompt, imageFileObj, height, width, duration, 42, 'conv', false, true, true],
+            [enhancedPrompt, imageFileObj, height, width, singleShotLtx25Duration, 42, 'conv', false, true, true],
             hfToken,
             105000
           );
           usedEngine = 'LTX-2.5 (Audio + HD Video)';
           hasAudio = true;
+          activeHfToken = hfToken;
           if (hfToken) downloadHeaders['Authorization'] = `Bearer ${hfToken}`;
           break;
         } catch (e: any) {
@@ -590,7 +695,7 @@ async function executeVideoJob(job: VideoJob, params: VideoGenerationParams): Pr
               distHeight,
               distWidth,
               isI2V ? 'image-to-video' : 'text-to-video',
-              Math.min(duration, 3),
+              Math.min(requestedDuration, 6.0),
               9,
               42,
               true,
@@ -602,6 +707,7 @@ async function executeVideoJob(job: VideoJob, params: VideoGenerationParams): Pr
           );
           usedEngine = 'LTX-Video Turbo';
           hasAudio = false;
+          activeHfToken = hfToken;
           if (hfToken) downloadHeaders['Authorization'] = `Bearer ${hfToken}`;
           break;
         } catch (e2: any) {
@@ -611,7 +717,7 @@ async function executeVideoJob(job: VideoJob, params: VideoGenerationParams): Pr
       }
     }
 
-    // Tier 3: SiliconFlow / Pollinations Video Fallback (if configured & HF exhausted)
+    // Tier 3: SiliconFlow / Pollinations Video Fallback
     if (!remoteVideoUrl) {
       try {
         const sfOut = await generateWithSiliconFlow(enhancedPrompt, job.aspectRatio, refImageUrl);
@@ -646,23 +752,72 @@ async function executeVideoJob(job: VideoJob, params: VideoGenerationParams): Pr
       const isQuotaWall = joined.includes('ZeroGPU') || joined.includes('quota');
       throw new Error(
         isQuotaWall
-          ? 'Bepul GPU tugunlarining kunlik anonim limiti tugadi. Cheksiz va barqaror video generatsiya uchun .env.local ga bepul HF_TOKEN (yoki SILICONFLOW_API_KEY / FAL_KEY) qo‘shing.'
+          ? 'Bepul GPU tugunlarining kunlik anonim limiti tugadi. Cheksiz va barqaror video generatsiya uchun .env.local ga qo‘shimcha HF_TOKENS (yoki FAL_KEY) qo‘shing.'
           : `Video generatsiya tugunlari vaqtincha band (${joined})`
       );
     }
 
-    job.stage = 'Video MP4 fayli yuklanib optimallashtirilmoqda...';
-    job.progress = 90;
+    job.stage = 'Video MP4 fayli yuklanmoqda...';
+    job.progress = 80;
     job.updatedAt = Date.now();
 
-    const localVideoUrl = await cacheGeneratedVideo(remoteVideoUrl, job.id, downloadHeaders);
+    const clip1 = await cacheGeneratedVideo(remoteVideoUrl, job.id, downloadHeaders);
+    let finalVideoUrl = clip1.localUrl;
+
+    // Seamless 10-second Extend mode (chains 2 x 5.0s LTX-2.5 clips via last frame!)
+    if (requestedDuration > 8.5 && usedEngine.includes('LTX-2.5')) {
+      const lastFrameName = `extend-${job.id}.jpg`;
+      const lastFramePath = extractLastFrame(clip1.localPath, lastFrameName);
+      if (lastFramePath) {
+        try {
+          job.stage = '2-qism (10s davomiy sahna) yaratilmoqda...';
+          job.progress = 85;
+          job.updatedAt = Date.now();
+          saveJobsToDisk();
+
+          const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://ai.iportal.uz';
+          const lastFramePublicUrl = `${baseUrl}/api/v1/videos/file/${lastFrameName}`;
+          const clip2RemoteUrl = await callGradioVideoSpace(
+            'https://lightricks-ltx-2-5.hf.space',
+            'run',
+            [
+              `${enhancedPrompt}, continuing smoothly with continuous natural motion`,
+              { path: lastFramePublicUrl, url: lastFramePublicUrl, meta: { _type: 'gradio.FileData' } },
+              height,
+              width,
+              5.0,
+              42,
+              'conv',
+              false,
+              true,
+              true,
+            ],
+            activeHfToken,
+            105000
+          );
+
+          const clip2 = await cacheGeneratedVideo(clip2RemoteUrl, `${job.id}-p2`, downloadHeaders);
+          const mergedPath = path.join(VIDEO_DIR, `${job.id}-full.mp4`);
+          if (concatVideos(clip1.localPath, clip2.localPath, mergedPath)) {
+            fs.renameSync(mergedPath, clip1.localPath);
+            try { fs.unlinkSync(clip2.localPath); } catch {}
+            job.duration = 10.0;
+            usedEngine = 'LTX-2.5 Extended (10s Audio + Video)';
+          }
+        } catch (extErr: any) {
+          console.warn('[VideoService] 10s extend skipped, returning 5s clip:', extErr?.message);
+        } finally {
+          try { fs.unlinkSync(lastFramePath); } catch {}
+        }
+      }
+    }
 
     job.status = 'completed';
     job.progress = 100;
     job.stage = 'Tayyor!';
     job.engine = usedEngine;
     job.hasAudio = hasAudio;
-    job.videoUrl = localVideoUrl;
+    job.videoUrl = finalVideoUrl;
     job.updatedAt = Date.now();
     saveJobsToDisk();
 
@@ -699,7 +854,7 @@ export function createVideoJob(params: VideoGenerationParams): { job: VideoJob; 
     stage: 'Navbatga qo‘shildi...',
     originalPrompt: params.prompt.trim(),
     aspectRatio: params.aspectRatio || '16:9',
-    duration: params.duration || 3.5,
+    duration: params.duration || 5.0,
     isImageToVideo: Boolean(params.imageUrl || params.imageDataUrl),
     createdAt: Date.now(),
     updatedAt: Date.now(),

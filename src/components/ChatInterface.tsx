@@ -44,6 +44,7 @@ export const ChatInterface: React.FC = () => {
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [selectedModel, setSelectedModel] = useState<string>('iportal-ai');
   const [videoAspectRatio, setVideoAspectRatio] = useState<'16:9' | '9:16' | '1:1'>('16:9');
+  const [videoDuration, setVideoDuration] = useState<5 | 8 | 10>(5);
   const [isStreaming, setIsStreaming] = useState(false);
   const [systemPrompt, setSystemPrompt] = useState('');
   const [abortController, setAbortController] = useState<AbortController | null>(null);
@@ -237,7 +238,7 @@ export const ChatInterface: React.FC = () => {
           imageUrl,
           imageDataUrl,
           aspectRatio: videoAspectRatio,
-          duration: 3.5,
+          duration: videoDuration,
           messages: contextMessages,
           async: true,
         }),
@@ -877,6 +878,8 @@ export const ChatInterface: React.FC = () => {
                     onSelectModel={handleSelectModel}
                     videoAspectRatio={videoAspectRatio}
                     onChangeVideoAspectRatio={setVideoAspectRatio}
+                    videoDuration={videoDuration}
+                    onChangeVideoDuration={setVideoDuration}
                   />
                 </div>
 
@@ -921,6 +924,8 @@ export const ChatInterface: React.FC = () => {
                 onSelectModel={handleSelectModel}
                 videoAspectRatio={videoAspectRatio}
                 onChangeVideoAspectRatio={setVideoAspectRatio}
+                videoDuration={videoDuration}
+                onChangeVideoDuration={setVideoDuration}
               />
             )}
           </div>

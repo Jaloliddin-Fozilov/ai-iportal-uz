@@ -89,7 +89,7 @@ export async function POST(req: NextRequest) {
       imageUrl,
       imageDataUrl,
       aspectRatio = '16:9',
-      duration = 3.5,
+      duration = 5.0,
       messages = [],
       async: isAsync = false,
     } = body;
@@ -109,7 +109,7 @@ export async function POST(req: NextRequest) {
       imageUrl,
       imageDataUrl,
       aspectRatio: validAspect,
-      duration: typeof duration === 'number' ? duration : 3.5,
+      duration: typeof duration === 'number' ? duration : 5.0,
       messages,
     });
 

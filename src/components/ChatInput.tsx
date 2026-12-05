@@ -34,6 +34,8 @@ interface ChatInputProps {
   onSelectModel: (modelId: string) => void;
   videoAspectRatio?: '16:9' | '9:16' | '1:1';
   onChangeVideoAspectRatio?: (ratio: '16:9' | '9:16' | '1:1') => void;
+  videoDuration?: 5 | 8 | 10;
+  onChangeVideoDuration?: (duration: 5 | 8 | 10) => void;
 }
 
 export const ChatInput: React.FC<ChatInputProps> = ({
@@ -46,6 +48,8 @@ export const ChatInput: React.FC<ChatInputProps> = ({
   onSelectModel,
   videoAspectRatio = '16:9',
   onChangeVideoAspectRatio,
+  videoDuration = 5,
+  onChangeVideoDuration,
 }) => {
   const [input, setInput] = useState('');
   const [showSystemSettings, setShowSystemSettings] = useState(false);
@@ -484,22 +488,44 @@ export const ChatInput: React.FC<ChatInputProps> = ({
             </button>
 
             {isVideoMode && onChangeVideoAspectRatio && (
-              <div className="flex items-center gap-1 bg-indigo-50/80 border border-indigo-200/80 rounded-full p-0.5 text-[10px] font-bold">
-                {(['16:9', '9:16', '1:1'] as const).map((ratio) => (
-                  <button
-                    key={ratio}
-                    type="button"
-                    onClick={() => onChangeVideoAspectRatio(ratio)}
-                    className={`px-2 py-0.5 rounded-full transition-all cursor-pointer ${
-                      videoAspectRatio === ratio
-                        ? 'bg-indigo-600 text-white shadow-2xs'
-                        : 'text-indigo-700 hover:bg-indigo-100'
-                    }`}
-                    title={`Video format ${ratio}`}
-                  >
-                    {ratio}
-                  </button>
-                ))}
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <div className="flex items-center gap-1 bg-indigo-50/80 border border-indigo-200/80 rounded-full p-0.5 text-[10px] font-bold">
+                  {(['16:9', '9:16', '1:1'] as const).map((ratio) => (
+                    <button
+                      key={ratio}
+                      type="button"
+                      onClick={() => onChangeVideoAspectRatio(ratio)}
+                      className={`px-2 py-0.5 rounded-full transition-all cursor-pointer ${
+                        videoAspectRatio === ratio
+                          ? 'bg-indigo-600 text-white shadow-2xs'
+                          : 'text-indigo-700 hover:bg-indigo-100'
+                      }`}
+                      title={`Video format ${ratio}`}
+                    >
+                      {ratio}
+                    </button>
+                  ))}
+                </div>
+
+                {onChangeVideoDuration && (
+                  <div className="flex items-center gap-1 bg-indigo-50/80 border border-indigo-200/80 rounded-full p-0.5 text-[10px] font-bold">
+                    {([5, 8, 10] as const).map((sec) => (
+                      <button
+                        key={sec}
+                        type="button"
+                        onClick={() => onChangeVideoDuration(sec)}
+                        className={`px-2 py-0.5 rounded-full transition-all cursor-pointer ${
+                          videoDuration === sec
+                            ? 'bg-indigo-600 text-white shadow-2xs'
+                            : 'text-indigo-700 hover:bg-indigo-100'
+                        }`}
+                        title={sec === 5 ? '5 soniya (Audio + HD)' : sec === 8 ? '8 soniya (Uzun kadr)' : '10 soniya (2x5s Extend + Audio)'}
+                      >
+                        {sec}s
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
           </div>
