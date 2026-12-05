@@ -220,7 +220,7 @@ Rules:
     const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const regex = new RegExp(`(^|[^a-zA-Z0-9а-яА-ЯёЁўқғҳʻ'])${escaped}([^a-zA-Z0-9а-яА-ЯёЁўқғҳʻ']|$)`, 'i');
     if (regex.test(lower)) {
-      return withAudio ? mapped : mapped.replace(/,\s*(?:gentle|ocean|calm|ambient|engine).*sound.*$/i, '');
+      return withAudio ? mapped : mapped.replace(/,\s*[^,]*(?:sound|ambience|audio).*$/i, '');
     }
   }
 
