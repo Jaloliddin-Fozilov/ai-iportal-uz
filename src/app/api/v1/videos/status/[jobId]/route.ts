@@ -40,6 +40,7 @@ export async function GET(
         prompt: job.enhancedPrompt || job.originalPrompt,
         originalPrompt: job.originalPrompt,
         aspectRatio: job.aspectRatio,
+        mode: job.mode,
         duration: job.duration,
         width: job.width,
         height: job.height,

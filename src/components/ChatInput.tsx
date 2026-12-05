@@ -34,6 +34,8 @@ interface ChatInputProps {
   onSelectModel: (modelId: string) => void;
   videoAspectRatio?: '16:9' | '9:16' | '1:1';
   onChangeVideoAspectRatio?: (ratio: '16:9' | '9:16' | '1:1') => void;
+  videoMode?: 'auto' | 'ai-cinema' | 'motion-code';
+  onChangeVideoMode?: (mode: 'auto' | 'ai-cinema' | 'motion-code') => void;
 }
 
 export const ChatInput: React.FC<ChatInputProps> = ({
@@ -46,6 +48,8 @@ export const ChatInput: React.FC<ChatInputProps> = ({
   onSelectModel,
   videoAspectRatio = '16:9',
   onChangeVideoAspectRatio,
+  videoMode = 'auto',
+  onChangeVideoMode,
 }) => {
   const [input, setInput] = useState('');
   const [showSystemSettings, setShowSystemSettings] = useState(false);
@@ -447,7 +451,9 @@ export const ChatInput: React.FC<ChatInputProps> = ({
               isVideoMode
                 ? attachments.some(a => a.type === 'image')
                   ? 'Rasmni qanday jonlantirish kerakligini yozing (masalan: "8 soniyalik sekin kamera harakati, ovozsiz")...'
-                  : 'Video sahnasini yozing — davomiylik, ovoz va sifat promptdan aniqlanadi (masalan: "8 soniyalik Samarqand Registon quyosh chiqishi, ovozsiz")...'
+                  : videoMode === 'motion-code'
+                    ? 'Kod Animatsiya (15s–120s, cheksiz): masalan "30 soniyalik IT startaplar statistikasi, grafik va ovozli taqdimot"...'
+                    : 'Video sahnasini yozing — davomiylik, ovoz va sifat promptdan aniqlanadi (masalan: "30s kod animatsiya..." yoki "8s Samarqand tongi")...'
                 : isImageMode
                   ? attachments.length > 0 
                     ? 'Describe changes or additions for this image...'
@@ -484,22 +490,50 @@ export const ChatInput: React.FC<ChatInputProps> = ({
             </button>
 
             {isVideoMode && onChangeVideoAspectRatio && (
-              <div className="flex items-center gap-1 bg-indigo-50/80 border border-indigo-200/80 rounded-full p-0.5 text-[10px] font-bold">
-                {(['16:9', '9:16', '1:1'] as const).map((ratio) => (
-                  <button
-                    key={ratio}
-                    type="button"
-                    onClick={() => onChangeVideoAspectRatio(ratio)}
-                    className={`px-2 py-0.5 rounded-full transition-all cursor-pointer ${
-                      videoAspectRatio === ratio
-                        ? 'bg-indigo-600 text-white shadow-2xs'
-                        : 'text-indigo-700 hover:bg-indigo-100'
-                    }`}
-                    title={`Video format ${ratio}`}
-                  >
-                    {ratio}
-                  </button>
-                ))}
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {onChangeVideoMode && (
+                  <div className="flex items-center gap-0.5 bg-slate-100/90 border border-slate-200 rounded-full p-0.5 text-[10px] font-bold">
+                    {(
+                      [
+                        { id: 'auto', label: 'Avto', title: 'Promptga qarab AI Kino yoki Kod Animatsiyani tanlaydi' },
+                        { id: 'ai-cinema', label: 'AI Kino', title: 'GPU LTX-2.5 realistik video (2–10s)' },
+                        { id: 'motion-code', label: 'Kod Animatsiya', title: 'Cheksiz CPU kod + grafik + TTS ovozli video (4–120s)' },
+                      ] as const
+                    ).map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => onChangeVideoMode(m.id)}
+                        className={`px-2 py-0.5 rounded-full transition-all cursor-pointer ${
+                          videoMode === m.id
+                            ? 'bg-emerald-600 text-white shadow-2xs'
+                            : 'text-slate-600 hover:bg-slate-200/70'
+                        }`}
+                        title={m.title}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <div className="flex items-center gap-1 bg-indigo-50/80 border border-indigo-200/80 rounded-full p-0.5 text-[10px] font-bold">
+                  {(['16:9', '9:16', '1:1'] as const).map((ratio) => (
+                    <button
+                      key={ratio}
+                      type="button"
+                      onClick={() => onChangeVideoAspectRatio(ratio)}
+                      className={`px-2 py-0.5 rounded-full transition-all cursor-pointer ${
+                        videoAspectRatio === ratio
+                          ? 'bg-indigo-600 text-white shadow-2xs'
+                          : 'text-indigo-700 hover:bg-indigo-100'
+                      }`}
+                      title={`Video format ${ratio}`}
+                    >
+                      {ratio}
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
           </div>

@@ -89,10 +89,11 @@ export async function POST(req: NextRequest) {
       imageUrl,
       imageDataUrl,
       aspectRatio = '16:9',
-      duration = 5.0,
+      duration,
       withAudio,
       width,
       height,
+      mode = 'auto',
       messages = [],
       async: isAsync = false,
     } = body;
@@ -106,16 +107,18 @@ export async function POST(req: NextRequest) {
 
     const validAspect: VideoAspectRatio =
       aspectRatio === '9:16' || aspectRatio === '1:1' ? aspectRatio : '16:9';
+    const validMode = mode === 'motion-code' || mode === 'ai-cinema' ? mode : 'auto';
 
     const { job, promise } = createVideoJob({
       prompt: (typeof prompt === 'string' && prompt.trim()) || 'Animate this image with smooth cinematic motion',
       imageUrl,
       imageDataUrl,
       aspectRatio: validAspect,
-      duration: typeof duration === 'number' ? duration : 5.0,
+      duration: typeof duration === 'number' ? duration : undefined,
       withAudio: typeof withAudio === 'boolean' ? withAudio : undefined,
       width: typeof width === 'number' ? width : undefined,
       height: typeof height === 'number' ? height : undefined,
+      mode: validMode,
       messages,
     });
 
@@ -181,6 +184,7 @@ export async function POST(req: NextRequest) {
         prompt: finished.enhancedPrompt || finished.originalPrompt,
         originalPrompt: finished.originalPrompt,
         aspectRatio: finished.aspectRatio,
+        mode: finished.mode,
         duration: finished.duration,
         width: finished.width,
         height: finished.height,

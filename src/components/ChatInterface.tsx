@@ -44,6 +44,7 @@ export const ChatInterface: React.FC = () => {
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [selectedModel, setSelectedModel] = useState<string>('iportal-ai');
   const [videoAspectRatio, setVideoAspectRatio] = useState<'16:9' | '9:16' | '1:1'>('16:9');
+  const [videoMode, setVideoMode] = useState<'auto' | 'ai-cinema' | 'motion-code'>('auto');
   const [isStreaming, setIsStreaming] = useState(false);
   const [systemPrompt, setSystemPrompt] = useState('');
   const [abortController, setAbortController] = useState<AbortController | null>(null);
@@ -237,6 +238,7 @@ export const ChatInterface: React.FC = () => {
           imageUrl,
           imageDataUrl,
           aspectRatio: videoAspectRatio,
+          mode: videoMode,
           messages: contextMessages,
           async: true,
         }),
@@ -250,7 +252,7 @@ export const ChatInterface: React.FC = () => {
       const jobId = startData.jobId;
       let finishedData: any = null;
 
-      for (let attempt = 0; attempt < 90; attempt++) {
+      for (let attempt = 0; attempt < 150; attempt++) {
         await new Promise((r) => setTimeout(r, 2000));
         const statusRes = await fetch(`/api/v1/videos/status/${jobId}`);
         const statusData = await statusRes.json().catch(() => ({}));
@@ -878,6 +880,8 @@ export const ChatInterface: React.FC = () => {
                     onSelectModel={handleSelectModel}
                     videoAspectRatio={videoAspectRatio}
                     onChangeVideoAspectRatio={setVideoAspectRatio}
+                    videoMode={videoMode}
+                    onChangeVideoMode={setVideoMode}
                   />
                 </div>
 
@@ -922,6 +926,8 @@ export const ChatInterface: React.FC = () => {
                 onSelectModel={handleSelectModel}
                 videoAspectRatio={videoAspectRatio}
                 onChangeVideoAspectRatio={setVideoAspectRatio}
+                videoMode={videoMode}
+                onChangeVideoMode={setVideoMode}
               />
             )}
           </div>

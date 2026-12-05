@@ -1,6 +1,8 @@
 import { masterRouter } from '../core/router';
 import type { VideoAspectRatio } from './videoService';
 
+export type VideoMode = 'auto' | 'ai-cinema' | 'motion-code';
+
 export interface ParsedVideoDirectives {
   cleanedPrompt: string;
   duration?: number;
@@ -8,6 +10,7 @@ export interface ParsedVideoDirectives {
   withAudio?: boolean;
   targetWidth?: number;
   targetHeight?: number;
+  mode?: Exclude<VideoMode, 'auto'>;
 }
 
 const UZ_RU_VIDEO_MAP: Record<string, string> = {
@@ -49,14 +52,26 @@ export function parseVideoPromptDirectives(
   let withAudio: boolean | undefined;
   let targetWidth: number | undefined;
   let targetHeight: number | undefined;
+  let mode: Exclude<VideoMode, 'auto'> | undefined;
 
-  // 1. Detect explicit duration (e.g., "10 soniyalik", "8 sekund", "6s", "5 seconds", "7 сек")
+  // 1a. Detect explicit minutes (e.g., "1 daqiqalik", "1.5 minut", "2 минуты", "1 min")
+  const minRegex = /(\d+(?:[.,]\d+)?)\s*(?:daqiqalik|daqiqa|minutlik|minut|минут(?:ы|а|ный)?|мин\b|minutes?|mins?|min\b)/i;
+  const minMatch = text.match(minRegex);
+  if (minMatch) {
+    const val = parseFloat(minMatch[1].replace(',', '.'));
+    if (!isNaN(val) && val > 0 && val <= 5) {
+      duration = Math.min(Math.max(Math.round(val * 60), 5), 180);
+    }
+    text = text.replace(minRegex, ' ').trim();
+  }
+
+  // 1b. Detect explicit seconds (e.g., "10 soniyalik", "45 sekund", "30s", "60 seconds", "15 сек")
   const durRegex = /(\d+(?:[.,]\d+)?)\s*(?:soniyalik|soniya|sekundlik|sekund|sek\b|секундный|секунда|секунды|секунд|сек\b|seconds?|secs?|sec\b|-second|s\b)/i;
   const durMatch = text.match(durRegex);
   if (durMatch) {
     const val = parseFloat(durMatch[1].replace(',', '.'));
-    if (!isNaN(val) && val >= 1 && val <= 60) {
-      duration = Math.min(Math.max(val, 2), 10);
+    if (!isNaN(val) && val >= 1 && val <= 180) {
+      duration = Math.min(Math.max(val, 2), 180);
     }
     text = text.replace(durRegex, ' ').trim();
   }
@@ -139,6 +154,17 @@ export function parseVideoPromptDirectives(
     withAudio = true;
   }
 
+  // 7. Detect explicit mode hints (Coded Motion Graphics vs AI Cinema)
+  const motionHintRegex = /(?:kod\s*(?:li|da|orqali)?\s*animatsiya|code\s*animation|coded\s*video|motion\s*(?:graphics|code|video)|remotion|infografika|infographic|grafik|chart|diagramma|statistika|prezentatsiya|slayd|slide|explainer|taqdimot|анимация\s*кодом|инфографика|презентация|слайд)/i;
+  const cinemaHintRegex = /(?:ai\s*kino|kino\s*kadr|dron|drone|photorealistic|real\s*life|kinematografik)/i;
+  if (motionHintRegex.test(rawInput)) {
+    mode = 'motion-code';
+  } else if (cinemaHintRegex.test(rawInput)) {
+    mode = 'ai-cinema';
+  } else if (duration && duration > 12) {
+    mode = 'motion-code';
+  }
+
   // Strip leftover filler words from formatting directives
   const cleanedPrompt = text
     .replace(/\s+(?:vertikal|gorizontal|kvadrat|reels|shorts|tiktok|full\s*hd|1080p|720p)\s+/gi, ' ')
@@ -152,6 +178,7 @@ export function parseVideoPromptDirectives(
     withAudio,
     targetWidth,
     targetHeight,
+    mode,
   };
 }
 

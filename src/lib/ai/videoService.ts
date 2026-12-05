@@ -6,9 +6,15 @@ import { loadStore, getProviderKeys } from '../storage/dataStore';
 import { CircuitBreaker } from '../core/circuitBreaker';
 import { LoadBalancer } from '../core/balancer';
 import { WorkerNode } from '../core/types';
-import { synthesizeVideoPrompt, parseVideoPromptDirectives } from './videoPromptSynthesizer';
+import {
+  synthesizeVideoPrompt,
+  parseVideoPromptDirectives,
+  type VideoMode,
+} from './videoPromptSynthesizer';
+import { generateCodedMotionVideo } from './codedVideoService';
 
 export type VideoAspectRatio = '16:9' | '9:16' | '1:1';
+export type { VideoMode };
 
 export interface VideoGenerationParams {
   prompt: string;
@@ -19,6 +25,7 @@ export interface VideoGenerationParams {
   withAudio?: boolean;
   width?: number;
   height?: number;
+  mode?: VideoMode;
   messages?: any[];
 }
 
@@ -30,6 +37,7 @@ export interface VideoJob {
   originalPrompt: string;
   enhancedPrompt?: string;
   aspectRatio: VideoAspectRatio;
+  mode?: Exclude<VideoMode, 'auto'>;
   duration: number;
   width?: number;
   height?: number;
@@ -625,15 +633,74 @@ async function executeVideoJob(job: VideoJob, params: VideoGenerationParams): Pr
 
     const directives = parseVideoPromptDirectives(params.prompt, job.aspectRatio);
     const resolvedAspect = directives.aspectRatio || job.aspectRatio;
-    const resolvedDuration = directives.duration ?? job.duration;
+    const isI2VInput = Boolean(params.imageUrl || params.imageDataUrl);
+    const resolvedMode: Exclude<VideoMode, 'auto'> =
+      params.mode === 'motion-code' || params.mode === 'ai-cinema'
+        ? params.mode
+        : directives.mode || (isI2VInput ? 'ai-cinema' : 'ai-cinema');
+
+    const defaultDurForMode = resolvedMode === 'motion-code' ? 15.0 : 5.0;
+    const resolvedDuration = directives.duration ?? params.duration ?? defaultDurForMode;
     const resolvedWithAudio = directives.withAudio !== undefined
       ? directives.withAudio
       : (params.withAudio !== undefined ? params.withAudio : true);
     const targetWidth = directives.targetWidth || params.width;
     const targetHeight = directives.targetHeight || params.height;
 
+    job.mode = resolvedMode;
     job.aspectRatio = resolvedAspect;
     job.duration = resolvedDuration;
+
+    // ──────────────────────────────────────────────────────────────
+    // PATH A: Unlimited CPU Code-to-Video Motion Graphics Engine
+    // ──────────────────────────────────────────────────────────────
+    if (resolvedMode === 'motion-code') {
+      ensureVideoDir();
+      const codedDefaultW = resolvedAspect === '9:16' ? 720 : resolvedAspect === '1:1' ? 720 : 1280;
+      const codedDefaultH = resolvedAspect === '9:16' ? 1280 : resolvedAspect === '1:1' ? 720 : 720;
+      const codedW = targetWidth || codedDefaultW;
+      const codedH = targetHeight || codedDefaultH;
+      const codedDur = Math.min(Math.max(resolvedDuration || 15, 4), 120);
+
+      job.width = codedW;
+      job.height = codedH;
+      job.duration = codedDur;
+      job.enhancedPrompt = directives.cleanedPrompt;
+      job.stage = `Kod Animatsiya (${codedDur}s, ${codedW}×${codedH}) ishga tushmoqda...`;
+      job.progress = 18;
+      job.updatedAt = Date.now();
+      saveJobsToDisk();
+
+      const codedRes = await generateCodedMotionVideo({
+        jobId: job.id,
+        prompt: directives.cleanedPrompt,
+        aspectRatio: resolvedAspect,
+        duration: codedDur,
+        width: codedW,
+        height: codedH,
+        withAudio: resolvedWithAudio,
+        videoDir: VIDEO_DIR,
+        onProgress: (prog, stg) => {
+          job.progress = prog;
+          job.stage = stg;
+          job.updatedAt = Date.now();
+          saveJobsToDisk();
+        },
+      });
+
+      job.status = 'completed';
+      job.progress = 100;
+      job.stage = 'Tayyor!';
+      job.engine = codedRes.engine;
+      job.hasAudio = codedRes.hasAudio;
+      job.duration = codedRes.duration;
+      job.width = codedRes.width;
+      job.height = codedRes.height;
+      job.videoUrl = `/api/v1/videos/file/${job.id}.mp4`;
+      job.updatedAt = Date.now();
+      saveJobsToDisk();
+      return job;
+    }
 
     const { publicUrl: refImageUrl, tempFilename } = preparePublicImageReference(
       params.imageUrl,
@@ -651,7 +718,7 @@ async function executeVideoJob(job: VideoJob, params: VideoGenerationParams): Pr
     );
     job.enhancedPrompt = enhancedPrompt;
     job.progress = 30;
-    job.stage = `GPU klasterida ${resolvedDuration}s (${resolvedAspect}${resolvedWithAudio ? ', Audio+HD' : ', Ovozsiz'}) video yaratilmoqda...`;
+    job.stage = `GPU klasterida ${Math.min(Math.max(resolvedDuration || 5.0, 2.0), 10.0)}s (${resolvedAspect}${resolvedWithAudio ? ', Audio+HD' : ', Ovozsiz'}) video yaratilmoqda...`;
     job.updatedAt = Date.now();
     saveJobsToDisk();
 
@@ -976,6 +1043,11 @@ export function createVideoJob(params: VideoGenerationParams): { job: VideoJob; 
   loadJobsFromDisk();
   const id = `vid-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
   const directives = parseVideoPromptDirectives(params.prompt, params.aspectRatio);
+  const initialMode: Exclude<VideoMode, 'auto'> =
+    params.mode === 'motion-code' || params.mode === 'ai-cinema'
+      ? params.mode
+      : directives.mode || 'ai-cinema';
+  const defaultDur = initialMode === 'motion-code' ? 15.0 : 5.0;
   const job: VideoJob = {
     id,
     status: 'queued',
@@ -983,7 +1055,8 @@ export function createVideoJob(params: VideoGenerationParams): { job: VideoJob; 
     stage: 'Navbatga qo‘shildi...',
     originalPrompt: params.prompt.trim(),
     aspectRatio: directives.aspectRatio || params.aspectRatio || '16:9',
-    duration: directives.duration ?? params.duration ?? 5.0,
+    mode: initialMode,
+    duration: directives.duration ?? params.duration ?? defaultDur,
     width: directives.targetWidth || params.width,
     height: directives.targetHeight || params.height,
     isImageToVideo: Boolean(params.imageUrl || params.imageDataUrl),
