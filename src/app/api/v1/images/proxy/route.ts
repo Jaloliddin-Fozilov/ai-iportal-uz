@@ -9,8 +9,9 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const imageUrl = searchParams.get('url');
     const fallbackUrl = searchParams.get('fallback');
-
     const promptParam = searchParams.get('prompt');
+    const reqWidth = Math.min(Math.max(parseInt(searchParams.get('width') || '1024', 10) || 1024, 256), 2048);
+    const reqHeight = Math.min(Math.max(parseInt(searchParams.get('height') || '1024', 10) || 1024, 256), 2048);
 
     if (!imageUrl && !promptParam) {
       return new NextResponse('Missing image url or prompt', { status: 400 });
@@ -63,7 +64,7 @@ export async function GET(req: NextRequest) {
     const pollinationsKey = (LoadBalancer.selectKey('pollinations')?.key || process.env.POLLINATIONS_API_KEY || '').trim();
     if (!imageBuffer && extractedPrompt && pollinationsKey) {
       try {
-        const polGenUrl = `https://gen.pollinations.ai/image/${encodeURIComponent(extractedPrompt)}?model=black-forest-labs/flux.1-schnell&width=1024&height=1024`;
+        const polGenUrl = `https://gen.pollinations.ai/image/${encodeURIComponent(extractedPrompt)}?model=black-forest-labs/flux.1-schnell&width=${reqWidth}&height=${reqHeight}`;
         const polRes = await fetch(polGenUrl, {
           headers: { Authorization: `Bearer ${pollinationsKey}` },
           signal: AbortSignal.timeout(25000),
@@ -89,7 +90,7 @@ export async function GET(req: NextRequest) {
           body: JSON.stringify({
             model: 'black-forest-labs/FLUX.1-schnell',
             prompt: extractedPrompt,
-            image_size: '1024x1024',
+            image_size: `${reqWidth}x${reqHeight}`,
           }),
           signal: AbortSignal.timeout(25000),
         });

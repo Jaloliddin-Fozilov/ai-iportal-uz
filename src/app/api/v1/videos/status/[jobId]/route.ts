@@ -41,6 +41,8 @@ export async function GET(
         originalPrompt: job.originalPrompt,
         aspectRatio: job.aspectRatio,
         duration: job.duration,
+        width: job.width,
+        height: job.height,
         engine: job.engine,
         hasAudio: job.hasAudio,
         isImageToVideo: job.isImageToVideo,

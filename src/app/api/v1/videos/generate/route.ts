@@ -90,6 +90,9 @@ export async function POST(req: NextRequest) {
       imageDataUrl,
       aspectRatio = '16:9',
       duration = 5.0,
+      withAudio,
+      width,
+      height,
       messages = [],
       async: isAsync = false,
     } = body;
@@ -110,6 +113,9 @@ export async function POST(req: NextRequest) {
       imageDataUrl,
       aspectRatio: validAspect,
       duration: typeof duration === 'number' ? duration : 5.0,
+      withAudio: typeof withAudio === 'boolean' ? withAudio : undefined,
+      width: typeof width === 'number' ? width : undefined,
+      height: typeof height === 'number' ? height : undefined,
       messages,
     });
 
@@ -176,6 +182,8 @@ export async function POST(req: NextRequest) {
         originalPrompt: finished.originalPrompt,
         aspectRatio: finished.aspectRatio,
         duration: finished.duration,
+        width: finished.width,
+        height: finished.height,
         engine: finished.engine,
         hasAudio: finished.hasAudio,
         isImageToVideo: finished.isImageToVideo,

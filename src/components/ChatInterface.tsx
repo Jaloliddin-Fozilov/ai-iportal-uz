@@ -286,8 +286,10 @@ export const ChatInterface: React.FC = () => {
 
       const target = session.messages.find((m) => m.id === assistantMessageId);
       if (target) {
-        const audioTag = finishedData.hasAudio ? 'Audio + HD Video' : 'HD Video';
-        target.content = `[🎬 ${finalPromptUsed}](${finishedData.videoUrl})\n\n**Prompt:** *${finalPromptUsed}*\n**Engine:** ${finishedData.engine || 'LTX-2.5'} (${audioTag}) • **Format:** ${finishedData.aspectRatio || videoAspectRatio} • Saved to Library (30 days)`;
+        const audioTag = finishedData.hasAudio ? 'Audio + HD Video' : 'Ovozsiz Video';
+        const resTag = finishedData.width && finishedData.height ? ` (${finishedData.width}×${finishedData.height})` : '';
+        const durTag = finishedData.duration ? ` • **Davomiylik:** ${finishedData.duration}s` : '';
+        target.content = `[🎬 ${finalPromptUsed}](${finishedData.videoUrl})\n\n**Prompt:** *${finalPromptUsed}*\n**Engine:** ${finishedData.engine || 'LTX-2.5'} (${audioTag}) • **Format:** ${finishedData.aspectRatio || videoAspectRatio}${resTag}${durTag} • Saved to Library (30 days)`;
         setSessions((prev) => {
           saveStoredSessions(prev);
           return [...prev];

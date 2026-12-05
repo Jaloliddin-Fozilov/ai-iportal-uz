@@ -6,7 +6,7 @@ import { loadStore, getProviderKeys } from '../storage/dataStore';
 import { CircuitBreaker } from '../core/circuitBreaker';
 import { LoadBalancer } from '../core/balancer';
 import { WorkerNode } from '../core/types';
-import { synthesizeVideoPrompt } from './videoPromptSynthesizer';
+import { synthesizeVideoPrompt, parseVideoPromptDirectives } from './videoPromptSynthesizer';
 
 export type VideoAspectRatio = '16:9' | '9:16' | '1:1';
 
@@ -16,6 +16,9 @@ export interface VideoGenerationParams {
   imageDataUrl?: string;
   aspectRatio?: VideoAspectRatio;
   duration?: number;
+  withAudio?: boolean;
+  width?: number;
+  height?: number;
   messages?: any[];
 }
 
@@ -28,6 +31,8 @@ export interface VideoJob {
   enhancedPrompt?: string;
   aspectRatio: VideoAspectRatio;
   duration: number;
+  width?: number;
+  height?: number;
   isImageToVideo: boolean;
   engine?: string;
   hasAudio?: boolean;
@@ -540,14 +545,79 @@ function concatVideos(clip1Path: string, clip2Path: string, outputPath: string):
   }
 }
 
+/**
+ * Post-processes MP4: enforces target pixel dimensions (e.g. 1280x720 / 1080x1920)
+ * and strips audio track cleanly if the prompt requested mute/ovozsiz.
+ */
+function postProcessVideo(
+  inputPath: string,
+  targetWidth?: number,
+  targetHeight?: number,
+  stripAudio = false
+): boolean {
+  const needsScale = Boolean(targetWidth && targetHeight);
+  if (!needsScale && !stripAudio) return true;
+
+  const tempOut = `${inputPath}.proc.mp4`;
+  try {
+    const args: string[] = ['-y', '-i', inputPath];
+
+    if (needsScale && targetWidth && targetHeight) {
+      const evenW = targetWidth % 2 === 0 ? targetWidth : targetWidth - 1;
+      const evenH = targetHeight % 2 === 0 ? targetHeight : targetHeight - 1;
+      args.push(
+        '-vf',
+        `scale=${evenW}:${evenH}:force_original_aspect_ratio=increase:flags=lanczos,crop=${evenW}:${evenH}`,
+        '-c:v', 'libx264',
+        '-preset', 'fast',
+        '-crf', '20'
+      );
+    } else {
+      args.push('-c:v', 'copy');
+    }
+
+    if (stripAudio) {
+      args.push('-an');
+    } else {
+      args.push('-c:a', 'copy');
+    }
+
+    args.push('-movflags', '+faststart', tempOut);
+    execFileSync('ffmpeg', args, { stdio: 'ignore' });
+
+    if (fs.existsSync(tempOut) && fs.statSync(tempOut).size > 3000) {
+      fs.renameSync(tempOut, inputPath);
+      return true;
+    }
+  } catch (e) {
+    console.warn('[VideoService] Post-processing failed, keeping original clip:', e);
+    if (fs.existsSync(tempOut)) {
+      try { fs.unlinkSync(tempOut); } catch {}
+    }
+  }
+  return false;
+}
+
 async function executeVideoJob(job: VideoJob, params: VideoGenerationParams): Promise<VideoJob> {
   let tempRefFilename: string | null = null;
   try {
     job.status = 'processing';
     job.progress = 15;
-    job.stage = 'Kinematografik ssenariy va prompt tayyorlanmoqda...';
+    job.stage = 'Promptdan format, davomiylik va ovoz parametrlari aniqlanmoqda...';
     job.updatedAt = Date.now();
     saveJobsToDisk();
+
+    const directives = parseVideoPromptDirectives(params.prompt);
+    const resolvedAspect = directives.aspectRatio || job.aspectRatio;
+    const resolvedDuration = directives.duration ?? job.duration;
+    const resolvedWithAudio = directives.withAudio !== undefined
+      ? directives.withAudio
+      : (params.withAudio !== undefined ? params.withAudio : true);
+    const targetWidth = directives.targetWidth || params.width;
+    const targetHeight = directives.targetHeight || params.height;
+
+    job.aspectRatio = resolvedAspect;
+    job.duration = resolvedDuration;
 
     const { publicUrl: refImageUrl, tempFilename } = preparePublicImageReference(
       params.imageUrl,
@@ -558,19 +628,22 @@ async function executeVideoJob(job: VideoJob, params: VideoGenerationParams): Pr
     job.isImageToVideo = isI2V;
 
     const enhancedPrompt = await synthesizeVideoPrompt(
-      params.prompt,
+      directives.cleanedPrompt,
       params.messages || [],
-      isI2V
+      isI2V,
+      resolvedWithAudio
     );
     job.enhancedPrompt = enhancedPrompt;
     job.progress = 30;
-    job.stage = 'Neyron GPU klasterida video generatsiya qilinmoqda...';
+    job.stage = `GPU klasterida ${resolvedDuration}s (${resolvedAspect}${resolvedWithAudio ? ', Audio+HD' : ', Ovozsiz'}) video yaratilmoqda...`;
     job.updatedAt = Date.now();
     saveJobsToDisk();
 
-    const { width, height } = getDimensions(job.aspectRatio);
-    const requestedDuration = Math.min(Math.max(job.duration || 5.0, 2.0), 10.0);
+    const { width, height } = getDimensions(resolvedAspect);
+    const requestedDuration = Math.min(Math.max(resolvedDuration || 5.0, 2.0), 10.0);
     const singleShotLtx25Duration = Math.min(requestedDuration, 5.0);
+    job.width = targetWidth || width;
+    job.height = targetHeight || height;
     const imageFileObj = refImageUrl
       ? { path: refImageUrl, url: refImageUrl, meta: { _type: 'gradio.FileData' } }
       : null;
@@ -598,7 +671,7 @@ async function executeVideoJob(job: VideoJob, params: VideoGenerationParams): Pr
     if (!remoteVideoUrl) {
       const hfTokens = getHfTokens();
       const tokenCandidates: (string | undefined)[] = hfTokens.length > 0 ? hfTokens : [undefined];
-      const preferLongDistilled = requestedDuration > 5.5 && requestedDuration <= 8.5;
+      const preferLongDistilled = requestedDuration > 5.5 && requestedDuration <= 8.5 && !resolvedWithAudio;
 
       for (const hfToken of tokenCandidates) {
         if (remoteVideoUrl) break;
@@ -761,13 +834,14 @@ async function executeVideoJob(job: VideoJob, params: VideoGenerationParams): Pr
     const clip1 = await cacheGeneratedVideo(remoteVideoUrl, job.id, downloadHeaders);
     let finalVideoUrl = clip1.localUrl;
 
-    // Seamless 10-second Extend mode (chains 2 x 5.0s LTX-2.5 clips via last frame!)
-    if (requestedDuration > 8.5 && usedEngine.includes('LTX-2.5')) {
+    // Seamless Extend mode (> 5.5s when audio is requested or > 8.5s)
+    if (requestedDuration > 5.5 && usedEngine.includes('LTX-2.5')) {
+      const part2Duration = Math.min(5.0, Math.max(2.0, requestedDuration - 5.0));
       const lastFrameName = `extend-${job.id}.jpg`;
       const lastFramePath = extractLastFrame(clip1.localPath, lastFrameName);
       if (lastFramePath) {
         try {
-          job.stage = '2-qism (10s davomiy sahna) yaratilmoqda...';
+          job.stage = `2-qism (${requestedDuration}s davomiy sahna) yaratilmoqda...`;
           job.progress = 85;
           job.updatedAt = Date.now();
           saveJobsToDisk();
@@ -782,7 +856,7 @@ async function executeVideoJob(job: VideoJob, params: VideoGenerationParams): Pr
               { path: lastFramePublicUrl, url: lastFramePublicUrl, meta: { _type: 'gradio.FileData' } },
               height,
               width,
-              5.0,
+              part2Duration,
               42,
               'conv',
               false,
@@ -798,15 +872,22 @@ async function executeVideoJob(job: VideoJob, params: VideoGenerationParams): Pr
           if (concatVideos(clip1.localPath, clip2.localPath, mergedPath)) {
             fs.renameSync(mergedPath, clip1.localPath);
             try { fs.unlinkSync(clip2.localPath); } catch {}
-            job.duration = 10.0;
-            usedEngine = 'LTX-2.5 Extended (10s Audio + Video)';
+            job.duration = Number((5.0 + part2Duration).toFixed(1));
+            usedEngine = `LTX-2.5 Extended (${job.duration}s)`;
           }
         } catch (extErr: any) {
-          console.warn('[VideoService] 10s extend skipped, returning 5s clip:', extErr?.message);
+          console.warn('[VideoService] Extend skipped, returning 5s clip:', extErr?.message);
+          job.duration = 5.0;
         } finally {
           try { fs.unlinkSync(lastFramePath); } catch {}
         }
       }
+    }
+
+    // Apply requested exact pixel size (e.g. 1280x720, 1080x1920) & audio on/off
+    postProcessVideo(clip1.localPath, targetWidth, targetHeight, !resolvedWithAudio);
+    if (!resolvedWithAudio) {
+      hasAudio = false;
     }
 
     job.status = 'completed';
@@ -844,14 +925,17 @@ async function executeVideoJob(job: VideoJob, params: VideoGenerationParams): Pr
 export function createVideoJob(params: VideoGenerationParams): { job: VideoJob; promise: Promise<VideoJob> } {
   loadJobsFromDisk();
   const id = `vid-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
+  const directives = parseVideoPromptDirectives(params.prompt);
   const job: VideoJob = {
     id,
     status: 'queued',
     progress: 5,
     stage: 'Navbatga qo‘shildi...',
     originalPrompt: params.prompt.trim(),
-    aspectRatio: params.aspectRatio || '16:9',
-    duration: params.duration || 5.0,
+    aspectRatio: directives.aspectRatio || params.aspectRatio || '16:9',
+    duration: directives.duration ?? params.duration ?? 5.0,
+    width: directives.targetWidth || params.width,
+    height: directives.targetHeight || params.height,
     isImageToVideo: Boolean(params.imageUrl || params.imageDataUrl),
     createdAt: Date.now(),
     updatedAt: Date.now(),
