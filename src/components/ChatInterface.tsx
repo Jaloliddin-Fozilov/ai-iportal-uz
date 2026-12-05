@@ -14,6 +14,7 @@ import {
   Cpu,
   Globe,
   Image as ImageIcon,
+  Video,
   RotateCw,
   User,
   Settings,
@@ -33,7 +34,7 @@ import {
   createNewSession 
 } from '@/lib/storage/clientChatStore';
 import { ChatAttachment } from '@/lib/core/types';
-import { addImageToGallery } from '@/lib/storage/clientGalleryStore';
+import { addImageToGallery, addVideoToGallery } from '@/lib/storage/clientGalleryStore';
 
 type ChatMessageItemData = ChatSession['messages'][0];
 
@@ -42,6 +43,7 @@ export const ChatInterface: React.FC = () => {
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [selectedModel, setSelectedModel] = useState<string>('iportal-ai');
+  const [videoAspectRatio, setVideoAspectRatio] = useState<'16:9' | '9:16' | '1:1'>('16:9');
   const [isStreaming, setIsStreaming] = useState(false);
   const [systemPrompt, setSystemPrompt] = useState('');
   const [abortController, setAbortController] = useState<AbortController | null>(null);
@@ -188,6 +190,10 @@ export const ChatInterface: React.FC = () => {
     setSelectedModel('iportal-image');
   };
 
+  const handleStartVideoMode = () => {
+    setSelectedModel('iportal-video');
+  };
+
   const handleUpdateSystemPrompt = (prompt: string) => {
     setSystemPrompt(prompt);
     localStorage.setItem('iportal_system_prompt', prompt);
@@ -199,6 +205,141 @@ export const ChatInterface: React.FC = () => {
       setAbortController(null);
       setIsStreaming(false);
     }
+  };
+
+  const runVideoGenerationFlow = async (params: {
+    session: ChatSession;
+    assistantMessageId: string;
+    prompt: string;
+    imageUrl?: string;
+    imageDataUrl?: string;
+  }) => {
+    const { session, assistantMessageId, prompt, imageUrl, imageDataUrl } = params;
+    try {
+      const contextMessages = session.messages
+        .filter((m) => m.id !== assistantMessageId)
+        .slice(-6)
+        .map((m) => ({
+          role: m.role,
+          content: m.content,
+        }));
+
+      const tokenHeaders: Record<string, string> = {
+        'Content-Type': 'application/json',
+        ...(authToken ? { Authorization: `Bearer ${authToken}`, 'X-User-Token': authToken } : {}),
+      };
+
+      const startRes = await fetch('/api/v1/videos/generate', {
+        method: 'POST',
+        headers: tokenHeaders,
+        body: JSON.stringify({
+          prompt,
+          imageUrl,
+          imageDataUrl,
+          aspectRatio: videoAspectRatio,
+          duration: 3.5,
+          messages: contextMessages,
+          async: true,
+        }),
+      });
+
+      const startData = await startRes.json();
+      if (!startRes.ok || !startData.jobId) {
+        throw new Error(startData.error || 'Video yaratishni boshlab bo‘lmadi.');
+      }
+
+      const jobId = startData.jobId;
+      let finishedData: any = null;
+
+      for (let attempt = 0; attempt < 90; attempt++) {
+        await new Promise((r) => setTimeout(r, 2000));
+        const statusRes = await fetch(`/api/v1/videos/status/${jobId}`);
+        const statusData = await statusRes.json().catch(() => ({}));
+
+        const target = session.messages.find((m) => m.id === assistantMessageId);
+        if (statusData.status === 'completed' && statusData.videoUrl) {
+          finishedData = statusData;
+          break;
+        }
+        if (statusData.status === 'failed') {
+          throw new Error(statusData.error || 'Video generatsiyasida xatolik yuz berdi.');
+        }
+        if (target && statusData.stage) {
+          target.content = `🎬 Generating: ${statusData.stage}`;
+          setSessions((prev) => [...prev]);
+        }
+      }
+
+      if (!finishedData?.videoUrl) {
+        throw new Error('Video generatsiya vaqti tugadi. Iltimos, qayta urinib ko‘ring.');
+      }
+
+      const finalPromptUsed = finishedData.prompt || prompt;
+      addVideoToGallery(
+        finalPromptUsed,
+        finishedData.videoUrl,
+        finishedData.engine || 'iportal Video',
+        finishedData.aspectRatio || videoAspectRatio,
+        Boolean(finishedData.hasAudio)
+      );
+
+      const target = session.messages.find((m) => m.id === assistantMessageId);
+      if (target) {
+        const audioTag = finishedData.hasAudio ? 'Audio + HD Video' : 'HD Video';
+        target.content = `[🎬 ${finalPromptUsed}](${finishedData.videoUrl})\n\n**Prompt:** *${finalPromptUsed}*\n**Engine:** ${finishedData.engine || 'LTX-2.5'} (${audioTag}) • **Format:** ${finishedData.aspectRatio || videoAspectRatio} • Saved to Library (30 days)`;
+        setSessions((prev) => {
+          saveStoredSessions(prev);
+          return [...prev];
+        });
+      }
+    } catch (err: any) {
+      const target = session.messages.find((m) => m.id === assistantMessageId);
+      if (target) {
+        target.content = `⚠️ Video generation error: ${err.message}`;
+        setSessions((prev) => {
+          saveStoredSessions(prev);
+          return [...prev];
+        });
+      }
+    } finally {
+      setIsStreaming(false);
+    }
+  };
+
+  const handleAnimateToVideo = async (imageUrl: string, imagePrompt?: string) => {
+    if (isStreaming || !activeSession) return;
+    setSelectedModel('iportal-video');
+
+    const motionPrompt = imagePrompt
+      ? `Animate smoothly with cinematic motion: ${imagePrompt}`
+      : 'Animate this image smoothly with realistic natural movement and ambient audio';
+
+    const userMsg: ChatMessageItemData = {
+      id: `msg-${Date.now()}-u`,
+      role: 'user',
+      content: `🎬 Animate Image to Video: ${imagePrompt || 'Cinematic motion'}`,
+      timestamp: Date.now(),
+    };
+    const assistantMessageId = `msg-${Date.now()}-a`;
+    const assistantMsg: ChatMessageItemData = {
+      id: assistantMessageId,
+      role: 'assistant',
+      content: '🎬 Generating: Rasm video kadriga tayyorlanmoqda...',
+      timestamp: Date.now(),
+    };
+
+    activeSession.messages.push(userMsg, assistantMsg);
+    activeSession.updatedAt = Date.now();
+    setSessions([...sessions]);
+    saveStoredSessions(sessions);
+    setIsStreaming(true);
+
+    await runVideoGenerationFlow({
+      session: activeSession,
+      assistantMessageId,
+      prompt: motionPrompt,
+      imageUrl,
+    });
   };
 
   const handleSendMessage = async (text: string, attachments?: ChatAttachment[]) => {
@@ -226,7 +367,17 @@ export const ChatInterface: React.FC = () => {
     // 2. Prepare Assistant placeholder
     const assistantMessageId = `msg-${Date.now()}-a`;
     const trimmedText = text.trim();
-    const isImageGeneration = 
+    const isVideoGeneration =
+      selectedModel === 'iportal-video' ||
+      selectedModel === 'ltx-video' ||
+      selectedModel === 'video' ||
+      trimmedText.toLowerCase().startsWith('/video') ||
+      trimmedText.toLowerCase().startsWith('generate video ') ||
+      trimmedText.toLowerCase().startsWith('create video ') ||
+      trimmedText.toLowerCase().startsWith('video yarat ') ||
+      trimmedText.toLowerCase().startsWith('video qil ');
+
+    const isImageGeneration = !isVideoGeneration && (
       selectedModel === 'iportal-image' || 
       selectedModel === 'image-flux' ||
       trimmedText.toLowerCase().startsWith('/image') ||
@@ -234,7 +385,8 @@ export const ChatInterface: React.FC = () => {
       trimmedText.toLowerCase().startsWith('create image ') ||
       trimmedText.toLowerCase().startsWith('rasm chiz ') ||
       trimmedText.toLowerCase().startsWith('rasm yarat ') ||
-      (attachments && attachments.some(a => a.type === 'image') && (trimmedText.toLowerCase().includes('edit') || trimmedText.toLowerCase().includes('o\'zgartir') || trimmedText.toLowerCase().includes('generate') || trimmedText.toLowerCase().includes('chiz')));
+      (attachments && attachments.some(a => a.type === 'image') && (trimmedText.toLowerCase().includes('edit') || trimmedText.toLowerCase().includes('o\'zgartir') || trimmedText.toLowerCase().includes('generate') || trimmedText.toLowerCase().includes('chiz')))
+    );
 
     const cleanImagePrompt = trimmedText
       .replace(/^\/image\s*/i, '')
@@ -247,7 +399,11 @@ export const ChatInterface: React.FC = () => {
     const assistantMsg: ChatMessageItemData = {
       id: assistantMessageId,
       role: 'assistant',
-      content: isImageGeneration ? '🎨 Generating high-resolution image with iportal Neural Engine...' : '',
+      content: isVideoGeneration
+        ? '🎬 Generating: Video GPU klasteriga yuborilmoqda...'
+        : isImageGeneration
+        ? '🎨 Generating high-resolution image with iportal Neural Engine...'
+        : '',
       timestamp: Date.now(),
     };
     activeSession.messages.push(assistantMsg);
@@ -255,6 +411,17 @@ export const ChatInterface: React.FC = () => {
     setSessions([...sessions]);
     saveStoredSessions(sessions);
     setIsStreaming(true);
+
+    if (isVideoGeneration) {
+      const imageAttachment = attachments?.find((a) => a.type === 'image' && a.dataUrl);
+      await runVideoGenerationFlow({
+        session: activeSession,
+        assistantMessageId,
+        prompt: trimmedText || 'Animate this image with smooth cinematic motion',
+        imageDataUrl: imageAttachment?.dataUrl,
+      });
+      return;
+    }
 
     // If Image Generation mode is active, call image API directly in chat!
     if (isImageGeneration) {
@@ -539,6 +706,7 @@ export const ChatInterface: React.FC = () => {
     { id: 'iportal-ai-fast', name: 'iportal Turbo', type: 'High Speed', model: 'iportal-ai-fast', icon: <Zap className="w-4 h-4 text-amber-600" /> },
     { id: 'iportal-ai-pro', name: 'iportal Pro', type: 'Deep Research', model: 'iportal-ai-pro', icon: <Sparkles className="w-4 h-4 text-cyan-600" /> },
     { id: 'iportal-image', name: 'iportal Image', type: 'Image Studio', model: 'iportal-image', icon: <ImageIcon className="w-4 h-4 text-purple-600" /> },
+    { id: 'iportal-video', name: 'iportal Video', type: 'Video Studio (HD+Audio)', model: 'iportal-video', icon: <Video className="w-4 h-4 text-indigo-600" /> },
   ];
 
   return (
@@ -556,6 +724,7 @@ export const ChatInterface: React.FC = () => {
           onDeleteSession={handleDeleteSession}
           onOpenAuth={() => setAuthModalOpen(true)}
           onOpenImageMode={handleStartImageMode}
+          onOpenVideoMode={handleStartVideoMode}
           onOpenLibraryModal={() => setLibraryModalOpen(true)}
           currentUser={currentUser}
           onLogout={handleLogout}
@@ -646,6 +815,7 @@ export const ChatInterface: React.FC = () => {
                       }
                     }}
                     onNewChat={handleNewChat}
+                    onAnimateToVideo={handleAnimateToVideo}
                   />
                 ))}
                 <div ref={messagesEndRef} />
@@ -705,6 +875,8 @@ export const ChatInterface: React.FC = () => {
                     onUpdateSystemPrompt={handleUpdateSystemPrompt}
                     selectedModel={selectedModel}
                     onSelectModel={handleSelectModel}
+                    videoAspectRatio={videoAspectRatio}
+                    onChangeVideoAspectRatio={setVideoAspectRatio}
                   />
                 </div>
 
@@ -747,6 +919,8 @@ export const ChatInterface: React.FC = () => {
                 onUpdateSystemPrompt={handleUpdateSystemPrompt}
                 selectedModel={selectedModel}
                 onSelectModel={handleSelectModel}
+                videoAspectRatio={videoAspectRatio}
+                onChangeVideoAspectRatio={setVideoAspectRatio}
               />
             )}
           </div>

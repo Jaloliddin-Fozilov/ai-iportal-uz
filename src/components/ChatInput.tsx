@@ -17,7 +17,8 @@ import {
   CheckCircle2, 
   Loader2,
   Mic,
-  MicOff
+  MicOff,
+  Video
 } from 'lucide-react';
 import { ModelSelector } from './ModelSelector';
 import { ChatAttachment } from '@/lib/core/types';
@@ -31,6 +32,8 @@ interface ChatInputProps {
   onUpdateSystemPrompt: (prompt: string) => void;
   selectedModel: string;
   onSelectModel: (modelId: string) => void;
+  videoAspectRatio?: '16:9' | '9:16' | '1:1';
+  onChangeVideoAspectRatio?: (ratio: '16:9' | '9:16' | '1:1') => void;
 }
 
 export const ChatInput: React.FC<ChatInputProps> = ({
@@ -41,6 +44,8 @@ export const ChatInput: React.FC<ChatInputProps> = ({
   onUpdateSystemPrompt,
   selectedModel,
   onSelectModel,
+  videoAspectRatio = '16:9',
+  onChangeVideoAspectRatio,
 }) => {
   const [input, setInput] = useState('');
   const [showSystemSettings, setShowSystemSettings] = useState(false);
@@ -154,6 +159,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
   };
 
   const isImageMode = selectedModel === 'iportal-image' || selectedModel === 'image-flux';
+  const isVideoMode = selectedModel === 'iportal-video' || selectedModel === 'ltx-video' || selectedModel === 'video';
 
   useEffect(() => {
     if (textareaRef.current) {
@@ -438,13 +444,17 @@ export const ChatInput: React.FC<ChatInputProps> = ({
             onPaste={handlePaste}
             rows={1}
             placeholder={
-              isImageMode
-                ? attachments.length > 0 
-                  ? 'Describe changes or additions for this image...'
-                  : 'Describe the image you want to generate or upload reference image (Enter to send)...'
-                : attachments.length > 0
-                  ? 'Ask anything about the attached file(s) or image(s)...'
-                  : 'Ask anything, upload files/images, analyze code, or write essays (Enter to send)...'
+              isVideoMode
+                ? attachments.some(a => a.type === 'image')
+                  ? 'Describe how you want to animate this image into video (e.g. camera pan, rain, slow motion)...'
+                  : 'Describe the video scene with sound (e.g. "Samarqand Registon quyosh chiqishi, dron kadr")...'
+                : isImageMode
+                  ? attachments.length > 0 
+                    ? 'Describe changes or additions for this image...'
+                    : 'Describe the image you want to generate or upload reference image (Enter to send)...'
+                  : attachments.length > 0
+                    ? 'Ask anything about the attached file(s) or image(s)...'
+                    : 'Ask anything, upload files/images, analyze code, or write essays (Enter to send)...'
             }
             className="w-full bg-transparent text-slate-900 placeholder-slate-400 py-1.5 focus:outline-none resize-none text-xs sm:text-sm leading-relaxed max-h-40 overflow-y-auto"
           />
@@ -472,6 +482,26 @@ export const ChatInput: React.FC<ChatInputProps> = ({
             >
               <Wand2 className="w-3.5 h-3.5" />
             </button>
+
+            {isVideoMode && onChangeVideoAspectRatio && (
+              <div className="flex items-center gap-1 bg-indigo-50/80 border border-indigo-200/80 rounded-full p-0.5 text-[10px] font-bold">
+                {(['16:9', '9:16', '1:1'] as const).map((ratio) => (
+                  <button
+                    key={ratio}
+                    type="button"
+                    onClick={() => onChangeVideoAspectRatio(ratio)}
+                    className={`px-2 py-0.5 rounded-full transition-all cursor-pointer ${
+                      videoAspectRatio === ratio
+                        ? 'bg-indigo-600 text-white shadow-2xs'
+                        : 'text-indigo-700 hover:bg-indigo-100'
+                    }`}
+                    title={`Video format ${ratio}`}
+                  >
+                    {ratio}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Right send / stop button */}
@@ -492,14 +522,21 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                 disabled={(!input.trim() && attachments.length === 0) || isUploading}
                 className={`flex items-center gap-1.5 px-4 sm:px-5 py-2 rounded-full text-xs font-bold transition-all shadow-md cursor-pointer ${
                   (input.trim() || attachments.length > 0) && !isUploading
-                    ? isImageMode 
-                      ? 'bg-purple-600 hover:bg-purple-700 text-white shadow-purple-500/25 active:scale-95'
-                      : 'bg-[#00d68f] hover:bg-[#00bf80] text-slate-950 shadow-emerald-500/25 active:scale-95'
+                    ? isVideoMode
+                      ? 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-indigo-500/25 active:scale-95'
+                      : isImageMode 
+                        ? 'bg-purple-600 hover:bg-purple-700 text-white shadow-purple-500/25 active:scale-95'
+                        : 'bg-[#00d68f] hover:bg-[#00bf80] text-slate-950 shadow-emerald-500/25 active:scale-95'
                     : 'bg-slate-100 text-slate-400 cursor-not-allowed'
                 }`}
                 title="Send"
               >
-                {isImageMode ? (
+                {isVideoMode ? (
+                  <>
+                    <span>{attachments.some(a => a.type === 'image') ? 'Animate Video' : 'Generate Video'}</span>
+                    <Video className="w-3.5 h-3.5 stroke-[2.2]" />
+                  </>
+                ) : isImageMode ? (
                   <>
                     <span>{attachments.length > 0 ? 'Edit Image' : 'Generate'}</span>
                     <ImageIcon className="w-3.5 h-3.5 stroke-[2.2]" />

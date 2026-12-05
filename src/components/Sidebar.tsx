@@ -10,6 +10,7 @@ import {
   X, 
   Search,
   Image as ImageIcon,
+  Video,
   Library,
   LogOut, 
   ShieldAlert,
@@ -35,6 +36,7 @@ interface SidebarProps {
   onOpenDocs?: () => void;
   onOpenAuth: () => void;
   onOpenImageMode: () => void;
+  onOpenVideoMode?: () => void;
   onOpenLibraryModal: () => void;
   currentUser?: any;
   onLogout: () => void;
@@ -53,6 +55,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenDocs,
   onOpenAuth,
   onOpenImageMode,
+  onOpenVideoMode,
   onOpenLibraryModal,
   currentUser,
   onLogout,
@@ -63,6 +66,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [showDevMenu, setShowDevMenu] = useState(false);
 
   const isImageActive = selectedModel === 'iportal-image' || selectedModel === 'image-flux';
+  const isVideoActive = selectedModel === 'iportal-video' || selectedModel === 'ltx-video' || selectedModel === 'video';
 
   // Filter sessions by search query
   const filteredSessions = searchQuery.trim()
@@ -163,6 +167,27 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <span className="text-[10px] px-1.5 py-0.2 rounded-md bg-purple-100 text-purple-700 font-bold">Vision</span>
             </div>
           </button>
+
+          {/* [Video Studio] */}
+          {onOpenVideoMode && (
+            <button
+              onClick={() => {
+                onOpenVideoMode();
+                if (window.innerWidth < 768) onClose();
+              }}
+              className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold transition-all text-left cursor-pointer group ${
+                isVideoActive 
+                  ? 'bg-white text-slate-900 border border-indigo-300 shadow-xs font-bold' 
+                  : 'text-slate-700 hover:bg-white hover:shadow-xs'
+              }`}
+            >
+              <Video className="w-4 h-4 text-indigo-600 group-hover:scale-110 transition-transform" />
+              <div className="flex items-center justify-between w-full">
+                <span>Video Studio</span>
+                <span className="text-[10px] px-1.5 py-0.2 rounded-md bg-indigo-100 text-indigo-700 font-bold">HD+Audio</span>
+              </div>
+            </button>
+          )}
 
           {/* [Library / Gallery] */}
           <button

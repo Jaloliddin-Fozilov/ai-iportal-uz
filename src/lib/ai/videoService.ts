@@ -1,0 +1,732 @@
+import fs from 'fs';
+import path from 'path';
+import crypto from 'crypto';
+import { loadStore } from '../storage/dataStore';
+import { CircuitBreaker } from '../core/circuitBreaker';
+import { LoadBalancer } from '../core/balancer';
+import { WorkerNode } from '../core/types';
+import { synthesizeVideoPrompt } from './videoPromptSynthesizer';
+
+export type VideoAspectRatio = '16:9' | '9:16' | '1:1';
+
+export interface VideoGenerationParams {
+  prompt: string;
+  imageUrl?: string;
+  imageDataUrl?: string;
+  aspectRatio?: VideoAspectRatio;
+  duration?: number;
+  messages?: any[];
+}
+
+export interface VideoJob {
+  id: string;
+  status: 'queued' | 'processing' | 'completed' | 'failed';
+  progress: number;
+  stage: string;
+  originalPrompt: string;
+  enhancedPrompt?: string;
+  aspectRatio: VideoAspectRatio;
+  duration: number;
+  isImageToVideo: boolean;
+  engine?: string;
+  hasAudio?: boolean;
+  videoUrl?: string;
+  error?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+const VIDEO_DIR = path.join(process.cwd(), 'data', 'videos');
+const JOBS_FILE = path.join(VIDEO_DIR, 'jobs.json');
+const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+
+const globalForVideo = globalThis as unknown as {
+  __iportalVideoJobs?: Map<string, VideoJob>;
+  __iportalProxyIdx?: number;
+};
+const jobsMap: Map<string, VideoJob> = globalForVideo.__iportalVideoJobs || new Map<string, VideoJob>();
+globalForVideo.__iportalVideoJobs = jobsMap;
+
+function ensureVideoDir() {
+  if (!fs.existsSync(VIDEO_DIR)) {
+    fs.mkdirSync(VIDEO_DIR, { recursive: true });
+  }
+}
+
+function saveJobsToDisk() {
+  try {
+    ensureVideoDir();
+    const list = Array.from(jobsMap.values()).slice(-100);
+    fs.writeFileSync(JOBS_FILE, JSON.stringify(list, null, 2), 'utf-8');
+  } catch (e) {
+    console.warn('[VideoService] Failed to persist jobs:', e);
+  }
+}
+
+function loadJobsFromDisk() {
+  try {
+    if (fs.existsSync(JOBS_FILE)) {
+      const raw = fs.readFileSync(JOBS_FILE, 'utf-8');
+      const parsed: VideoJob[] = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        for (const j of parsed) {
+          if (!jobsMap.has(j.id)) jobsMap.set(j.id, j);
+        }
+      }
+    }
+  } catch {
+    // ignore corrupt cache
+  }
+}
+
+function cleanupOldVideos() {
+  try {
+    ensureVideoDir();
+    const now = Date.now();
+    for (const file of fs.readdirSync(VIDEO_DIR)) {
+      if (file === 'jobs.json') continue;
+      const fullPath = path.join(VIDEO_DIR, file);
+      const stat = fs.statSync(fullPath);
+      if (now - stat.mtimeMs > SEVEN_DAYS_MS) {
+        fs.unlinkSync(fullPath);
+      }
+    }
+  } catch {
+    // non-fatal
+  }
+}
+
+function getDimensions(aspectRatio: VideoAspectRatio = '16:9'): { width: number; height: number } {
+  switch (aspectRatio) {
+    case '9:16':
+      return { width: 512, height: 768 };
+    case '1:1':
+      return { width: 640, height: 640 };
+    case '16:9':
+    default:
+      return { width: 896, height: 512 };
+  }
+}
+
+function getHfTokens(): string[] {
+  const fromEnv = (process.env.HF_TOKENS || process.env.HF_TOKEN || '')
+    .split(',')
+    .map((t) => t.trim().replace(/['"]/g, ''))
+    .filter(Boolean);
+  const fromBalancer = LoadBalancer.selectKey('huggingface')?.key;
+  if (fromBalancer && !fromEnv.includes(fromBalancer)) {
+    fromEnv.unshift(fromBalancer);
+  }
+  return fromEnv;
+}
+
+/**
+ * Fetches via direct connection or online edge nodes when needed.
+ */
+async function httpRequest(params: {
+  url: string;
+  method?: 'GET' | 'POST';
+  headers?: Record<string, string>;
+  body?: any;
+  timeoutMs?: number;
+  hfToken?: string;
+  preferredNode?: WorkerNode | null;
+}): Promise<{ ok: boolean; status: number; text: string; nodeUsed?: WorkerNode | null }> {
+  const { url, method = 'GET', headers = {}, body, timeoutMs = 100000, hfToken, preferredNode } = params;
+  const authHeaders = { ...headers };
+  if (hfToken && !authHeaders['Authorization']) {
+    authHeaders['Authorization'] = `Bearer ${hfToken}`;
+  }
+
+  // Prefer direct fetch when authenticated with an HF token (fastest, no proxy hop)
+  if (hfToken) {
+    const res = await fetch(url, {
+      method,
+      headers: authHeaders,
+      body: body ? (typeof body === 'string' ? body : JSON.stringify(body)) : undefined,
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    const text = await res.text();
+    return { ok: res.ok, status: res.status, text, nodeUsed: null };
+  }
+
+  // Otherwise try healthy edge node then direct fallback
+  const store = loadStore();
+  const proxySecret = process.env.PROXY_SECRET || 'iportal-proxy-secret-token';
+  const onlineNodes = store.workerNodes.filter(
+    (n) => CircuitBreaker.isNodeAvailable(n) && n.status !== 'offline' && !n.url.includes('onrender.com')
+  );
+
+  const attempts: (WorkerNode | null)[] = [];
+  if (preferredNode && onlineNodes.some((n) => n.id === preferredNode.id)) {
+    attempts.push(preferredNode);
+  }
+  if (onlineNodes.length > 0) {
+    const idx = (globalForVideo.__iportalProxyIdx || 0) % onlineNodes.length;
+    globalForVideo.__iportalProxyIdx = idx + 1;
+    for (const n of [...onlineNodes.slice(idx), ...onlineNodes.slice(0, idx)]) {
+      if (!attempts.some((a) => a?.id === n.id)) attempts.push(n);
+    }
+  }
+  attempts.push(null);
+
+  let lastErr = '';
+  for (const node of attempts) {
+    try {
+      if (node) {
+        const res = await fetch(node.url, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Proxy-Secret': node.secret || proxySecret,
+          },
+          body: JSON.stringify({ url, method, headers: authHeaders, body }),
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+        const text = await res.text();
+        if (res.ok) {
+          CircuitBreaker.recordNodeSuccess(node, 150);
+          return { ok: true, status: res.status, text, nodeUsed: node };
+        }
+        lastErr = `Proxy ${node.name} HTTP ${res.status}: ${text.slice(0, 200)}`;
+        if (res.status >= 500) CircuitBreaker.recordNodeFailure(node, lastErr);
+      } else {
+        const res = await fetch(url, {
+          method,
+          headers: authHeaders,
+          body: body ? (typeof body === 'string' ? body : JSON.stringify(body)) : undefined,
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+        const text = await res.text();
+        return { ok: res.ok, status: res.status, text, nodeUsed: null };
+      }
+    } catch (e: any) {
+      lastErr = e?.message || 'Fetch error';
+      if (node) CircuitBreaker.recordNodeFailure(node, lastErr);
+    }
+  }
+
+  return { ok: false, status: 502, text: lastErr || 'Network request failed', nodeUsed: null };
+}
+
+function parseGradioSseResult(sseText: string): { fileUrl?: string; error?: string } {
+  const lines = sseText.split(/\r?\n/);
+  let currentEvent = '';
+
+  for (const line of lines) {
+    if (line.startsWith('event:')) {
+      currentEvent = line.slice(6).trim();
+    } else if (line.startsWith('data:')) {
+      const dataStr = line.slice(5).trim();
+      if (!dataStr || dataStr === 'null') continue;
+
+      if (currentEvent === 'error') {
+        try {
+          const parsedErr = JSON.parse(dataStr);
+          return { error: typeof parsedErr === 'string' ? parsedErr : parsedErr?.message || parsedErr?.error || dataStr };
+        } catch {
+          return { error: dataStr };
+        }
+      }
+
+      if (currentEvent === 'complete') {
+        try {
+          const parsed = JSON.parse(dataStr);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            const first = parsed[0];
+            if (typeof first === 'string' && first.startsWith('http')) return { fileUrl: first };
+            if (first?.url) return { fileUrl: first.url };
+            if (first?.video?.url) return { fileUrl: first.video.url };
+          }
+        } catch {
+          // continue scanning
+        }
+      }
+    }
+  }
+
+  return { error: 'ZeroGPU navbati band yoki kunlik limit tugadi' };
+}
+
+function preparePublicImageReference(imageUrl?: string, imageDataUrl?: string): { publicUrl: string | null; tempFilename: string | null } {
+  const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://ai.iportal.uz';
+
+  if (imageDataUrl && imageDataUrl.startsWith('data:image/')) {
+    ensureVideoDir();
+    const match = imageDataUrl.match(/^data:image\/(\w+);base64,(.+)$/);
+    if (match) {
+      const ext = match[1] === 'jpeg' ? 'jpg' : match[1];
+      const tempId = `ref-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.${ext}`;
+      const filePath = path.join(VIDEO_DIR, tempId);
+      fs.writeFileSync(filePath, Buffer.from(match[2], 'base64'));
+      return {
+        publicUrl: `${baseUrl}/api/v1/videos/file/${tempId}`,
+        tempFilename: tempId,
+      };
+    }
+  }
+
+  if (imageUrl) {
+    if (imageUrl.startsWith('http://') || imageUrl.startsWith('https://')) {
+      return { publicUrl: imageUrl, tempFilename: null };
+    }
+    if (imageUrl.startsWith('/')) {
+      return { publicUrl: `${baseUrl}${imageUrl}`, tempFilename: null };
+    }
+  }
+
+  return { publicUrl: null, tempFilename: null };
+}
+
+async function callGradioVideoSpace(
+  spaceOrigin: string,
+  fnName: string,
+  dataPayload: any[],
+  hfToken?: string,
+  timeoutMs = 110000
+): Promise<string> {
+  const callUrl = `${spaceOrigin}/gradio_api/call/${fnName}`;
+  const submitRes = await httpRequest({
+    url: callUrl,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: { data: dataPayload },
+    hfToken,
+    timeoutMs: 25000,
+  });
+
+  if (!submitRes.ok) {
+    throw new Error(`Space submit (${submitRes.status}): ${submitRes.text.slice(0, 160)}`);
+  }
+
+  let eventId = '';
+  try {
+    eventId = JSON.parse(submitRes.text).event_id || '';
+  } catch {
+    throw new Error(`Invalid Gradio response: ${submitRes.text.slice(0, 160)}`);
+  }
+  if (!eventId) {
+    throw new Error('No event_id returned from Gradio Space');
+  }
+
+  const streamRes = await httpRequest({
+    url: `${callUrl}/${eventId}`,
+    method: 'GET',
+    headers: { Accept: 'text/event-stream' },
+    hfToken,
+    timeoutMs,
+    preferredNode: submitRes.nodeUsed,
+  });
+
+  if (!streamRes.ok) {
+    throw new Error(`Space stream (${streamRes.status}): ${streamRes.text.slice(0, 160)}`);
+  }
+
+  const parsed = parseGradioSseResult(streamRes.text);
+  if (parsed.fileUrl) return parsed.fileUrl;
+  throw new Error(parsed.error || 'Video output empty');
+}
+
+/**
+ * Provider 1 (Optional): fal.ai Queue API (if FAL_KEY is configured — Wan 2.5 / LTX-Video)
+ */
+async function generateWithFalAi(prompt: string, aspectRatio: VideoAspectRatio, refImageUrl: string | null): Promise<{ url: string; engine: string; hasAudio: boolean } | null> {
+  const falKey = process.env.FAL_KEY?.trim();
+  if (!falKey) return null;
+
+  const modelEndpoint = refImageUrl
+    ? 'https://queue.fal.run/fal-ai/wan/v2.2-a14b/image-to-video'
+    : 'https://queue.fal.run/fal-ai/wan/v2.2-a14b/text-to-video';
+
+  const body: Record<string, any> = {
+    prompt,
+    aspect_ratio: aspectRatio,
+  };
+  if (refImageUrl) body.image_url = refImageUrl;
+
+  const submitRes = await fetch(modelEndpoint, {
+    method: 'POST',
+    headers: {
+      Authorization: `Key ${falKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(20000),
+  });
+
+  if (!submitRes.ok) {
+    throw new Error(`fal.ai submit HTTP ${submitRes.status}`);
+  }
+  const { status_url, response_url } = await submitRes.json();
+  if (!status_url || !response_url) {
+    throw new Error('fal.ai missing status/response URL');
+  }
+
+  for (let i = 0; i < 60; i++) {
+    await new Promise((r) => setTimeout(r, 2000));
+    const stRes = await fetch(status_url, {
+      headers: { Authorization: `Key ${falKey}` },
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!stRes.ok) continue;
+    const stData = await stRes.json();
+    if (stData.status === 'COMPLETED') {
+      const outRes = await fetch(response_url, {
+        headers: { Authorization: `Key ${falKey}` },
+        signal: AbortSignal.timeout(15000),
+      });
+      const outData = await outRes.json();
+      const videoUrl = outData?.video?.url || outData?.url;
+      if (videoUrl) {
+        return { url: videoUrl, engine: 'Wan 2.2 Pro (fal.ai)', hasAudio: false };
+      }
+      throw new Error('fal.ai completed without video URL');
+    }
+    if (stData.status === 'FAILED') {
+      throw new Error(stData.error || 'fal.ai job failed');
+    }
+  }
+  throw new Error('fal.ai timed out');
+}
+
+/**
+ * Provider 2 (Optional): SiliconFlow Video API (if SILICONFLOW_API_KEY is configured — Wan 2.2)
+ */
+async function generateWithSiliconFlow(prompt: string, aspectRatio: VideoAspectRatio, refImageUrl: string | null): Promise<{ url: string; engine: string; hasAudio: boolean } | null> {
+  const sfKey = process.env.SILICONFLOW_API_KEY?.trim();
+  if (!sfKey) return null;
+
+  const sizeMap: Record<VideoAspectRatio, string> = {
+    '16:9': '1280x720',
+    '9:16': '720x1280',
+    '1:1': '960x960',
+  };
+
+  const payload: Record<string, any> = {
+    model: refImageUrl ? 'Wan-AI/Wan2.2-I2V-A14B' : 'Wan-AI/Wan2.2-T2V-A14B',
+    prompt,
+    image_size: sizeMap[aspectRatio] || '1280x720',
+  };
+  if (refImageUrl) payload.image = refImageUrl;
+
+  const subRes = await fetch('https://api.siliconflow.com/v1/video/submit', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${sfKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(20000),
+  });
+  if (!subRes.ok) {
+    throw new Error(`SiliconFlow submit HTTP ${subRes.status}`);
+  }
+  const { requestId } = await subRes.json();
+  if (!requestId) throw new Error('SiliconFlow missing requestId');
+
+  for (let i = 0; i < 60; i++) {
+    await new Promise((r) => setTimeout(r, 2000));
+    const stRes = await fetch('https://api.siliconflow.com/v1/video/status', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${sfKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ requestId }),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!stRes.ok) continue;
+    const stData = await stRes.json();
+    if (stData.status === 'Succeed') {
+      const videoUrl = stData?.results?.videos?.[0]?.url;
+      if (videoUrl) {
+        return { url: videoUrl, engine: 'Wan 2.2 (SiliconFlow)', hasAudio: false };
+      }
+    }
+    if (stData.status === 'Failed') {
+      throw new Error(stData.reason || 'SiliconFlow job failed');
+    }
+  }
+  throw new Error('SiliconFlow timed out');
+}
+
+/**
+ * Provider 3 (Optional): Pollinations Video API (if POLLINATIONS_API_KEY is configured)
+ */
+async function generateWithPollinations(prompt: string, aspectRatio: VideoAspectRatio): Promise<{ url: string; engine: string; hasAudio: boolean } | null> {
+  const polKey = process.env.POLLINATIONS_API_KEY?.trim();
+  if (!polKey) return null;
+
+  const url = `https://gen.pollinations.ai/video/${encodeURIComponent(prompt)}?model=seedance&aspectRatio=${encodeURIComponent(aspectRatio)}`;
+  const res = await fetch(url, {
+    headers: { Authorization: `Bearer ${polKey}` },
+    signal: AbortSignal.timeout(90000),
+  });
+  if (!res.ok) {
+    throw new Error(`Pollinations Video HTTP ${res.status}`);
+  }
+  const contentType = res.headers.get('content-type') || '';
+  if (!contentType.includes('video')) {
+    throw new Error('Pollinations did not return video binary');
+  }
+  return { url, engine: 'Seedance (Pollinations)', hasAudio: false };
+}
+
+async function cacheGeneratedVideo(remoteUrl: string, jobId: string, headers: Record<string, string> = {}): Promise<string> {
+  ensureVideoDir();
+  const filename = `${jobId}.mp4`;
+  const targetPath = path.join(VIDEO_DIR, filename);
+
+  const res = await fetch(remoteUrl, {
+    headers: { 'User-Agent': 'iportal-video-engine/1.0', ...headers },
+    signal: AbortSignal.timeout(60000),
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to download generated MP4 (HTTP ${res.status})`);
+  }
+
+  const arrBuf = await res.arrayBuffer();
+  fs.writeFileSync(targetPath, Buffer.from(arrBuf));
+  cleanupOldVideos();
+
+  return `/api/v1/videos/file/${filename}`;
+}
+
+async function executeVideoJob(job: VideoJob, params: VideoGenerationParams): Promise<VideoJob> {
+  let tempRefFilename: string | null = null;
+  try {
+    job.status = 'processing';
+    job.progress = 15;
+    job.stage = 'Kinematografik ssenariy va prompt tayyorlanmoqda...';
+    job.updatedAt = Date.now();
+    saveJobsToDisk();
+
+    const { publicUrl: refImageUrl, tempFilename } = preparePublicImageReference(
+      params.imageUrl,
+      params.imageDataUrl
+    );
+    tempRefFilename = tempFilename;
+    const isI2V = Boolean(refImageUrl);
+    job.isImageToVideo = isI2V;
+
+    const enhancedPrompt = await synthesizeVideoPrompt(
+      params.prompt,
+      params.messages || [],
+      isI2V
+    );
+    job.enhancedPrompt = enhancedPrompt;
+    job.progress = 30;
+    job.stage = 'Neyron GPU klasterida video generatsiya qilinmoqda...';
+    job.updatedAt = Date.now();
+    saveJobsToDisk();
+
+    const { width, height } = getDimensions(job.aspectRatio);
+    const duration = Math.min(Math.max(job.duration || 3.5, 2.0), 4.0);
+    const imageFileObj = refImageUrl
+      ? { path: refImageUrl, url: refImageUrl, meta: { _type: 'gradio.FileData' } }
+      : null;
+
+    let remoteVideoUrl: string | null = null;
+    let downloadHeaders: Record<string, string> = {};
+    let usedEngine = '';
+    let hasAudio = false;
+    const errors: string[] = [];
+
+    // Tier 1: fal.ai (if FAL_KEY configured)
+    try {
+      const falOut = await generateWithFalAi(enhancedPrompt, job.aspectRatio, refImageUrl);
+      if (falOut) {
+        remoteVideoUrl = falOut.url;
+        usedEngine = falOut.engine;
+        hasAudio = falOut.hasAudio;
+      }
+    } catch (e: any) {
+      errors.push(e?.message);
+    }
+
+    // Tier 2: SiliconFlow Wan 2.2 (if SILICONFLOW_API_KEY configured)
+    if (!remoteVideoUrl) {
+      try {
+        const sfOut = await generateWithSiliconFlow(enhancedPrompt, job.aspectRatio, refImageUrl);
+        if (sfOut) {
+          remoteVideoUrl = sfOut.url;
+          usedEngine = sfOut.engine;
+          hasAudio = sfOut.hasAudio;
+        }
+      } catch (e: any) {
+        errors.push(e?.message);
+      }
+    }
+
+    // Tier 3: Pollinations Video (if POLLINATIONS_API_KEY configured)
+    if (!remoteVideoUrl && !isI2V) {
+      try {
+        const polOut = await generateWithPollinations(enhancedPrompt, job.aspectRatio);
+        if (polOut) {
+          remoteVideoUrl = polOut.url;
+          usedEngine = polOut.engine;
+          hasAudio = polOut.hasAudio;
+          if (process.env.POLLINATIONS_API_KEY) {
+            downloadHeaders['Authorization'] = `Bearer ${process.env.POLLINATIONS_API_KEY.trim()}`;
+          }
+        }
+      } catch (e: any) {
+        errors.push(e?.message);
+      }
+    }
+
+    // Tier 4 (Free HuggingFace Spaces: LTX-2.5 Audio+Video & LTX-Video-Distilled)
+    if (!remoteVideoUrl) {
+      const hfTokens = getHfTokens();
+      const tokenCandidates: (string | undefined)[] = hfTokens.length > 0 ? hfTokens : [undefined];
+
+      for (const hfToken of tokenCandidates) {
+        if (remoteVideoUrl) break;
+
+        // 4a. Lightricks LTX-2.5 (HD + Synchronized AAC Audio)
+        try {
+          job.stage = 'LTX-2.5 Audio+Video dvigateli ishlamoqda (~15s)...';
+          job.progress = 50;
+          job.updatedAt = Date.now();
+
+          remoteVideoUrl = await callGradioVideoSpace(
+            'https://lightricks-ltx-2-5.hf.space',
+            'run',
+            [enhancedPrompt, imageFileObj, height, width, duration, 42, 'conv', false, true, true],
+            hfToken,
+            105000
+          );
+          usedEngine = 'LTX-2.5 (Audio + HD Video)';
+          hasAudio = true;
+          if (hfToken) downloadHeaders['Authorization'] = `Bearer ${hfToken}`;
+          break;
+        } catch (e: any) {
+          console.warn('[VideoService] LTX-2.5 attempt failed:', e?.message);
+          errors.push(`LTX-2.5: ${e?.message}`);
+        }
+
+        // 4b. Lightricks LTX-Video-Distilled (~9s ultra-fast fallback)
+        try {
+          job.stage = 'LTX-Turbo zaxira GPU dvigateliga o‘tilmoqda...';
+          job.progress = 70;
+          job.updatedAt = Date.now();
+
+          const fnName = isI2V ? 'image_to_video' : 'text_to_video';
+          const distWidth = job.aspectRatio === '9:16' ? 512 : job.aspectRatio === '1:1' ? 576 : 768;
+          const distHeight = job.aspectRatio === '9:16' ? 768 : job.aspectRatio === '1:1' ? 576 : 512;
+
+          remoteVideoUrl = await callGradioVideoSpace(
+            'https://lightricks-ltx-video-distilled.hf.space',
+            fnName,
+            [
+              enhancedPrompt,
+              'worst quality, inconsistent motion, blurry, jittery, distorted, watermark',
+              imageFileObj,
+              null,
+              distHeight,
+              distWidth,
+              isI2V ? 'image-to-video' : 'text-to-video',
+              Math.min(duration, 3),
+              9,
+              42,
+              true,
+              1,
+              true,
+            ],
+            hfToken,
+            90000
+          );
+          usedEngine = 'LTX-Video Turbo';
+          hasAudio = false;
+          if (hfToken) downloadHeaders['Authorization'] = `Bearer ${hfToken}`;
+          break;
+        } catch (e2: any) {
+          console.warn('[VideoService] LTX-Distilled fallback failed:', e2?.message);
+          errors.push(`LTX-Turbo: ${e2?.message}`);
+        }
+      }
+    }
+
+    if (!remoteVideoUrl) {
+      const joined = errors.join(' | ');
+      const isQuotaWall = joined.includes('ZeroGPU') || joined.includes('quota');
+      throw new Error(
+        isQuotaWall
+          ? 'Bepul GPU tugunlarining kunlik anonim limiti tugadi. Cheksiz va barqaror video generatsiya uchun .env.local ga bepul HF_TOKEN (yoki SILICONFLOW_API_KEY / FAL_KEY) qo‘shing.'
+          : `Video generatsiya tugunlari vaqtincha band (${joined})`
+      );
+    }
+
+    job.stage = 'Video MP4 fayli yuklanib optimallashtirilmoqda...';
+    job.progress = 90;
+    job.updatedAt = Date.now();
+
+    const localVideoUrl = await cacheGeneratedVideo(remoteVideoUrl, job.id, downloadHeaders);
+
+    job.status = 'completed';
+    job.progress = 100;
+    job.stage = 'Tayyor!';
+    job.engine = usedEngine;
+    job.hasAudio = hasAudio;
+    job.videoUrl = localVideoUrl;
+    job.updatedAt = Date.now();
+    saveJobsToDisk();
+
+    return job;
+  } catch (err: any) {
+    job.status = 'failed';
+    job.progress = 0;
+    job.stage = 'Xatolik yuz berdi';
+    job.error = err?.message || 'Video generation failed';
+    job.updatedAt = Date.now();
+    saveJobsToDisk();
+    return job;
+  } finally {
+    if (tempRefFilename) {
+      const refPath = path.join(VIDEO_DIR, tempRefFilename);
+      if (fs.existsSync(refPath)) {
+        try {
+          fs.unlinkSync(refPath);
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }
+}
+
+export function createVideoJob(params: VideoGenerationParams): { job: VideoJob; promise: Promise<VideoJob> } {
+  loadJobsFromDisk();
+  const id = `vid-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
+  const job: VideoJob = {
+    id,
+    status: 'queued',
+    progress: 5,
+    stage: 'Navbatga qo‘shildi...',
+    originalPrompt: params.prompt.trim(),
+    aspectRatio: params.aspectRatio || '16:9',
+    duration: params.duration || 3.5,
+    isImageToVideo: Boolean(params.imageUrl || params.imageDataUrl),
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+  };
+
+  jobsMap.set(id, job);
+  saveJobsToDisk();
+
+  const promise = executeVideoJob(job, params);
+  return { job, promise };
+}
+
+export function getVideoJob(jobId: string): VideoJob | null {
+  loadJobsFromDisk();
+  return jobsMap.get(jobId) || null;
+}
+
+export function getCachedVideoFilePath(filename: string): string | null {
+  const safeName = path.basename(filename);
+  if (!/^[a-zA-Z0-9._-]+$/.test(safeName)) return null;
+  const fullPath = path.join(VIDEO_DIR, safeName);
+  if (!fs.existsSync(fullPath)) return null;
+  return fullPath;
+}

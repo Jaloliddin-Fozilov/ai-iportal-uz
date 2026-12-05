@@ -30,12 +30,13 @@ import {
   Shield,
   HeartHandshake,
   Mic,
-  Volume2
+  Volume2,
+  Video
 } from 'lucide-react';
 import { AIOrb } from '@/components/AIOrb';
 
 export default function DocsPage() {
-  const [activeSection, setActiveSection] = useState<'quickstart' | 'models' | 'safeguards' | 'chat' | 'images' | 'audio' | 'sdks' | 'cursor' | 'errors' | 'playground'>('quickstart');
+  const [activeSection, setActiveSection] = useState<'quickstart' | 'models' | 'safeguards' | 'chat' | 'images' | 'videos' | 'audio' | 'sdks' | 'cursor' | 'errors' | 'playground'>('quickstart');
   const [activeSdkTab, setActiveSdkTab] = useState<'curl' | 'python' | 'node' | 'nextjs' | 'go' | 'php' | 'telegram'>('curl');
   const [searchQuery, setSearchQuery] = useState('');
   const [copiedSnippet, setCopiedSnippet] = useState<string | null>(null);
@@ -374,6 +375,20 @@ if __name__ == "__main__":
     "height": 1024
   }'`;
 
+  const videoCurl = `# 1. Sinxron yoki Asinxron Video Yaratish (Text-to-Video & Image-to-Video)
+curl -X POST https://ai.iportal.uz/api/v1/videos/generate \\
+  -H "Content-Type: application/json" \\
+  -H "Authorization: Bearer <YOUR_API_KEY>" \\
+  -d '{
+    "prompt": "Samarqand Registon maydoni quyosh chiqishida, kinematografik dron kadr, mayin shamol ovozi",
+    "aspectRatio": "16:9",
+    "duration": 3.5,
+    "async": true
+  }'
+
+# 2. Asinxron Job Holatini Tekshirish
+curl https://ai.iportal.uz/api/v1/videos/status/<JOB_ID>`;
+
   return (
     <div className="min-h-screen bg-[#f8faf9] text-slate-900 flex flex-col selection:bg-emerald-500 selection:text-white">
       {/* Top Navbar */}
@@ -514,6 +529,21 @@ if __name__ == "__main__":
                 <div className="flex items-center gap-2.5">
                   <ImageIcon className={`w-4 h-4 ${activeSection === 'images' ? 'text-[#00d68f]' : 'text-pink-600'}`} />
                   <span>Neural Image Generation</span>
+                </div>
+                <ChevronRight className="w-3.5 h-3.5 opacity-60" />
+              </button>
+
+              <button
+                onClick={() => setActiveSection('videos')}
+                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-left transition-all cursor-pointer ${
+                  activeSection === 'videos' 
+                    ? 'bg-slate-900 text-white font-bold shadow-sm' 
+                    : 'text-slate-700 hover:bg-slate-200/60'
+                }`}
+              >
+                <div className="flex items-center gap-2.5">
+                  <Video className={`w-4 h-4 ${activeSection === 'videos' ? 'text-[#00d68f]' : 'text-indigo-600'}`} />
+                  <span>Video Studio (Audio+HD)</span>
                 </div>
                 <ChevronRight className="w-3.5 h-3.5 opacity-60" />
               </button>
@@ -778,7 +808,7 @@ if __name__ == "__main__":
                 </div>
 
                 {/* Flux Neural Image */}
-                <div className="p-5 rounded-3xl bg-white border border-pink-200 bg-pink-50/20 shadow-sm space-y-3 md:col-span-2">
+                <div className="p-5 rounded-3xl bg-white border border-pink-200 bg-pink-50/20 shadow-sm space-y-3">
                   <div className="flex items-center justify-between">
                     <span className="font-mono text-xs font-bold px-2.5 py-1 rounded-lg bg-pink-900 text-white">
                       iportal-image
@@ -792,6 +822,25 @@ if __name__ == "__main__":
                   <div className="grid grid-cols-3 gap-2 pt-2 border-t border-pink-100 text-[11px] font-mono text-slate-600">
                     <div>Format: <strong>1024x1024</strong></div>
                     <div>Tezlik: <strong>~1.5s</strong></div>
+                    <div>Narxi: <strong className="text-emerald-600">Bepul</strong></div>
+                  </div>
+                </div>
+
+                {/* LTX-2.5 Neural Video */}
+                <div className="p-5 rounded-3xl bg-white border border-indigo-200 bg-indigo-50/20 shadow-sm space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-xs font-bold px-2.5 py-1 rounded-lg bg-indigo-900 text-white">
+                      iportal-video
+                    </span>
+                    <span className="text-[11px] font-bold text-indigo-700">Cinema Audio+Video</span>
+                  </div>
+                  <h3 className="font-bold text-slate-900 text-sm">iportal Video Studio (LTX-2.5)</h3>
+                  <p className="text-xs text-slate-500">
+                    Matn yoki rasmlardan sinxronlashtirilgan tabiiy ovozli kinematografik HD MP4 video yaratuvchi neyron dvigatel.
+                  </p>
+                  <div className="grid grid-cols-3 gap-2 pt-2 border-t border-indigo-100 text-[11px] font-mono text-slate-600">
+                    <div>Format: <strong>16:9 / 9:16</strong></div>
+                    <div>Tezlik: <strong>~15s</strong></div>
                     <div>Narxi: <strong className="text-emerald-600">Bepul</strong></div>
                   </div>
                 </div>
@@ -946,6 +995,43 @@ if __name__ == "__main__":
                 </div>
                 <pre className="p-4 text-xs font-mono text-pink-300 overflow-x-auto leading-relaxed">
                   {imageCurl}
+                </pre>
+              </div>
+            </div>
+          )}
+
+          {/* SECTION: VIDEOS */}
+          {activeSection === 'videos' && (
+            <div className="space-y-6 animate-in fade-in">
+              <div className="space-y-2">
+                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-800 text-xs font-bold">
+                  <Video className="w-3.5 h-3.5" />
+                  <span>Neural Audio + Video Synthesis</span>
+                </div>
+                <h2 className="text-2xl font-extrabold text-slate-900 tracking-tight">
+                  POST /api/v1/videos/generate
+                </h2>
+                <p className="text-sm text-slate-600">
+                  Matn (Text-to-Video) yoki rasm (Image-to-Video) asosida sinxron tabiiy ovozga ega kinematografik HD MP4 videolar yaratish. <code>16:9</code>, <code>9:16</code> (Reels) va <code>1:1</code> formatlarni qo'llab-quvvatlaydi.
+                </p>
+              </div>
+
+              <div className="bg-slate-950 rounded-2xl border border-slate-800 overflow-hidden shadow-xl">
+                <div className="px-4 py-3 bg-slate-900 border-b border-slate-800 flex items-center justify-between">
+                  <div className="flex items-center gap-2 text-xs text-slate-300 font-mono font-semibold">
+                    <Terminal className="w-3.5 h-3.5 text-indigo-400" />
+                    <span>Video Yaratish & Polling cURL Namuna</span>
+                  </div>
+                  <button
+                    onClick={() => copyToClipboard(videoCurl, 'vid-curl')}
+                    className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs transition-colors cursor-pointer"
+                  >
+                    {copiedSnippet === 'vid-curl' ? <Check className="w-3.5 h-3.5 text-indigo-400" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span>{copiedSnippet === 'vid-curl' ? 'Nusxalandi' : 'Nusxalash'}</span>
+                  </button>
+                </div>
+                <pre className="p-4 text-xs font-mono text-indigo-300 overflow-x-auto leading-relaxed">
+                  {videoCurl}
                 </pre>
               </div>
             </div>

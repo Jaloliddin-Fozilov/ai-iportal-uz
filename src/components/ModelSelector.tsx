@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useRef, useEffect } from 'react';
-import { ChevronDown, Sparkles, Zap, Brain, Code, Check, Cpu, Image as ImageIcon } from 'lucide-react';
+import { ChevronDown, Sparkles, Zap, Brain, Code, Check, Cpu, Image as ImageIcon, Video } from 'lucide-react';
 import { IPORTAL_MODELS } from '@/lib/core/models';
 import { AIModelMeta } from '@/lib/core/types';
 
@@ -34,6 +34,9 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
   const getCategoryIcon = (category: AIModelMeta['category'], modelId?: string) => {
     if (modelId === 'iportal-image' || modelId === 'image-flux') {
       return <ImageIcon className="w-3.5 h-3.5 text-purple-600" />;
+    }
+    if (modelId === 'iportal-video' || modelId === 'ltx-video' || modelId === 'video') {
+      return <Video className="w-3.5 h-3.5 text-indigo-600" />;
     }
     switch (category) {
       case 'fast':

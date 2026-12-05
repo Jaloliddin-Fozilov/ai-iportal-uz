@@ -15,7 +15,9 @@ import {
   Sparkles, 
   RefreshCw, 
   Download, 
-  Image as ImageIcon, 
+  Image as ImageIcon,
+  Video,
+  Film,
   FileText, 
   FileCode, 
   File as FileIcon,
@@ -37,18 +39,59 @@ interface ChatMessageProps {
   isStreaming?: boolean;
   onRetry?: (withoutAttachments?: boolean) => void;
   onNewChat?: () => void;
+  onAnimateToVideo?: (imageUrl: string, prompt?: string) => void;
 }
+
+const VideoRenderer: React.FC<{
+  src: string;
+  title?: string;
+  onDownload: (src: string, ext?: string) => void;
+}> = ({ src, title, onDownload }) => {
+  return (
+    <div className="my-3 rounded-2xl overflow-hidden border border-indigo-500/30 bg-[#090d16] shadow-2xl max-w-xl relative">
+      <div className="relative bg-black flex items-center justify-center">
+        <video
+          src={src}
+          controls
+          playsInline
+          loop
+          preload="metadata"
+          className="w-full max-h-[28rem] object-contain bg-black"
+        />
+      </div>
+      <div className="p-2.5 bg-slate-900 border-t border-slate-800/80 flex items-center justify-between gap-2 text-xs text-white">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-500/20 text-indigo-300 border border-indigo-400/30 text-[10px] font-bold shrink-0">
+            <Video className="w-3 h-3" />
+            <span>HD+Audio</span>
+          </span>
+          <span className="text-[11px] text-slate-400 font-medium truncate">{title || 'iportal Video'}</span>
+        </div>
+        <button
+          type="button"
+          onClick={() => onDownload(src, 'mp4')}
+          className="flex items-center gap-1.5 px-3 py-1 rounded-xl bg-indigo-500 text-white font-bold text-[11px] hover:bg-indigo-600 transition-colors cursor-pointer shrink-0"
+        >
+          <Download className="w-3.5 h-3.5" />
+          <span>Download MP4</span>
+        </button>
+      </div>
+    </div>
+  );
+};
 
 const ImageRenderer: React.FC<{ 
   src: string; 
   alt?: string; 
   onPreview: (src: string) => void; 
-  onDownload: (src: string) => void 
+  onDownload: (src: string) => void;
+  onAnimateToVideo?: (src: string, prompt?: string) => void;
 }> = ({
   src,
   alt,
   onPreview,
   onDownload,
+  onAnimateToVideo,
 }) => {
   const [currentSrc, setCurrentSrc] = useState(src);
   const [loaded, setLoaded] = useState(false);
@@ -126,16 +169,29 @@ const ImageRenderer: React.FC<{
         )}
       </div>
 
-      <div className="p-2.5 bg-slate-900 border-t border-slate-800/80 flex items-center justify-between text-xs text-white">
-        <span className="text-[11px] text-slate-400 font-medium truncate max-w-xs">{alt || 'iportal Image'}</span>
-        <button
-          type="button"
-          onClick={() => onDownload(currentSrc)}
-          className="flex items-center gap-1.5 px-3 py-1 rounded-xl bg-[#00d68f] text-slate-950 font-bold text-[11px] hover:bg-[#00bf80] transition-colors cursor-pointer"
-        >
-          <Download className="w-3.5 h-3.5" />
-          <span>Download</span>
-        </button>
+      <div className="p-2.5 bg-slate-900 border-t border-slate-800/80 flex items-center justify-between gap-2 text-xs text-white">
+        <span className="text-[11px] text-slate-400 font-medium truncate max-w-[180px] sm:max-w-xs">{alt || 'iportal Image'}</span>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {onAnimateToVideo && (
+            <button
+              type="button"
+              onClick={() => onAnimateToVideo(currentSrc, alt)}
+              className="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-indigo-600 text-white font-bold text-[11px] hover:bg-indigo-500 transition-colors cursor-pointer"
+              title="Rasmni videoga aylantirish (Image-to-Video)"
+            >
+              <Film className="w-3.5 h-3.5" />
+              <span>Animate</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => onDownload(currentSrc)}
+            className="flex items-center gap-1.5 px-3 py-1 rounded-xl bg-[#00d68f] text-slate-950 font-bold text-[11px] hover:bg-[#00bf80] transition-colors cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Download</span>
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -148,6 +204,7 @@ export const ChatMessageItem: React.FC<ChatMessageProps> = ({
   isStreaming,
   onRetry,
   onNewChat,
+  onAnimateToVideo,
 }) => {
   const [copied, setCopied] = useState(false);
   const [showThinking, setShowThinking] = useState(false);
@@ -158,8 +215,11 @@ export const ChatMessageItem: React.FC<ChatMessageProps> = ({
 
   const isUser = role === 'user';
 
+  // Check if assistant is currently generating a video
+  const isVideoGenerating = !isUser && content.startsWith('🎬 Generating');
+
   // Check if assistant is currently generating an image
-  const isImageGenerating = !isUser && (
+  const isImageGenerating = !isUser && !isVideoGenerating && (
     content.startsWith('🎨 Generating') || 
     (isStreaming && (content.includes('iportal Neural Engine') || content.includes('Generating high-resolution') || content.includes('Generating image')))
   );
@@ -283,14 +343,14 @@ export const ChatMessageItem: React.FC<ChatMessageProps> = ({
     }
   };
 
-  const handleDownloadImage = async (src: string) => {
+  const handleDownloadMedia = async (src: string, ext = 'jpg') => {
     try {
       const response = await fetch(src);
       const blob = await response.blob();
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `iportal-ai-${Date.now()}.jpg`;
+      a.download = `iportal-ai-${Date.now()}.${ext}`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -450,6 +510,35 @@ export const ChatMessageItem: React.FC<ChatMessageProps> = ({
                 </div>
               )}
             </div>
+          ) : isVideoGenerating ? (
+            /* High-Fidelity Animated Video Generation Skeleton */
+            <div className="my-2 max-w-lg w-full rounded-3xl bg-[#0b101d] border border-indigo-500/30 shadow-2xl p-6 sm:p-8 relative overflow-hidden flex flex-col items-center justify-center text-center space-y-4">
+              <div className="absolute -top-12 -left-12 w-32 h-32 bg-indigo-500/20 rounded-full blur-2xl pointer-events-none" />
+              <div className="absolute -bottom-12 -right-12 w-32 h-32 bg-cyan-500/15 rounded-full blur-2xl pointer-events-none" />
+
+              <div className="relative">
+                <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-indigo-600 via-violet-500 to-cyan-500 flex items-center justify-center text-white shadow-xl shadow-indigo-500/30 animate-pulse">
+                  <Video className="w-7 h-7 stroke-[2.2]" />
+                </div>
+              </div>
+
+              <div className="space-y-1 z-10">
+                <h4 className="text-sm sm:text-base font-extrabold text-white tracking-tight">
+                  Synthesizing Neural Video & Audio...
+                </h4>
+                <p className="text-xs text-indigo-300 font-medium">
+                  {content.replace('🎬 Generating: ', '') || 'LTX-2.5 Cinema GPU Cluster is rendering your scene'}
+                </p>
+              </div>
+
+              <div className="w-full max-w-xs h-2 bg-slate-800/80 rounded-full overflow-hidden p-0.5 border border-slate-700/50">
+                <div className="h-full bg-gradient-to-r from-indigo-500 via-cyan-400 to-indigo-500 rounded-full animate-pulse w-full" />
+              </div>
+
+              <div className="text-[11px] text-slate-400">
+                Rendering HD video with synchronized audio • ~12-25 seconds
+              </div>
+            </div>
           ) : isImageGenerating ? (
             /* High-Fidelity Animated Image Generation Skeleton */
             <div className="my-2 max-w-lg w-full rounded-3xl bg-[#0b101d] border border-emerald-500/25 shadow-2xl p-6 sm:p-8 relative overflow-hidden flex flex-col items-center justify-center text-center space-y-4">
@@ -492,7 +581,9 @@ export const ChatMessageItem: React.FC<ChatMessageProps> = ({
                 <div className="space-y-1.5 min-w-0">
                   <h4 className="text-xs sm:text-sm font-bold text-slate-900 flex items-center gap-2">
                     <span>
-                      {isTooLongError
+                      {content.includes('Video generation error')
+                        ? "🎬 Video Generatsiya Holati"
+                        : isTooLongError
                         ? "📝 Matn / Suhbat Tarixi Juda Uzun Bo'lib Ketdi"
                         : isRateLimitError
                         ? "⏱ Minutlik So'rov Limiti (30-60s kuting)"
@@ -502,7 +593,9 @@ export const ChatMessageItem: React.FC<ChatMessageProps> = ({
                     </span>
                   </h4>
                   <p className="text-xs text-slate-600 leading-relaxed">
-                    {isTooLongError
+                    {content.includes('Video generation error')
+                      ? content.replace(/^⚠️\s*(Video generation error:\s*)?/i, '')
+                      : isTooLongError
                       ? "Siz yuborgan xabar, oldingi suhbat tarixi yoki yuklangan fayl neyrotizimning bitta so'rovdagi xotira limitidan (TPM) oshib ketdi. Yangi toza chat ochish yoki faylsiz qayta yuborish orqali buni darhol hal qilishingiz mumkin."
                       : isRateLimitError
                       ? "Ushbu bepul model bir daqiqada cheklangan so'rovlarni qabul qiladi. 30-60 soniyadan so'ng limit avtomatik qayta tiklanadi."
@@ -588,8 +681,26 @@ export const ChatMessageItem: React.FC<ChatMessageProps> = ({
                           src={src}
                           alt={alt}
                           onPreview={(previewUrl) => setPreviewImage(previewUrl)}
-                          onDownload={(downloadUrl) => handleDownloadImage(downloadUrl)}
+                          onDownload={(downloadUrl) => handleDownloadMedia(downloadUrl, 'jpg')}
+                          onAnimateToVideo={onAnimateToVideo}
                         />
+                      );
+                    },
+                    a({ href, children }: any) {
+                      if (href && (href.includes('/api/v1/videos/file/') || /\.mp4(\?|$)/i.test(href))) {
+                        const titleText = Array.isArray(children) ? children.join('') : String(children || 'iportal Video');
+                        return (
+                          <VideoRenderer
+                            src={href}
+                            title={titleText}
+                            onDownload={(downloadUrl, ext) => handleDownloadMedia(downloadUrl, ext || 'mp4')}
+                          />
+                        );
+                      }
+                      return (
+                        <a href={href} target="_blank" rel="noopener noreferrer" className="text-emerald-600 hover:underline font-medium">
+                          {children}
+                        </a>
                       );
                     }
                   }}

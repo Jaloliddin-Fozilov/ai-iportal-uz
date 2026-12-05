@@ -5,6 +5,8 @@ export interface GalleryImageItem {
   createdAt: number;
   model: string;
   aspectRatio?: string;
+  mediaType?: 'image' | 'video';
+  hasAudio?: boolean;
 }
 
 const GALLERY_STORAGE_KEY = 'iportal_user_gallery_images';
@@ -49,8 +51,32 @@ export function addImageToGallery(prompt: string, url: string, model = 'iportal 
     createdAt: Date.now(),
     model,
     aspectRatio,
+    mediaType: 'image',
   };
   const updated = [newItem, ...images];
+  saveGalleryImages(updated);
+  return newItem;
+}
+
+export function addVideoToGallery(
+  prompt: string,
+  url: string,
+  model = 'iportal Video',
+  aspectRatio = '16:9',
+  hasAudio = true
+): GalleryImageItem {
+  const items = getGalleryImages();
+  const newItem: GalleryImageItem = {
+    id: `vid-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+    url,
+    prompt,
+    createdAt: Date.now(),
+    model,
+    aspectRatio,
+    mediaType: 'video',
+    hasAudio,
+  };
+  const updated = [newItem, ...items];
   saveGalleryImages(updated);
   return newItem;
 }

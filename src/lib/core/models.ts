@@ -68,6 +68,17 @@ export const IPORTAL_MODELS: AIModelMeta[] = [
     isFree: true,
   },
   {
+    id: 'iportal-video',
+    name: 'iportal Video Studio',
+    provider: 'huggingface',
+    realModelId: 'ltx-2.5-av',
+    category: 'general',
+    description: 'Matn yoki rasmdan kinematografik HD video va tabiiy ovoz (Audio+Video) yaratish dvigateli.',
+    contextWindow: 4096,
+    speed: '~15 sec/vid',
+    isFree: true,
+  },
+  {
     id: 'iportal-audio-stt',
     name: 'iportal Audio Whisper (STT)',
     provider: 'groq',
@@ -95,6 +106,9 @@ export function findModel(modelId: string): AIModelMeta {
   const normalized = modelId.toLowerCase();
   if (normalized === 'image-flux' || normalized === 'flux' || normalized === 'iportal-image') {
     return IPORTAL_MODELS.find(m => m.id === 'iportal-image') || IPORTAL_MODELS[0];
+  }
+  if (normalized === 'iportal-video' || normalized === 'video' || normalized === 'ltx-video' || normalized === 'ltx-2.5') {
+    return IPORTAL_MODELS.find(m => m.id === 'iportal-video') || IPORTAL_MODELS[0];
   }
   if (normalized === 'iportal-ai-deepseek' || normalized === 'iportal-reasoning') {
     return IPORTAL_MODELS.find(m => m.id === 'iportal-ai-reasoning') || IPORTAL_MODELS[0];

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { X, Image as ImageIcon, Download, Trash2, Clock, Sparkles, AlertCircle, Eye } from 'lucide-react';
+import { X, Image as ImageIcon, Video, Download, Trash2, Clock, Sparkles, AlertCircle, Eye } from 'lucide-react';
 import { getGalleryImages, deleteGalleryImage, GalleryImageItem } from '@/lib/storage/clientGalleryStore';
 
 interface LibraryModalProps {
@@ -30,21 +30,23 @@ export const LibraryModal: React.FC<LibraryModalProps> = ({ isOpen, onClose, onS
     if (selectedImage?.id === id) setSelectedImage(null);
   };
 
-  const handleDownload = async (imgUrl: string, prompt: string, e?: React.MouseEvent) => {
+  const handleDownload = async (item: GalleryImageItem, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
+    const isVideo = item.mediaType === 'video' || item.url.includes('/api/v1/videos/file/') || /\.mp4(\?|$)/i.test(item.url);
+    const ext = isVideo ? 'mp4' : 'jpg';
     try {
-      const response = await fetch(imgUrl);
+      const response = await fetch(item.url);
       const blob = await response.blob();
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `iportal-ai-${Date.now()}.jpg`;
+      a.download = `iportal-ai-${Date.now()}.${ext}`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
       window.URL.revokeObjectURL(url);
     } catch {
-      window.open(imgUrl, '_blank');
+      window.open(item.url, '_blank');
     }
   };
 
@@ -114,6 +116,7 @@ export const LibraryModal: React.FC<LibraryModalProps> = ({ isOpen, onClose, onS
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
               {images.map((img) => {
                 const daysLeft = getDaysRemaining(img.createdAt);
+                const isVideo = img.mediaType === 'video' || img.url.includes('/api/v1/videos/file/') || /\.mp4(\?|$)/i.test(img.url);
                 return (
                   <div
                     key={img.id}
@@ -121,15 +124,34 @@ export const LibraryModal: React.FC<LibraryModalProps> = ({ isOpen, onClose, onS
                     className="group relative rounded-2xl overflow-hidden border border-slate-200 bg-slate-50 hover:shadow-lg transition-all cursor-pointer flex flex-col"
                   >
                     <div className="relative aspect-square w-full overflow-hidden bg-slate-900">
-                      <img
-                        src={img.url}
-                        alt={img.prompt}
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                        loading="lazy"
-                      />
+                      {isVideo ? (
+                        <video
+                          src={img.url}
+                          muted
+                          playsInline
+                          loop
+                          preload="metadata"
+                          onMouseEnter={(e) => e.currentTarget.play().catch(() => {})}
+                          onMouseLeave={(e) => e.currentTarget.pause()}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <img
+                          src={img.url}
+                          alt={img.prompt}
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                          loading="lazy"
+                        />
+                      )}
+                      {isVideo && (
+                        <span className="absolute top-2 left-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-600/90 text-white text-[10px] font-bold shadow">
+                          <Video className="w-3 h-3" />
+                          <span>MP4</span>
+                        </span>
+                      )}
                       <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2">
                         <button
-                          onClick={(e) => handleDownload(img.url, img.prompt, e)}
+                          onClick={(e) => handleDownload(img, e)}
                           className="p-2 rounded-xl bg-white/90 text-slate-900 hover:bg-white transition-colors"
                           title="Download"
                         >
@@ -179,16 +201,20 @@ export const LibraryModal: React.FC<LibraryModalProps> = ({ isOpen, onClose, onS
               </button>
             </div>
             <div className="rounded-2xl overflow-hidden bg-black max-h-[70vh] flex items-center justify-center">
-              <img src={selectedImage.url} alt={selectedImage.prompt} className="max-h-[70vh] w-auto object-contain" />
+              {(selectedImage.mediaType === 'video' || selectedImage.url.includes('/api/v1/videos/file/') || /\.mp4(\?|$)/i.test(selectedImage.url)) ? (
+                <video src={selectedImage.url} controls autoPlay playsInline loop className="max-h-[70vh] w-auto object-contain" />
+              ) : (
+                <img src={selectedImage.url} alt={selectedImage.prompt} className="max-h-[70vh] w-auto object-contain" />
+              )}
             </div>
             <div className="flex items-center justify-between pt-1">
               <span className="text-xs text-slate-500">{getDaysRemaining(selectedImage.createdAt)} days remaining in library</span>
               <button
-                onClick={() => handleDownload(selectedImage.url, selectedImage.prompt)}
+                onClick={() => handleDownload(selectedImage)}
                 className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow-md cursor-pointer"
               >
                 <Download className="w-4 h-4" />
-                <span>Download High-Res (JPG)</span>
+                <span>{(selectedImage.mediaType === 'video' || selectedImage.url.includes('/api/v1/videos/file/')) ? 'Download Video (MP4)' : 'Download High-Res (JPG)'}</span>
               </button>
             </div>
           </div>
