@@ -272,7 +272,7 @@ function parseGradioSseResult(sseText: string): { fileUrl?: string; error?: stri
     }
   }
 
-  return { error: 'ZeroGPU navbati band yoki kunlik limit tugadi' };
+  return { error: 'Video serverlari hozir band yoki navbat to‘lgan' };
 }
 
 function preparePublicImageReference(imageUrl?: string, imageDataUrl?: string): { publicUrl: string | null; tempFilename: string | null } {
@@ -666,7 +666,7 @@ async function executeVideoJob(job: VideoJob, params: VideoGenerationParams): Pr
       job.height = codedH;
       job.duration = codedDur;
       job.enhancedPrompt = directives.cleanedPrompt;
-      job.stage = `Kod Animatsiya (${codedDur}s, ${codedW}×${codedH}) ishga tushmoqda...`;
+      job.stage = `Iportal Animation (${codedDur}s, ${codedW}×${codedH}) ishga tushmoqda...`;
       job.progress = 18;
       job.updatedAt = Date.now();
       saveJobsToDisk();
@@ -718,7 +718,7 @@ async function executeVideoJob(job: VideoJob, params: VideoGenerationParams): Pr
     );
     job.enhancedPrompt = enhancedPrompt;
     job.progress = 30;
-    job.stage = `GPU klasterida ${Math.min(Math.max(resolvedDuration || 5.0, 2.0), 10.0)}s (${resolvedAspect}${resolvedWithAudio ? ', Audio+HD' : ', Ovozsiz'}) video yaratilmoqda...`;
+    job.stage = `Iportal Cinema (${Math.min(Math.max(resolvedDuration || 5.0, 2.0), 10.0)}s, ${resolvedAspect}${resolvedWithAudio ? ', Audio+HD' : ', Ovozsiz'}) tayyorlanmoqda...`;
     job.updatedAt = Date.now();
     saveJobsToDisk();
 
@@ -762,7 +762,7 @@ async function executeVideoJob(job: VideoJob, params: VideoGenerationParams): Pr
         // If user specifically picked 8s mode, try LTX-Distilled 8.0s single-pass first
         if (preferLongDistilled) {
           try {
-            job.stage = `LTX-Turbo ${requestedDuration}s uzun video yaratmoqda...`;
+            job.stage = `Iportal Cinema (${requestedDuration}s) video yaratmoqda...`;
             job.progress = 50;
             job.updatedAt = Date.now();
 
@@ -791,7 +791,7 @@ async function executeVideoJob(job: VideoJob, params: VideoGenerationParams): Pr
               hfToken,
               110000
             );
-            usedEngine = 'LTX-Video Extended (8s)';
+            usedEngine = 'Iportal Cinema Extended';
             hasAudio = false;
             activeHfToken = hfToken;
             if (hfToken) downloadHeaders['Authorization'] = `Bearer ${hfToken}`;
@@ -810,7 +810,7 @@ async function executeVideoJob(job: VideoJob, params: VideoGenerationParams): Pr
         try {
           job.stage = requestedDuration > 8.5
             ? '1-qism (5s Audio+Video) yaratilmoqda...'
-            : 'LTX-2.5 Audio+Video dvigateli ishlamoqda (5s HD)...';
+            : 'Iportal Cinema Audio+Video yaratmoqda (5s HD)...';
           job.progress = 45;
           job.updatedAt = Date.now();
 
@@ -821,7 +821,7 @@ async function executeVideoJob(job: VideoJob, params: VideoGenerationParams): Pr
             hfToken,
             105000
           );
-          usedEngine = 'LTX-2.5 (Audio + HD Video)';
+          usedEngine = 'Iportal Cinema (Audio + HD)';
           hasAudio = true;
           activeHfToken = hfToken;
           if (hfToken) downloadHeaders['Authorization'] = `Bearer ${hfToken}`;
@@ -837,7 +837,7 @@ async function executeVideoJob(job: VideoJob, params: VideoGenerationParams): Pr
 
         // 2b. Lightricks LTX-Video-Distilled (~9s ultra-fast fallback)
         try {
-          job.stage = 'LTX-Turbo zaxira GPU dvigateliga o‘tilmoqda...';
+          job.stage = 'Iportal Cinema zaxira serveriga o‘tilmoqda...';
           job.progress = 70;
           job.updatedAt = Date.now();
 
@@ -866,7 +866,7 @@ async function executeVideoJob(job: VideoJob, params: VideoGenerationParams): Pr
             hfToken,
             90000
           );
-          usedEngine = 'LTX-Video Turbo';
+          usedEngine = 'Iportal Cinema Turbo';
           hasAudio = false;
           activeHfToken = hfToken;
           if (hfToken) downloadHeaders['Authorization'] = `Bearer ${hfToken}`;
@@ -913,11 +913,12 @@ async function executeVideoJob(job: VideoJob, params: VideoGenerationParams): Pr
 
     if (!remoteVideoUrl) {
       const joined = errors.join(' | ');
-      const isQuotaWall = joined.includes('ZeroGPU') || joined.includes('quota');
+      console.error('[VideoService] Cinema cluster exhausted/failed:', joined);
+      const isQuotaWall = /zerogpu|quota|exceeded|limit|band|navbat|429/i.test(joined);
       throw new Error(
         isQuotaWall
-          ? 'Bepul GPU tugunlarining kunlik anonim limiti tugadi. Cheksiz va barqaror video generatsiya uchun .env.local ga qo‘shimcha HF_TOKENS (yoki FAL_KEY) qo‘shing.'
-          : `Video generatsiya tugunlari vaqtincha band (${joined})`
+          ? 'Iportal Cinema serverlarida hozir yuklama juda yuqori (vaqtinchalik navbat to‘lgan). Iltimos, birozdan keyin qayta urining yoki Iportal Animation rejimidan foydalaning.'
+          : 'Iportal Cinema video serverlari vaqtinchalik band. Iltimos, birozdan keyin qayta urining.'
       );
     }
 
@@ -929,7 +930,7 @@ async function executeVideoJob(job: VideoJob, params: VideoGenerationParams): Pr
     let finalVideoUrl = clip1.localUrl;
 
     // Seamless Extend mode (> 5.5s when audio is requested or > 8.5s)
-    if (requestedDuration > 5.5 && usedEngine.includes('LTX-2.5')) {
+    if (requestedDuration > 5.5 && usedEngine.includes('Audio + HD')) {
       const part2Duration = Math.min(5.0, Math.max(2.0, requestedDuration - 5.0));
       const lastFrameName = `extend-${job.id}.jpg`;
       const lastFramePath = extractLastFrame(clip1.localPath, lastFrameName);
@@ -990,7 +991,7 @@ async function executeVideoJob(job: VideoJob, params: VideoGenerationParams): Pr
             fs.renameSync(mergedPath, clip1.localPath);
             try { fs.unlinkSync(clip2.localPath); } catch {}
             job.duration = Number((5.0 + part2Duration).toFixed(1));
-            usedEngine = `LTX-2.5 Extended (${job.duration}s)`;
+            usedEngine = `Iportal Cinema (${job.duration}s Audio + HD)`;
           }
         } catch (extErr: any) {
           console.warn('[VideoService] Extend skipped, returning 5s clip:', extErr?.message);
@@ -1018,10 +1019,15 @@ async function executeVideoJob(job: VideoJob, params: VideoGenerationParams): Pr
 
     return job;
   } catch (err: any) {
+    const rawMsg = err?.message || 'Video generation failed';
+    console.error('[VideoService] executeVideoJob failed:', rawMsg);
+    const leaksInternal = /hf_|hf_token|fal_key|\.env|zerogpu|gradio|siliconflow|pollinations|fal\.ai|ffmpeg|ltx/i.test(rawMsg);
     job.status = 'failed';
     job.progress = 0;
     job.stage = 'Xatolik yuz berdi';
-    job.error = err?.message || 'Video generation failed';
+    job.error = leaksInternal
+      ? 'Iportal Cinema serverlarida hozir yuklama yuqori. Iltimos, birozdan keyin qayta urining.'
+      : rawMsg;
     job.updatedAt = Date.now();
     saveJobsToDisk();
     return job;

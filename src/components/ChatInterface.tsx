@@ -289,7 +289,7 @@ export const ChatInterface: React.FC = () => {
         const audioTag = finishedData.hasAudio ? 'Audio + HD Video' : 'Ovozsiz Video';
         const resTag = finishedData.width && finishedData.height ? ` (${finishedData.width}×${finishedData.height})` : '';
         const durTag = finishedData.duration ? ` • **Davomiylik:** ${finishedData.duration}s` : '';
-        target.content = `[🎬 ${finalPromptUsed}](${finishedData.videoUrl})\n\n**Prompt:** *${finalPromptUsed}*\n**Engine:** ${finishedData.engine || 'LTX-2.5'} (${audioTag}) • **Format:** ${finishedData.aspectRatio || videoAspectRatio}${resTag}${durTag} • Saved to Library (30 days)`;
+        target.content = `[🎬 ${finalPromptUsed}](${finishedData.videoUrl})\n\n**Prompt:** *${finalPromptUsed}*\n**Engine:** ${finishedData.engine || 'Iportal Cinema'} (${audioTag}) • **Format:** ${finishedData.aspectRatio || videoAspectRatio}${resTag}${durTag} • Saved to Library (30 days)`;
         setSessions((prev) => {
           saveStoredSessions(prev);
           return [...prev];

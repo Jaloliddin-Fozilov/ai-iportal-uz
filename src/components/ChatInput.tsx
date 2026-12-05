@@ -452,8 +452,8 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                 ? attachments.some(a => a.type === 'image')
                   ? 'Rasmni qanday jonlantirish kerakligini yozing (masalan: "8 soniyalik sekin kamera harakati, ovozsiz")...'
                   : videoMode === 'motion-code'
-                    ? 'Kod Animatsiya (15s–120s, cheksiz): masalan "30 soniyalik IT startaplar statistikasi, grafik va ovozli taqdimot"...'
-                    : 'Video sahnasini yozing — davomiylik, ovoz va sifat promptdan aniqlanadi (masalan: "30s kod animatsiya..." yoki "8s Samarqand tongi")...'
+                    ? 'Iportal Animation (4s–120s): masalan "30 soniyalik IT startaplar statistikasi, grafik va ovozli taqdimot"...'
+                    : 'Video sahnasini yozing — davomiylik, ovoz va o‘lcham promptdan aniqlanadi (masalan: "8s Samarqand tongi" yoki "30s IT bozori animatsiyasi")...'
                 : isImageMode
                   ? attachments.length > 0 
                     ? 'Describe changes or additions for this image...'
@@ -495,9 +495,9 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                   <div className="flex items-center gap-0.5 bg-slate-100/90 border border-slate-200 rounded-full p-0.5 text-[10px] font-bold">
                     {(
                       [
-                        { id: 'auto', label: 'Avto', title: 'Promptga qarab AI Kino yoki Kod Animatsiyani tanlaydi' },
-                        { id: 'ai-cinema', label: 'AI Kino', title: 'GPU LTX-2.5 realistik video (2–10s)' },
-                        { id: 'motion-code', label: 'Kod Animatsiya', title: 'Cheksiz CPU kod + grafik + TTS ovozli video (4–120s)' },
+                        { id: 'auto', label: 'Avto', title: 'Promptga qarab Iportal Cinema yoki Iportal Animation ni tanlaydi' },
+                        { id: 'ai-cinema', label: 'Iportal Cinema', title: 'Iportal Cinema — kinematografik AI video (2–10s)' },
+                        { id: 'motion-code', label: 'Iportal Animation', title: 'Iportal Animation — cheksiz grafik va ovozli animatsiya (4–120s)' },
                       ] as const
                     ).map((m) => (
                       <button

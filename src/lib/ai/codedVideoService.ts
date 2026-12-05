@@ -1394,7 +1394,7 @@ export async function generateCodedMotionVideo(params: {
   const outH = height % 2 === 0 ? height : height - 1;
   const fps = 24;
 
-  onProgress?.(22, 'LLM animatsiya kodini va sahnalar ssenariysini tuzmoqda...');
+  onProgress?.(22, 'Iportal Animation ssenariysi va sahnalari tuzilmoqda...');
   const plan = await planCodedVideoScenes(prompt, requestedDur, withAudio);
   const theme = THEMES[plan.theme] || THEMES['cyber-emerald'];
 
@@ -1411,7 +1411,7 @@ export async function generateCodedMotionVideo(params: {
   const totalFrames = Math.max(24, Math.round(totalDuration * fps));
   const outputPath = runtimePath(videoDir, `${jobId}.mp4`);
 
-  onProgress?.(55, `Kod animatsiya (${totalDuration}s, ${outW}×${outH}) render qilinmoqda...`);
+  onProgress?.(55, `Iportal Animation (${totalDuration}s, ${outW}×${outH}) render qilinmoqda...`);
 
   const ffmpegArgs = [
     '-y',
@@ -1513,7 +1513,7 @@ export async function generateCodedMotionVideo(params: {
       const pct = 55 + Math.floor((frameIdx / totalFrames) * 38);
       if (pct >= lastProgressTick + 6) {
         lastProgressTick = pct;
-        onProgress?.(pct, `Kod animatsiya render qilinmoqda (${Math.round((frameIdx / totalFrames) * 100)}%)...`);
+        onProgress?.(pct, `Iportal Animation render qilinmoqda (${Math.round((frameIdx / totalFrames) * 100)}%)...`);
       }
     }
 
@@ -1531,6 +1531,6 @@ export async function generateCodedMotionVideo(params: {
     width: outW,
     height: outH,
     hasAudio,
-    engine: hasAudio ? 'iportal Code Motion (CPU + TTS)' : 'iportal Code Motion (CPU)',
+    engine: hasAudio ? 'Iportal Animation (HD + Audio)' : 'Iportal Animation (HD)',
   };
 }
