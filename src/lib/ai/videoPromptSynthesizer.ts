@@ -32,7 +32,10 @@ const UZ_RU_VIDEO_MAP: Record<string, string> = {
  * Parses duration, audio preference, aspect ratio, format (Reels/Shorts/YouTube/Square),
  * and pixel dimensions (e.g. 1280x720, 1080p, 720p) directly from Uzbek, Russian, or English prompts.
  */
-export function parseVideoPromptDirectives(rawInput: string): ParsedVideoDirectives {
+export function parseVideoPromptDirectives(
+  rawInput: string,
+  fallbackAspectRatio?: VideoAspectRatio
+): ParsedVideoDirectives {
   let text = rawInput
     .replace(/^\/video\s*/i, '')
     .replace(/^generate video\s*/i, '')
@@ -99,11 +102,12 @@ export function parseVideoPromptDirectives(rawInput: string): ParsedVideoDirecti
 
   // 5. Detect resolution quality tags (1080p / Full HD / 720p / HD / 4K)
   if (!targetWidth || !targetHeight) {
+    const effectiveAspect = aspectRatio || fallbackAspectRatio;
     if (/(?:\b1080p\b|\bfull\s*hd\b|\bfhd\b)/i.test(text)) {
-      if (aspectRatio === '9:16') {
+      if (effectiveAspect === '9:16') {
         targetWidth = 1080;
         targetHeight = 1920;
-      } else if (aspectRatio === '1:1') {
+      } else if (effectiveAspect === '1:1') {
         targetWidth = 1080;
         targetHeight = 1080;
       } else {
@@ -111,10 +115,10 @@ export function parseVideoPromptDirectives(rawInput: string): ParsedVideoDirecti
         targetHeight = 1080;
       }
     } else if (/(?:\b720p\b|\bhd\b)/i.test(text)) {
-      if (aspectRatio === '9:16') {
+      if (effectiveAspect === '9:16') {
         targetWidth = 720;
         targetHeight = 1280;
-      } else if (aspectRatio === '1:1') {
+      } else if (effectiveAspect === '1:1') {
         targetWidth = 720;
         targetHeight = 720;
       } else {

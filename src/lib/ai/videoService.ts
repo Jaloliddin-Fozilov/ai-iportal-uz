@@ -607,7 +607,7 @@ async function executeVideoJob(job: VideoJob, params: VideoGenerationParams): Pr
     job.updatedAt = Date.now();
     saveJobsToDisk();
 
-    const directives = parseVideoPromptDirectives(params.prompt);
+    const directives = parseVideoPromptDirectives(params.prompt, job.aspectRatio);
     const resolvedAspect = directives.aspectRatio || job.aspectRatio;
     const resolvedDuration = directives.duration ?? job.duration;
     const resolvedWithAudio = directives.withAudio !== undefined
@@ -925,7 +925,7 @@ async function executeVideoJob(job: VideoJob, params: VideoGenerationParams): Pr
 export function createVideoJob(params: VideoGenerationParams): { job: VideoJob; promise: Promise<VideoJob> } {
   loadJobsFromDisk();
   const id = `vid-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
-  const directives = parseVideoPromptDirectives(params.prompt);
+  const directives = parseVideoPromptDirectives(params.prompt, params.aspectRatio);
   const job: VideoJob = {
     id,
     status: 'queued',
