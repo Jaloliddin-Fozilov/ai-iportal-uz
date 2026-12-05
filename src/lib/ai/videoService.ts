@@ -114,13 +114,29 @@ function getDimensions(aspectRatio: VideoAspectRatio = '16:9'): { width: number;
   }
 }
 
+const hfTokenCooldownUntil = new Map<string, number>();
+
+function isHfQuotaError(msg?: string): boolean {
+  if (!msg) return false;
+  return /quota|exceeded|rate\s*limit|too\s*many|\b429\b|zerogpu/i.test(msg);
+}
+
+function markHfTokenCooldown(token?: string, minutes = 60): void {
+  if (!token) return;
+  hfTokenCooldownUntil.set(token, Date.now() + minutes * 60 * 1000);
+}
+
 function getHfTokens(): string[] {
   const fromEnv = (process.env.HF_TOKENS || process.env.HF_TOKEN || '')
     .split(',')
     .map((t) => t.trim().replace(/['"]/g, ''))
     .filter(Boolean);
   const fromStore = getProviderKeys('huggingface').map((k) => k.key).filter(Boolean);
-  return Array.from(new Set([...fromStore, ...fromEnv]));
+  const all = Array.from(new Set([...fromEnv, ...fromStore]));
+  const now = Date.now();
+  const ready = all.filter((t) => (hfTokenCooldownUntil.get(t) || 0) <= now);
+  const cooled = all.filter((t) => (hfTokenCooldownUntil.get(t) || 0) > now);
+  return [...ready, ...cooled];
 }
 
 /**
@@ -716,6 +732,10 @@ async function executeVideoJob(job: VideoJob, params: VideoGenerationParams): Pr
           } catch (eLong: any) {
             console.warn('[VideoService] LTX-Distilled 8s attempt failed, falling back to LTX-2.5:', eLong?.message);
             errors.push(`LTX-Extended: ${eLong?.message}`);
+            if (hfToken && isHfQuotaError(eLong?.message)) {
+              markHfTokenCooldown(hfToken);
+              continue;
+            }
           }
         }
 
@@ -742,6 +762,10 @@ async function executeVideoJob(job: VideoJob, params: VideoGenerationParams): Pr
         } catch (e: any) {
           console.warn('[VideoService] LTX-2.5 attempt failed:', e?.message);
           errors.push(`LTX-2.5: ${e?.message}`);
+          if (hfToken && isHfQuotaError(e?.message)) {
+            markHfTokenCooldown(hfToken);
+            continue;
+          }
         }
 
         // 2b. Lightricks LTX-Video-Distilled (~9s ultra-fast fallback)
@@ -783,6 +807,9 @@ async function executeVideoJob(job: VideoJob, params: VideoGenerationParams): Pr
         } catch (e2: any) {
           console.warn('[VideoService] LTX-Distilled fallback failed:', e2?.message);
           errors.push(`LTX-Turbo: ${e2?.message}`);
+          if (hfToken && isHfQuotaError(e2?.message)) {
+            markHfTokenCooldown(hfToken);
+          }
         }
       }
     }
@@ -848,26 +875,49 @@ async function executeVideoJob(job: VideoJob, params: VideoGenerationParams): Pr
 
           const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://ai.iportal.uz';
           const lastFramePublicUrl = `${baseUrl}/api/v1/videos/file/${lastFrameName}`;
-          const clip2RemoteUrl = await callGradioVideoSpace(
-            'https://lightricks-ltx-2-5.hf.space',
-            'run',
-            [
-              `${enhancedPrompt}, continuing smoothly with continuous natural motion`,
-              { path: lastFramePublicUrl, url: lastFramePublicUrl, meta: { _type: 'gradio.FileData' } },
-              height,
-              width,
-              part2Duration,
-              42,
-              'conv',
-              false,
-              true,
-              true,
-            ],
-            activeHfToken,
-            105000
+          const extendTokens: (string | undefined)[] = Array.from(
+            new Set([activeHfToken, ...getHfTokens()].filter(Boolean))
           );
+          if (extendTokens.length === 0) extendTokens.push(undefined);
 
-          const clip2 = await cacheGeneratedVideo(clip2RemoteUrl, `${job.id}-p2`, downloadHeaders);
+          let clip2RemoteUrl: string | null = null;
+          let clip2Headers: Record<string, string> = { ...downloadHeaders };
+          for (const extToken of extendTokens) {
+            try {
+              clip2RemoteUrl = await callGradioVideoSpace(
+                'https://lightricks-ltx-2-5.hf.space',
+                'run',
+                [
+                  `${enhancedPrompt}, continuing smoothly with continuous natural motion`,
+                  { path: lastFramePublicUrl, url: lastFramePublicUrl, meta: { _type: 'gradio.FileData' } },
+                  height,
+                  width,
+                  part2Duration,
+                  42,
+                  'conv',
+                  false,
+                  true,
+                  true,
+                ],
+                extToken,
+                105000
+              );
+              clip2Headers = extToken ? { Authorization: `Bearer ${extToken}` } : {};
+              break;
+            } catch (tokErr: any) {
+              if (extToken && isHfQuotaError(tokErr?.message)) {
+                markHfTokenCooldown(extToken);
+                continue;
+              }
+              throw tokErr;
+            }
+          }
+
+          if (!clip2RemoteUrl) {
+            throw new Error('2-qism uchun GPU kvotasi topilmadi.');
+          }
+
+          const clip2 = await cacheGeneratedVideo(clip2RemoteUrl, `${job.id}-p2`, clip2Headers);
           const mergedPath = path.join(VIDEO_DIR, `${job.id}-full.mp4`);
           if (concatVideos(clip1.localPath, clip2.localPath, mergedPath)) {
             fs.renameSync(mergedPath, clip1.localPath);
