@@ -685,6 +685,7 @@ async function executeVideoJob(job: VideoJob, params: VideoGenerationParams): Pr
         targetLanguage: directives.targetLanguage,
         factCount: directives.factCount,
         wantsEmoji: directives.wantsEmoji,
+        wants3D: directives.wants3D,
         videoDir: VIDEO_DIR,
         onProgress: (prog, stg) => {
           job.progress = prog;

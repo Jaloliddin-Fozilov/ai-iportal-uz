@@ -14,6 +14,7 @@ export interface ParsedVideoDirectives {
   targetLanguage?: 'uz' | 'ru' | 'en';
   factCount?: number;
   wantsEmoji?: boolean;
+  wants3D?: boolean;
 }
 
 const UZ_RU_VIDEO_MAP: Record<string, string> = {
@@ -177,11 +178,12 @@ export function parseVideoPromptDirectives(
     }
   }
   const wantsEmoji = /(?:emoji|emodzi|emojilar|stiker|sticker|смайл|эмодзи)/i.test(rawInput);
+  const wants3D = /(?:\b3d\b|three\.?js|3d\s*animat\w*|3d\s*obyekt\w*|3d\s*object\w*|3d\s*grafik\w*)/i.test(rawInput);
 
   // 9. Detect explicit mode hints (Coded Motion Graphics vs AI Cinema)
-  const motionHintRegex = /(?:kod\s*(?:li|da|orqali)?\s*animat\w*|code\s*animation|coded\s*video|motion\s*(?:graphics|code|video)|remotion|infografika|infographic|grafik|chart|diagramma|statistika|prezentatsiya|slayd|slide|explainer|taqdimot|fakt\w*|fact\w*|emoji\w*|animat[oi]+n\w*|reklama|promo|taqqosla\w*|\bvs\b|versus|quiz|savol[- ]?javob|motivatsi\w*|iqtibos|quote|yangilik\w*|breaking\s*news|news\s*video|анимация\s*кодом|инфографика|презентация|слайд|реклама|сравнение)/i;
+  const motionHintRegex = /(?:\b3d\b|three\.?js|kod\s*(?:li|da|orqali)?\s*animat\w*|code\s*animation|coded\s*video|motion\s*(?:graphics|code|video)|remotion|infografika|infographic|grafik|chart|diagramma|statistika|prezentatsiya|slayd|slide|explainer|taqdimot|fakt\w*|fact\w*|emoji\w*|animat[oi]+n\w*|reklama|promo|taqqosla\w*|\bvs\b|versus|quiz|savol[- ]?javob|motivatsi\w*|iqtibos|quote|yangilik\w*|breaking\s*news|news\s*video|анимация\s*кодом|инфографика|презентация|слайд|реклама|сравнение)/i;
   const cinemaHintRegex = /(?:ai\s*kino|kino\s*kadr|dron|drone|photorealistic|real\s*life|kinematografik)/i;
-  if (motionHintRegex.test(rawInput) || factCount) {
+  if (motionHintRegex.test(rawInput) || factCount || wants3D) {
     mode = 'motion-code';
   } else if (cinemaHintRegex.test(rawInput)) {
     mode = 'ai-cinema';
@@ -206,6 +208,7 @@ export function parseVideoPromptDirectives(
     targetLanguage,
     factCount,
     wantsEmoji,
+    wants3D,
   };
 }
 

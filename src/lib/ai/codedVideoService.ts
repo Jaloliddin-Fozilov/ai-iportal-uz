@@ -6,6 +6,14 @@ import { masterRouter } from '../core/router';
 import { LoadBalancer } from '../core/balancer';
 import { generateSpeech } from './audioService';
 import type { VideoAspectRatio } from './videoService';
+import {
+  render3DSceneObject,
+  draw3DBarColumn,
+  drawPerspectiveFloor3D,
+  type Object3DKind,
+} from './engine3d';
+
+export type { Object3DKind };
 
 export type CodedThemeId =
   | 'clean-minimal-light'
@@ -17,12 +25,13 @@ export type CodedThemeId =
   | 'royal-violet'
   | 'ocean-deep';
 
-export type CodedParticleStyle = 'none' | 'stars' | 'grid' | 'waves' | 'bokeh' | 'dots';
+export type CodedParticleStyle = 'none' | 'stars' | 'grid' | 'waves' | 'bokeh' | 'dots' | 'floor3d';
 
 export type CodedTransition = 'fade' | 'slide-left' | 'slide-up' | 'zoom-in';
 
 export type CodedSceneType =
   | 'cinema_cover'
+  | 'scene_3d'
   | 'split_showcase'
   | 'versus_battle'
   | 'kinetic_quote'
@@ -42,6 +51,7 @@ export interface CodedScene {
   badge?: string;
   emoji?: string;
   floatingEmojis?: string[];
+  object3d?: Object3DKind;
   bgWord?: string;
   title: string;
   highlight?: string;
@@ -51,7 +61,7 @@ export interface CodedScene {
   durationSec: number;
   // Layout-specific composable fields:
   bullets?: string[];
-  chartStyle?: 'bars' | 'horizontal' | 'donut';
+  chartStyle?: 'bars' | 'bars3d' | 'horizontal' | 'donut';
   bars?: { label: string; value: number; display?: string }[];
   bentoItems?: { emoji?: string; label: string; value: string; note?: string }[];
   steps?: string[];
@@ -475,6 +485,9 @@ function resolveSceneTypeAndTitle(
     quiz: 'quiz_reveal',
     split: 'split_showcase',
     news: 'news_broadcast',
+    '3d': 'scene_3d',
+    threejs: 'scene_3d',
+    hero_3d: 'scene_3d',
   };
 
   let resolved: CodedSceneType | undefined = validTypes.has(rawType as CodedSceneType)
@@ -489,6 +502,7 @@ function resolveSceneTypeAndTitle(
     else if (Array.isArray(s?.options) && s.options.length > 0) resolved = 'quiz_reveal';
     else if (Array.isArray(s?.steps) && s.steps.length > 0) resolved = 'process_flow';
     else if (Array.isArray(s?.codeLines) && s.codeLines.length > 0) resolved = 'code_showcase';
+    else if (s?.object3d && !s?.subtitle && !s?.bullets) resolved = 'scene_3d';
     else resolved = resolved || 'spotlight_card';
   }
 
@@ -801,8 +815,9 @@ export async function planCodedVideoScenes(params: {
   targetLanguage?: 'uz' | 'ru' | 'en';
   factCount?: number;
   wantsEmoji?: boolean;
+  wants3D?: boolean;
 }): Promise<CodedVideoPlan> {
-  const { prompt, requestedDurationSec, withAudio, targetLanguage, factCount, wantsEmoji } = params;
+  const { prompt, requestedDurationSec, withAudio, targetLanguage, factCount, wantsEmoji, wants3D } = params;
   const lang = targetLanguage || detectLanguageSimple(prompt);
   const langName = lang === 'en' ? 'English' : lang === 'ru' ? 'Russian' : 'Uzbek (clean Latin script: oʻ, gʻ)';
   const targetSec = Math.max(6, Math.min(120, Math.round(requestedDurationSec)));
@@ -817,41 +832,45 @@ export async function planCodedVideoScenes(params: {
     ? '5 to 7 diverse scenes'
     : '7 to 11 diverse scenes';
 
-  const systemPrompt = `You are an elite Creative Film Director & Motion Designer (like top Apple keynotes, Vox explainers, and Nike/viral Reels editors).
-Your job is NOT to repeat one boring template! Instead, read the user's prompt deeply and compose a **bespoke, creative Video Blueprint JSON** where the structure, pacing, color mood (dark OR bright/light!), typography, and scene layouts uniquely match THAT specific prompt.
+  const systemPrompt = `You are an elite Creative Film Director, 3D Motion Artist & Remotion/Three.js Architect.
+Compose a **bespoke, creative Video Blueprint JSON** where the structure, color mood, transitions, 3D Three.js sculptures, 3D-orbiting emojis, and scene layouts uniquely match the user's exact prompt.
 
 === AVAILABLE COMPOSABLE LAYOUTS (Mix and match creatively — NEVER repeat the same layout back-to-back!) ===
-1. "cinema_cover": Full-bleed atmospheric opening/chapter with "align": ("left"|"center"|"bottom-left"), optional oversized subtle "bgWord" watermark, crisp "badge", bold "title", "subtitle", "imagePrompt".
-2. "split_showcase": 50/50 split layout (clean uncluttered AI photograph in half + content panel with "title", "highlight", "bullets": [2-3 short lines]). Great for promos, places, features, products!
-3. "versus_battle": Split A vs B showdown with pulsing VS orb! Requires "leftTitle", "leftEmoji", "leftPoints" (2-3 items), "rightTitle", "rightEmoji", "rightPoints" (2-3 items). Ideal for comparisons ("A vs B")!
-4. "kinetic_quote": Dramatic editorial typography statement! Short powerful sentence in "title", 1-3 words from "title" placed in "highlight" (rendered inside a highlighted accent marker box!), optional "subtitle" attribution. Great for motivation, poetry, bold hooks!
-5. "quiz_reveal": Interactive trivia card! Question in "title", "options": [3 short choices], "correctIndex": (0|1|2), "subtitle": short answer explanation shown on reveal!
-6. "bento_grid": Modern 3-card Bento layout! Requires "bentoItems": [{ "emoji"?, "label", "value", "note"? }] (3 items). Awesome for benefits, specs, summary metrics!
-7. "data_chart": Pick "chartStyle": ("bars" | "horizontal" | "donut")! Requires "bars": [{ "label", "value" (10-100), "display"? }].
-8. "process_flow": Connected numbered roadmap ("steps": 3-4 concise steps). Great for tutorials/how-to!
-9. "spotlight_card": Focused fact/insight glass card ("badge", "title", "highlight"?, "subtitle", "emoji"?).
-10. "news_broadcast": Breaking/report frame with corner LIVE/REPORT tag, headline, "bullets", "imagePrompt".
-11. "code_showcase": Live typing syntax editor ("codeFilename", "codeLines": 4 short code lines). Great for dev/tech!
-12. "story_endcard": Closing card ("ctaStyle": "minimal" | "button" | "recap", "title", "subtitle", optional "bullets" for recap).
+1. "scene_3d": Real Three.js 3D showcase stage! Set "object3d" to one of:
+   "globe_network" | "torus_knot" | "planet_saturn" | "atom_core" | "dna_helix" | "crystal_cluster" | "city_blocks" | "rocket_craft" | "cube_matrix"
+   Plus "floatingEmojis": [4-6 Unicode emojis orbiting in 3D front/behind the sculpture!], "badge", "title", "highlight", "subtitle".
+2. "cinema_cover": Full-bleed atmospheric opening/chapter ("align": "left"|"center"|"bottom-left", optional "bgWord" watermark, optional "object3d" accent, "badge", "title", "subtitle", "imagePrompt").
+3. "split_showcase": 50/50 split layout (top/left framed AI photo OR live Three.js "object3d" viewport + content panel with "title", "highlight", "bullets": [2-3 short lines]).
+4. "versus_battle": Split A vs B showdown with pulsing VS orb! Requires "leftTitle", "leftEmoji", "leftPoints" (2-3 items), "rightTitle", "rightEmoji", "rightPoints" (2-3 items).
+5. "kinetic_quote": Dramatic editorial typography statement ("title", 1-3 words from title in "highlight", optional "subtitle" attribution).
+6. "quiz_reveal": Interactive trivia card ("title" question, "options": [3 short choices], "correctIndex": 0|1|2, "subtitle": answer explanation).
+7. "bento_grid": Modern 3-card Bento layout ("bentoItems": [{ "emoji"?, "label", "value", "note"? }]).
+8. "data_chart": Pick "chartStyle": ("bars" | "bars3d" | "horizontal" | "donut")! Note: "bars3d" draws glossy 3D isometric extruded bars! Requires "bars": [{ "label", "value" (10-100), "display"? }].
+9. "process_flow": Connected numbered roadmap ("steps": 3-4 concise steps).
+10. "spotlight_card": Focused insight glass card ("badge", "title", "highlight"?, "subtitle", "emoji"?).
+11. "news_broadcast": Breaking/report frame with corner LIVE tag, headline, "bullets", "imagePrompt".
+12. "code_showcase": Live typing syntax editor ("codeFilename", "codeLines": 4 short lines).
+13. "story_endcard": Closing card ("ctaStyle": "minimal" | "button" | "recap", "title", "subtitle", optional "object3d").
 
 === STRICT ART DIRECTION RULES ===
-1. STRUCTURE MATCHES PROMPT:
-   - Comparison ("X vs Y") -> use "cinema_cover" + "versus_battle" + "data_chart" ("horizontal") + "story_endcard".
-   - Product / Service Ad / Promo -> use "cinema_cover" + "split_showcase" + "bento_grid" + "data_chart" ("donut") + "story_endcard" ("button").
-   - Motivation / Story / Poetry / Philosophy -> use atmospheric "cinema_cover" + "kinetic_quote" + "split_showcase" + "story_endcard" ("minimal"). Do NOT inject fake statistics!
-   - Quiz / Trivia -> use "cinema_cover" + 2-3 "quiz_reveal" + "story_endcard".
-   - Coding / Tech -> use "cinema_cover" + "code_showcase" + "process_flow" + "bento_grid".
-   - List / N Facts -> ONLY if the user asks for N facts/tips (${factCount ? `User asked for ${factCount}` : 'only if requested'}), create N distinct numbered items mixing "spotlight_card", "split_showcase", and "data_chart"!
-2. OUTPUT LANGUAGE: Write ALL visible strings ("topicTitle", "badge", "title", "highlight", "subtitle", "bullets", "bentoItems", "steps", "options", "leftPoints", "rightPoints", "narration") strictly in **${langName}**! ("imagePrompt" MUST always be crisp English.)
-3. VISUAL THEME VARIETY: Pick the single best theme for THIS prompt (use LIGHT themes when fresh/clean/minimalist/white/Apple-style fits!):
+1. 3D & EMOJI DIRECTIVE:
+   ${wants3D ? '- USER EXPLICITLY REQUESTED 3D OBJECTS & 3D ANIMATIONS: Feature "scene_3d" prominently, add "object3d" to "split_showcase"/"cinema_cover", use "particleStyle": "floor3d" or "stars", and prefer "bars3d" if showing charts!' : '- Include 1-2 tasteful "scene_3d" or "object3d" showcases when tech, space, science, architecture, finance, AI, or modern motion fits!'}
+   ${wantsEmoji ? '- USER EXPLICITLY REQUESTED EMOJIS: Populate rich "floatingEmojis" (4-6 contextual emojis!) so they orbit dynamically in 3D space around 3D objects and float across scenes!' : '- Include "floatingEmojis" when playful/3D/social fits; omit [] on serious luxury/poetic scenes.'}
+2. STRUCTURE MATCHES PROMPT:
+   - Comparison ("X vs Y") -> "cinema_cover" + "versus_battle" + "data_chart" ("bars3d"|"horizontal") + "story_endcard".
+   - Product / Startup / Tech / AI -> "scene_3d" + "split_showcase" (with "object3d" or photo) + "bento_grid" + "data_chart" ("bars3d"|"donut") + "story_endcard".
+   - Space / Science / Future -> "scene_3d" ("planet_saturn"|"atom_core"|"dna_helix") + "split_showcase" + "scene_3d" ("rocket_craft"|"globe_network") + "story_endcard".
+   - Motivation / Story / Poetry -> "cinema_cover" + "kinetic_quote" + "split_showcase" + "story_endcard" ("minimal").
+   - Facts -> ONLY if N facts requested (${factCount ? `requested ${factCount}` : 'only if requested'}), mix "spotlight_card", "split_showcase", "scene_3d", and "data_chart".
+3. OUTPUT LANGUAGE: Write ALL visible text strictly in **${langName}**! ("imagePrompt" MUST stay crisp English.)
+4. THEME VARIETY: Pick the single best theme:
    "clean-minimal-light", "mint-studio-light", "editorial-noir", "warm-terracotta", "crimson-impact", "cyber-emerald", "royal-violet", "ocean-deep".
-4. EMOJIS: ${wantsEmoji ? 'User explicitly asked for emojis — include lively expressive "emoji" and "floatingEmojis" (3 items) per scene!' : 'Use emojis sparingly/only when natural for playful, quiz, or comparison scenes. Leave "floatingEmojis" empty [] on serious, poetic, luxury, or minimalist scenes.'}
-5. TRANSITIONS: Vary "transition" across scenes using: "fade", "slide-left", "slide-up", "zoom-in".
+5. TRANSITIONS: Vary "transition" across scenes: "fade", "slide-left", "slide-up", "zoom-in".
 6. TARGET COUNT & DURATION: Produce ${sceneTarget} totaling ~${targetSec}s. Narration per scene: ${withAudio ? '9-15 clear spoken words matching scene visuals' : 'short 4-8 word caption'}.
-7. JSON SAFETY: NEVER put double-quote characters (") inside any string value! Return ONLY valid RFC-8259 JSON:
+7. JSON SAFETY: NEVER put double-quote characters (") inside string values! Return ONLY valid RFC-8259 JSON:
 {
   "theme": "...",
-  "particleStyle": "none|stars|grid|waves|bokeh|dots",
+  "particleStyle": "none|stars|grid|waves|bokeh|dots|floor3d",
   "language": "${lang}",
   "voiceGender": "female",
   "topicTitle": "...",
@@ -898,6 +917,7 @@ Your job is NOT to repeat one boring template! Instead, read the user's prompt d
 
       const validTypes = new Set<CodedSceneType>([
         'cinema_cover',
+        'scene_3d',
         'split_showcase',
         'versus_battle',
         'kinetic_quote',
@@ -911,7 +931,18 @@ Your job is NOT to repeat one boring template! Instead, read the user's prompt d
         'story_endcard',
       ]);
       const validThemes = new Set<CodedThemeId>(Object.keys(THEMES) as CodedThemeId[]);
-      const validParticles = new Set<CodedParticleStyle>(['none', 'stars', 'grid', 'waves', 'bokeh', 'dots']);
+      const validParticles = new Set<CodedParticleStyle>(['none', 'stars', 'grid', 'waves', 'bokeh', 'dots', 'floor3d']);
+      const validObjects3D = new Set<Object3DKind>([
+        'globe_network',
+        'torus_knot',
+        'planet_saturn',
+        'atom_core',
+        'dna_helix',
+        'crystal_cluster',
+        'city_blocks',
+        'rocket_craft',
+        'cube_matrix',
+      ]);
       const validTransitions = new Set<CodedTransition>(['fade', 'slide-left', 'slide-up', 'zoom-in']);
 
       const cleanTopic =
@@ -933,8 +964,9 @@ Your job is NOT to repeat one boring template! Instead, read the user's prompt d
           badge: typeof s.badge === 'string' ? s.badge.slice(0, 28) : undefined,
           emoji: typeof s.emoji === 'string' && s.emoji.trim() ? s.emoji.trim().slice(0, 8) : undefined,
           floatingEmojis: Array.isArray(s.floatingEmojis)
-            ? s.floatingEmojis.slice(0, 4).map((e: any) => String(e).slice(0, 6)).filter(Boolean)
+            ? s.floatingEmojis.slice(0, 6).map((e: any) => String(e).slice(0, 6)).filter(Boolean)
             : undefined,
+          object3d: validObjects3D.has(s.object3d) ? (s.object3d as Object3DKind) : undefined,
           bgWord: typeof s.bgWord === 'string' ? s.bgWord.slice(0, 14) : undefined,
           title: resolvedTitle,
           highlight: typeof s.highlight === 'string' ? s.highlight.slice(0, 38) : undefined,
@@ -943,7 +975,10 @@ Your job is NOT to repeat one boring template! Instead, read the user's prompt d
           imagePrompt: typeof s.imagePrompt === 'string' ? s.imagePrompt.slice(0, 140) : undefined,
           durationSec: Math.max(3.5, Math.min(11, Number(s.durationSec) || targetSec / parsed.scenes.length)),
           bullets: Array.isArray(s.bullets) ? s.bullets.slice(0, 3).map((x: any) => String(x).slice(0, 72)) : undefined,
-          chartStyle: s.chartStyle === 'horizontal' || s.chartStyle === 'donut' ? s.chartStyle : 'bars',
+          chartStyle:
+            s.chartStyle === 'horizontal' || s.chartStyle === 'donut' || s.chartStyle === 'bars3d'
+              ? s.chartStyle
+              : 'bars',
           bars: Array.isArray(s.bars)
             ? s.bars.slice(0, 5).map((b: any) => ({
                 label: String(b?.label || 'Item').slice(0, 16),
@@ -1297,6 +1332,12 @@ function drawBackground(
   if (particles === 'none') return;
 
   ctx.save();
+  if (particles === 'floor3d') {
+    ctx.restore();
+    drawPerspectiveFloor3D(ctx, w, h, tGlobal, theme.primary, theme.isLight ? 0.16 : 0.28);
+    return;
+  }
+
   if (particles === 'grid') {
     const step = Math.round(Math.min(w, h) * 0.065);
     const offset = (tGlobal * 18) % step;
@@ -1477,10 +1518,126 @@ function drawSceneContent(
   const padX = Math.round(w * 0.075);
   const maxW = w - padX * 2;
 
-  drawFloatingEmojis(ctx, scene.floatingEmojis, w, h, tGlobal, p, scale);
+  drawFloatingEmojis(
+    ctx,
+    // In scene_3d and split_showcase with 3D object, emojis orbit inside the 3D depth buffer instead!
+    scene.type === 'scene_3d' || (scene.type === 'split_showcase' && scene.object3d)
+      ? undefined
+      : scene.floatingEmojis,
+    w,
+    h,
+    tGlobal,
+    p,
+    scale
+  );
+
+  // 0. SCENE_3D — Dedicated Three.js 3D Object Stage + Z-Sorted Orbiting Emojis + Perspective Grid!
+  if (scene.type === 'scene_3d') {
+    const objKind: Object3DKind = scene.object3d || 'torus_knot';
+    const orbitEmojis =
+      scene.floatingEmojis && scene.floatingEmojis.length > 0
+        ? scene.floatingEmojis
+        : scene.emoji
+        ? [scene.emoji, '✨', '🚀', '⚡']
+        : [];
+
+    drawPerspectiveFloor3D(ctx, w, h, tGlobal, theme.primary, theme.isLight ? 0.14 : 0.25);
+
+    const objCenterX = isPortrait ? w / 2 : w * 0.68;
+    const objCenterY = isPortrait ? h * 0.34 : h * 0.48;
+    const objSize = Math.min(w, h) * (isPortrait ? 0.44 : 0.50);
+
+    render3DSceneObject(ctx, {
+      objectKind: objKind,
+      centerX: objCenterX,
+      centerY: objCenterY,
+      size: objSize,
+      timeSec: tGlobal,
+      progress: p,
+      palette: {
+        primary: theme.primary,
+        secondary: theme.secondary,
+        accent: theme.accent,
+        text: theme.text,
+        isLight: theme.isLight,
+      },
+      orbitEmojis,
+      emojiFontStack: `"${emojiFamily}", "Apple Color Emoji", "${sansFamily}", sans-serif`,
+    });
+
+    const isLeft = !isPortrait;
+    const tx = isLeft ? padX : w / 2;
+    const textMaxW = isLeft ? w * 0.44 : maxW;
+    let curY = isPortrait ? h * 0.56 : h * 0.26;
+
+    if (scene.badge) {
+      curY += drawBadgePill(ctx, scene.badge, tx, curY, p, theme, scale, isLeft);
+    }
+
+    const tp = easeOutCubic(clamp01((p - 0.02) / 0.12));
+    ctx.save();
+    ctx.globalAlpha = tp;
+    const titleSize = Math.round((isPortrait ? 38 : 40) * scale);
+    ctx.font = font('bold', titleSize);
+    ctx.fillStyle = theme.text;
+    ctx.textAlign = isLeft ? 'left' : 'center';
+    ctx.textBaseline = 'top';
+    const lines = wrapText(ctx, scene.title, textMaxW, 3);
+    lines.forEach((l, i) => ctx.fillText(l, tx, curY + (1 - tp) * 14 * scale + i * titleSize * 1.18));
+    curY += lines.length * titleSize * 1.18 + 14 * scale;
+
+    if (scene.highlight) {
+      ctx.font = font('bold', 16 * scale);
+      const pw = Math.min(textMaxW, ctx.measureText(scene.highlight).width + 30 * scale);
+      const ph = 34 * scale;
+      const px = isLeft ? tx : w / 2 - pw / 2;
+      ctx.fillStyle = theme.primary;
+      roundRectPath(ctx, px, curY, pw, ph, ph / 2);
+      ctx.fill();
+      ctx.fillStyle = theme.pillText;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(scene.highlight, px + pw / 2, curY + ph / 2);
+      curY += ph + 14 * scale;
+    }
+
+    if (scene.subtitle) {
+      const sp = easeOutCubic(clamp01((p - 0.06) / 0.14));
+      ctx.globalAlpha = sp;
+      const subSize = Math.round(19 * scale);
+      ctx.font = font('normal', subSize);
+      ctx.fillStyle = theme.mutedText;
+      ctx.textAlign = isLeft ? 'left' : 'center';
+      ctx.textBaseline = 'top';
+      const sLines = wrapText(ctx, scene.subtitle, textMaxW, 3);
+      sLines.forEach((l, i) => ctx.fillText(l, tx, curY + i * subSize * 1.35));
+    }
+    ctx.restore();
+    return;
+  }
 
   // 1. CINEMA_COVER — Editorial magazine / film cover with asymmetric alignment & giant watermark
   if (scene.type === 'cinema_cover') {
+    if (scene.object3d) {
+      render3DSceneObject(ctx, {
+        objectKind: scene.object3d,
+        centerX: isPortrait ? w * 0.5 : w * 0.75,
+        centerY: isPortrait ? h * 0.24 : h * 0.42,
+        size: Math.min(w, h) * 0.34,
+        timeSec: tGlobal,
+        progress: p,
+        palette: {
+          primary: theme.primary,
+          secondary: theme.secondary,
+          accent: theme.accent,
+          text: theme.text,
+          isLight: theme.isLight,
+        },
+        orbitEmojis: scene.floatingEmojis || [],
+        emojiFontStack: `"${emojiFamily}", "Apple Color Emoji", "${sansFamily}", sans-serif`,
+        alpha: 0.85,
+      });
+    }
     if (scene.bgWord) {
       ctx.save();
       ctx.font = font('bold', (isPortrait ? 130 : 180) * scale);
@@ -1587,7 +1744,30 @@ function drawSceneContent(
     roundRectPath(ctx, imgX, imgY, imgW, imgH, 22 * scale);
     ctx.save();
     ctx.clip();
-    if (bgImage) {
+    if (scene.object3d) {
+      const stageGrad = ctx.createLinearGradient(imgX, imgY, imgX + imgW, imgY + imgH);
+      stageGrad.addColorStop(0, theme.bg1);
+      stageGrad.addColorStop(1, theme.bg3);
+      ctx.fillStyle = stageGrad;
+      ctx.fillRect(imgX, imgY, imgW, imgH);
+      render3DSceneObject(ctx, {
+        objectKind: scene.object3d,
+        centerX: imgX + imgW / 2,
+        centerY: imgY + imgH / 2,
+        size: Math.min(imgW, imgH) * 0.62,
+        timeSec: tGlobal,
+        progress: p,
+        palette: {
+          primary: theme.primary,
+          secondary: theme.secondary,
+          accent: theme.accent,
+          text: theme.text,
+          isLight: theme.isLight,
+        },
+        orbitEmojis: scene.floatingEmojis || (scene.emoji ? [scene.emoji, '✨'] : []),
+        emojiFontStack: `"${emojiFamily}", "Apple Color Emoji", "${sansFamily}", sans-serif`,
+      });
+    } else if (bgImage) {
       drawCoverImageWithKenBurns(ctx, bgImage, imgX, imgY, imgW, imgH, tGlobal, p);
     } else {
       const g = ctx.createLinearGradient(imgX, imgY, imgX + imgW, imgY + imgH);
@@ -2045,32 +2225,47 @@ function drawSceneContent(
         ctx.fill();
       });
     } else {
+      const is3DBars = scene.chartStyle === 'bars3d';
       const innerPadX = 34 * scale;
       const plotW = maxW - innerPadX * 2;
       const plotH = boxH - 96 * scale;
       const baselineY = boxY + 42 * scale + plotH;
-      const barGap = 18 * scale;
-      const bw = Math.min(78 * scale, (plotW - barGap * (bars.length - 1)) / bars.length);
+      const barGap = (is3DBars ? 24 : 18) * scale;
+      const bw = Math.min((is3DBars ? 66 : 78) * scale, (plotW - barGap * (bars.length - 1)) / bars.length);
       const startX = padX + (maxW - (bars.length * bw + (bars.length - 1) * barGap)) / 2;
 
       bars.forEach((b, idx) => {
         const rp = easeOutCubic(clamp01((p - 0.04 - idx * 0.07) / 0.30));
-        const bh = Math.max(8 * scale, (b.value / 100) * plotH * rp);
+        const bh = Math.max(10 * scale, (b.value / 100) * plotH * rp);
         const bx = startX + idx * (bw + barGap);
         const by = baselineY - bh;
 
-        const g = ctx.createLinearGradient(bx, by, bx, baselineY);
-        g.addColorStop(0, theme.primary);
-        g.addColorStop(1, theme.secondary);
-        ctx.fillStyle = g;
-        roundRectPath(ctx, bx, by, bw, bh, 10 * scale);
-        ctx.fill();
+        if (is3DBars) {
+          draw3DBarColumn(
+            ctx,
+            bx,
+            baselineY,
+            bw,
+            bh,
+            18 * scale,
+            idx % 2 === 0 ? theme.primary : theme.secondary,
+            theme.isLight ? '#e0f2fe' : theme.accent,
+            theme.isLight ? '#1e3a8a' : 'rgba(10, 18, 32, 0.72)'
+          );
+        } else {
+          const g = ctx.createLinearGradient(bx, by, bx, baselineY);
+          g.addColorStop(0, theme.primary);
+          g.addColorStop(1, theme.secondary);
+          ctx.fillStyle = g;
+          roundRectPath(ctx, bx, by, bw, bh, 10 * scale);
+          ctx.fill();
+        }
 
         ctx.fillStyle = theme.isLight ? theme.text : theme.accent;
         ctx.font = font('bold', 15 * scale);
         ctx.textAlign = 'center';
         ctx.textBaseline = 'bottom';
-        ctx.fillText(b.display || `${Math.round(b.value * rp)}`, bx + bw / 2, by - 6 * scale);
+        ctx.fillText(b.display || `${Math.round(b.value * rp)}`, bx + bw / 2 + (is3DBars ? 6 * scale : 0), by - (is3DBars ? 14 : 6) * scale);
 
         ctx.fillStyle = theme.mutedText;
         ctx.font = font('bold', 14 * scale);
@@ -2351,6 +2546,7 @@ export async function generateCodedMotionVideo(params: {
   targetLanguage?: 'uz' | 'ru' | 'en';
   factCount?: number;
   wantsEmoji?: boolean;
+  wants3D?: boolean;
   videoDir: string;
   onProgress?: (progress: number, stage: string) => void;
 }): Promise<{
@@ -2373,6 +2569,7 @@ export async function generateCodedMotionVideo(params: {
     targetLanguage,
     factCount,
     wantsEmoji,
+    wants3D,
     videoDir,
     onProgress,
   } = params;
@@ -2381,7 +2578,7 @@ export async function generateCodedMotionVideo(params: {
   const outH = height % 2 === 0 ? height : height - 1;
   const fps = 24;
 
-  onProgress?.(22, 'Iportal Animation ijodiy ssenariyni tuzmoqda...');
+  onProgress?.(22, 'Iportal Animation 3D va ijodiy ssenariyni tuzmoqda...');
   const plan = await planCodedVideoScenes({
     prompt,
     requestedDurationSec: requestedDur,
@@ -2389,6 +2586,7 @@ export async function generateCodedMotionVideo(params: {
     targetLanguage,
     factCount,
     wantsEmoji,
+    wants3D,
   });
   const theme = THEMES[plan.theme] || THEMES['ocean-deep'];
 
