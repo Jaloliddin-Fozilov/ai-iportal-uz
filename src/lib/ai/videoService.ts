@@ -639,7 +639,10 @@ async function executeVideoJob(job: VideoJob, params: VideoGenerationParams): Pr
         ? params.mode
         : directives.mode || (isI2VInput ? 'ai-cinema' : 'ai-cinema');
 
-    const defaultDurForMode = resolvedMode === 'motion-code' ? 15.0 : 5.0;
+    const defaultDurForMode =
+      resolvedMode === 'motion-code'
+        ? (directives.factCount ? Math.min(90, Math.round(directives.factCount * 5.5 + 8)) : 16.0)
+        : 5.0;
     const resolvedDuration = directives.duration ?? params.duration ?? defaultDurForMode;
     const resolvedWithAudio = directives.withAudio !== undefined
       ? directives.withAudio
@@ -660,7 +663,7 @@ async function executeVideoJob(job: VideoJob, params: VideoGenerationParams): Pr
       const codedDefaultH = resolvedAspect === '9:16' ? 1280 : resolvedAspect === '1:1' ? 720 : 720;
       const codedW = targetWidth || codedDefaultW;
       const codedH = targetHeight || codedDefaultH;
-      const codedDur = Math.min(Math.max(resolvedDuration || 15, 4), 120);
+      const codedDur = Math.min(Math.max(resolvedDuration || 16, 4), 120);
 
       job.width = codedW;
       job.height = codedH;
@@ -673,12 +676,15 @@ async function executeVideoJob(job: VideoJob, params: VideoGenerationParams): Pr
 
       const codedRes = await generateCodedMotionVideo({
         jobId: job.id,
-        prompt: directives.cleanedPrompt,
+        prompt: params.prompt.trim(),
         aspectRatio: resolvedAspect,
         duration: codedDur,
         width: codedW,
         height: codedH,
         withAudio: resolvedWithAudio,
+        targetLanguage: directives.targetLanguage,
+        factCount: directives.factCount,
+        wantsEmoji: directives.wantsEmoji,
         videoDir: VIDEO_DIR,
         onProgress: (prog, stg) => {
           job.progress = prog;
@@ -1053,7 +1059,10 @@ export function createVideoJob(params: VideoGenerationParams): { job: VideoJob; 
     params.mode === 'motion-code' || params.mode === 'ai-cinema'
       ? params.mode
       : directives.mode || 'ai-cinema';
-  const defaultDur = initialMode === 'motion-code' ? 15.0 : 5.0;
+  const defaultDur =
+    initialMode === 'motion-code'
+      ? (directives.factCount ? Math.min(90, Math.round(directives.factCount * 5.5 + 8)) : 16.0)
+      : 5.0;
   const job: VideoJob = {
     id,
     status: 'queued',

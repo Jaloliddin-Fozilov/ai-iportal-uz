@@ -11,6 +11,9 @@ export interface ParsedVideoDirectives {
   targetWidth?: number;
   targetHeight?: number;
   mode?: Exclude<VideoMode, 'auto'>;
+  targetLanguage?: 'uz' | 'ru' | 'en';
+  factCount?: number;
+  wantsEmoji?: boolean;
 }
 
 const UZ_RU_VIDEO_MAP: Record<string, string> = {
@@ -154,10 +157,31 @@ export function parseVideoPromptDirectives(
     withAudio = true;
   }
 
-  // 7. Detect explicit mode hints (Coded Motion Graphics vs AI Cinema)
-  const motionHintRegex = /(?:kod\s*(?:li|da|orqali)?\s*animatsiya|code\s*animation|coded\s*video|motion\s*(?:graphics|code|video)|remotion|infografika|infographic|grafik|chart|diagramma|statistika|prezentatsiya|slayd|slide|explainer|taqdimot|анимация\s*кодом|инфографика|презентация|слайд)/i;
+  // 7. Detect explicit target output language ("ingliz tilida", "in english", "rus tilida", "o'zbek tilida")
+  let targetLanguage: 'uz' | 'ru' | 'en' | undefined;
+  if (/(?:ingliz\s*tilida|inglizcha|ingiliz\s*tilida|ingilizcha|english\s*(?:language|tilida)|in\s+english|на\s+английском|по-английски)/i.test(rawInput)) {
+    targetLanguage = 'en';
+  } else if (/(?:rus\s*tilida|ruscha|russian\s*(?:language|tilida)|in\s+russian|на\s+русском|по-русски)/i.test(rawInput)) {
+    targetLanguage = 'ru';
+  } else if (/(?:o['ʻ‘’]?zbek\s*tilida|o['ʻ‘’]?zbekcha|uzbek\s*(?:language|tilida)|in\s+uzbek|на\s+узбекском)/i.test(rawInput)) {
+    targetLanguage = 'uz';
+  }
+
+  // 8. Detect requested item/fact count ("5 ta fakt", "7 tips", "3 reasons") & emoji hint
+  let factCount: number | undefined;
+  const countMatch = rawInput.match(/\b(\d{1,2})\s*(?:ta\s*(?:fakt\w*|sabab\w*|qadam\w*|maslahat\w*|bosqich\w*|nuqta\w*|usul\w*|punkt\w*|slayd\w*)|facts?|tips?|steps?|reasons?|points?|things?|факт(?:ов|а)?|шаг(?:ов|а)?|совет(?:ов|а)?|причин\w*|пункт\w*)/i);
+  if (countMatch) {
+    const n = parseInt(countMatch[1], 10);
+    if (!isNaN(n) && n >= 2 && n <= 15) {
+      factCount = n;
+    }
+  }
+  const wantsEmoji = /(?:emoji|emodzi|emojilar|animat[oi]+n|stiker|sticker|смайл|эмодзи)/i.test(rawInput);
+
+  // 9. Detect explicit mode hints (Coded Motion Graphics vs AI Cinema)
+  const motionHintRegex = /(?:kod\s*(?:li|da|orqali)?\s*animat\w*|code\s*animation|coded\s*video|motion\s*(?:graphics|code|video)|remotion|infografika|infographic|grafik|chart|diagramma|statistika|prezentatsiya|slayd|slide|explainer|taqdimot|fakt\w*|fact\w*|emoji\w*|animat[oi]+n\w*|анимация\s*кодом|инфографика|презентация|слайд)/i;
   const cinemaHintRegex = /(?:ai\s*kino|kino\s*kadr|dron|drone|photorealistic|real\s*life|kinematografik)/i;
-  if (motionHintRegex.test(rawInput)) {
+  if (motionHintRegex.test(rawInput) || factCount) {
     mode = 'motion-code';
   } else if (cinemaHintRegex.test(rawInput)) {
     mode = 'ai-cinema';
@@ -179,6 +203,9 @@ export function parseVideoPromptDirectives(
     targetWidth,
     targetHeight,
     mode,
+    targetLanguage,
+    factCount,
+    wantsEmoji,
   };
 }
 
