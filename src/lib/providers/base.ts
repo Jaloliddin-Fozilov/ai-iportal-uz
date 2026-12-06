@@ -111,6 +111,7 @@ export abstract class BaseProvider {
       max_tokens: request.max_tokens,
       top_p: request.top_p ?? 0.9,
       stream: isStream,
+      ...(request.response_format ? { response_format: request.response_format } : {}),
     };
 
     const headers: Record<string, string> = {

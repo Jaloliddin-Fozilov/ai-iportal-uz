@@ -515,24 +515,38 @@ Return ONLY raw JSON matching this schema:
       const modelId = modelsToTry[attempt % modelsToTry.length];
       const extraHint =
         attempt > 0
-          ? '\nIMPORTANT RETRY REMINDER: Previous JSON had a syntax error. Output STRICTLY valid RFC-8259 JSON with NO double quotes inside string values.'
+          ? '\nIMPORTANT RETRY REMINDER: Output STRICTLY valid RFC-8259 JSON with NO double quotes inside string values.'
           : '';
 
-      const result = await masterRouter.executeChat({
+      const chatReq = {
         model: modelId,
         messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: `User Prompt: "${prompt}"\nTarget Output Language: ${langName}\nTarget Total Duration: ~${targetSec}s${extraHint}` },
+          { role: 'system' as const, content: systemPrompt },
+          { role: 'user' as const, content: `User Prompt: "${prompt}"\nTarget Output Language: ${langName}\nTarget Total Duration: ~${targetSec}s${extraHint}` },
         ],
         temperature: attempt === 0 ? 0.25 : 0.1,
-        max_tokens: 2800,
+        max_tokens: 4500,
         stream: false,
-      });
+      };
+
+      let result;
+      try {
+        result = await masterRouter.executeChat({
+          ...chatReq,
+          response_format: { type: 'json_object' },
+        });
+      } catch {
+        result = await masterRouter.executeChat(chatReq);
+      }
 
       const raw = result?.response?.choices?.[0]?.message?.content?.trim() || '';
       const parsed = parseRelaxedJson(raw);
 
-      if (Array.isArray(parsed?.scenes) && parsed.scenes.length >= 2) {
+      if (!Array.isArray(parsed?.scenes) || parsed.scenes.length < 2) {
+        console.warn(`[CodedVideo] Attempt ${attempt + 1} returned invalid scenes JSON:`, raw.slice(0, 220));
+        continue;
+      }
+      {
         const validTypes = new Set<CodedSceneType>([
           'hero_title',
           'fact_card',

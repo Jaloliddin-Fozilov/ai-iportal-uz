@@ -27,6 +27,7 @@ export interface ChatCompletionRequest {
   frequency_penalty?: number;
   presence_penalty?: number;
   stop?: string | string[];
+  response_format?: { type: 'json_object' | 'text' };
 }
 
 export interface ChatCompletionChunkChoice {
