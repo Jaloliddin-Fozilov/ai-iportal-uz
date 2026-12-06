@@ -176,10 +176,10 @@ export function parseVideoPromptDirectives(
       factCount = n;
     }
   }
-  const wantsEmoji = /(?:emoji|emodzi|emojilar|animat[oi]+n|stiker|sticker|смайл|эмодзи)/i.test(rawInput);
+  const wantsEmoji = /(?:emoji|emodzi|emojilar|stiker|sticker|смайл|эмодзи)/i.test(rawInput);
 
   // 9. Detect explicit mode hints (Coded Motion Graphics vs AI Cinema)
-  const motionHintRegex = /(?:kod\s*(?:li|da|orqali)?\s*animat\w*|code\s*animation|coded\s*video|motion\s*(?:graphics|code|video)|remotion|infografika|infographic|grafik|chart|diagramma|statistika|prezentatsiya|slayd|slide|explainer|taqdimot|fakt\w*|fact\w*|emoji\w*|animat[oi]+n\w*|анимация\s*кодом|инфографика|презентация|слайд)/i;
+  const motionHintRegex = /(?:kod\s*(?:li|da|orqali)?\s*animat\w*|code\s*animation|coded\s*video|motion\s*(?:graphics|code|video)|remotion|infografika|infographic|grafik|chart|diagramma|statistika|prezentatsiya|slayd|slide|explainer|taqdimot|fakt\w*|fact\w*|emoji\w*|animat[oi]+n\w*|reklama|promo|taqqosla\w*|\bvs\b|versus|quiz|savol[- ]?javob|motivatsi\w*|iqtibos|quote|yangilik\w*|breaking\s*news|news\s*video|анимация\s*кодом|инфографика|презентация|слайд|реклама|сравнение)/i;
   const cinemaHintRegex = /(?:ai\s*kino|kino\s*kadr|dron|drone|photorealistic|real\s*life|kinematografik)/i;
   if (motionHintRegex.test(rawInput) || factCount) {
     mode = 'motion-code';

@@ -8,40 +8,67 @@ import { generateSpeech } from './audioService';
 import type { VideoAspectRatio } from './videoService';
 
 export type CodedThemeId =
+  | 'clean-minimal-light'
+  | 'mint-studio-light'
+  | 'editorial-noir'
+  | 'warm-terracotta'
+  | 'crimson-impact'
   | 'cyber-emerald'
-  | 'royal-indigo'
-  | 'sunset-gold'
-  | 'midnight-neon'
-  | 'ocean-cyan';
+  | 'royal-violet'
+  | 'ocean-deep';
 
-export type CodedParticleStyle = 'stars' | 'grid' | 'waves' | 'orbit' | 'bokeh';
+export type CodedParticleStyle = 'none' | 'stars' | 'grid' | 'waves' | 'bokeh' | 'dots';
+
+export type CodedTransition = 'fade' | 'slide-left' | 'slide-up' | 'zoom-in';
 
 export type CodedSceneType =
-  | 'hero_title'
-  | 'fact_card'
-  | 'stat_cards'
-  | 'bar_chart'
-  | 'timeline_steps'
-  | 'orbit_diagram'
-  | 'code_terminal'
-  | 'cta_outro';
+  | 'cinema_cover'
+  | 'split_showcase'
+  | 'versus_battle'
+  | 'kinetic_quote'
+  | 'quiz_reveal'
+  | 'bento_grid'
+  | 'data_chart'
+  | 'process_flow'
+  | 'spotlight_card'
+  | 'news_broadcast'
+  | 'code_showcase'
+  | 'story_endcard';
 
 export interface CodedScene {
   type: CodedSceneType;
+  transition?: CodedTransition;
+  align?: 'left' | 'center' | 'bottom-left';
   badge?: string;
   emoji?: string;
   floatingEmojis?: string[];
+  bgWord?: string;
   title: string;
   highlight?: string;
   subtitle?: string;
   narration?: string;
   imagePrompt?: string;
   durationSec: number;
-  stats?: { label: string; value: number; prefix?: string; suffix?: string }[];
+  // Layout-specific composable fields:
+  bullets?: string[];
+  chartStyle?: 'bars' | 'horizontal' | 'donut';
   bars?: { label: string; value: number; display?: string }[];
+  bentoItems?: { emoji?: string; label: string; value: string; note?: string }[];
   steps?: string[];
-  nodes?: string[];
   codeLines?: string[];
+  codeFilename?: string;
+  // versus_battle:
+  leftTitle?: string;
+  leftEmoji?: string;
+  leftPoints?: string[];
+  rightTitle?: string;
+  rightEmoji?: string;
+  rightPoints?: string[];
+  // quiz_reveal:
+  options?: string[];
+  correctIndex?: number;
+  // story_endcard:
+  ctaStyle?: 'minimal' | 'button' | 'recap';
 }
 
 export interface CodedVideoPlan {
@@ -54,6 +81,7 @@ export interface CodedVideoPlan {
 }
 
 interface ThemePalette {
+  isLight: boolean;
   bg1: string;
   bg2: string;
   bg3: string;
@@ -64,10 +92,118 @@ interface ThemePalette {
   mutedText: string;
   cardBg: string;
   cardBorder: string;
+  scrimTop: string;
+  scrimMid: string;
+  scrimBottom: string;
+  pillText: string;
+  watermarkColor: string;
+  subtitleBg: string;
+  subtitleText: string;
 }
 
 const THEMES: Record<CodedThemeId, ThemePalette> = {
+  'clean-minimal-light': {
+    isLight: true,
+    bg1: '#f8fafc',
+    bg2: '#eff6ff',
+    bg3: '#e2e8f0',
+    primary: '#2563eb',
+    secondary: '#7c3aed',
+    accent: '#1d4ed8',
+    text: '#0f172a',
+    mutedText: '#475569',
+    cardBg: 'rgba(255, 255, 255, 0.90)',
+    cardBorder: 'rgba(37, 99, 235, 0.24)',
+    scrimTop: 'rgba(248, 250, 252, 0.88)',
+    scrimMid: 'rgba(241, 245, 249, 0.72)',
+    scrimBottom: 'rgba(226, 232, 240, 0.92)',
+    pillText: '#ffffff',
+    watermarkColor: 'rgba(15, 23, 42, 0.42)',
+    subtitleBg: 'rgba(15, 23, 42, 0.86)',
+    subtitleText: '#ffffff',
+  },
+  'mint-studio-light': {
+    isLight: true,
+    bg1: '#f0fdf4',
+    bg2: '#ecfeff',
+    bg3: '#d1fae5',
+    primary: '#059669',
+    secondary: '#0891b2',
+    accent: '#047857',
+    text: '#064e3b',
+    mutedText: '#334155',
+    cardBg: 'rgba(255, 255, 255, 0.90)',
+    cardBorder: 'rgba(5, 150, 105, 0.28)',
+    scrimTop: 'rgba(240, 253, 244, 0.88)',
+    scrimMid: 'rgba(236, 254, 255, 0.70)',
+    scrimBottom: 'rgba(209, 250, 229, 0.92)',
+    pillText: '#ffffff',
+    watermarkColor: 'rgba(6, 78, 59, 0.45)',
+    subtitleBg: 'rgba(6, 40, 32, 0.88)',
+    subtitleText: '#ffffff',
+  },
+  'editorial-noir': {
+    isLight: false,
+    bg1: '#09090b',
+    bg2: '#18181b',
+    bg3: '#1c1917',
+    primary: '#eab308',
+    secondary: '#f97316',
+    accent: '#fef08a',
+    text: '#fafaf9',
+    mutedText: '#d6d3d1',
+    cardBg: 'rgba(24, 24, 27, 0.82)',
+    cardBorder: 'rgba(234, 179, 8, 0.40)',
+    scrimTop: 'rgba(9, 9, 11, 0.82)',
+    scrimMid: 'rgba(24, 24, 27, 0.62)',
+    scrimBottom: 'rgba(9, 9, 11, 0.92)',
+    pillText: '#09090b',
+    watermarkColor: 'rgba(250, 250, 249, 0.42)',
+    subtitleBg: 'rgba(9, 9, 11, 0.84)',
+    subtitleText: '#fafaf9',
+  },
+  'warm-terracotta': {
+    isLight: false,
+    bg1: '#160b07',
+    bg2: '#29140d',
+    bg3: '#3b1c11',
+    primary: '#f59e0b',
+    secondary: '#fb7185',
+    accent: '#fde68a',
+    text: '#fffbeb',
+    mutedText: '#fed7aa',
+    cardBg: 'rgba(34, 16, 10, 0.80)',
+    cardBorder: 'rgba(245, 158, 11, 0.42)',
+    scrimTop: 'rgba(22, 11, 7, 0.78)',
+    scrimMid: 'rgba(41, 20, 13, 0.58)',
+    scrimBottom: 'rgba(22, 11, 7, 0.92)',
+    pillText: '#160b07',
+    watermarkColor: 'rgba(255, 251, 235, 0.45)',
+    subtitleBg: 'rgba(18, 9, 6, 0.84)',
+    subtitleText: '#fffbeb',
+  },
+  'crimson-impact': {
+    isLight: false,
+    bg1: '#120307',
+    bg2: '#240710',
+    bg3: '#180814',
+    primary: '#ef4444',
+    secondary: '#f59e0b',
+    accent: '#fecaca',
+    text: '#fff1f2',
+    mutedText: '#fda4af',
+    cardBg: 'rgba(28, 6, 12, 0.82)',
+    cardBorder: 'rgba(239, 68, 68, 0.45)',
+    scrimTop: 'rgba(18, 3, 7, 0.80)',
+    scrimMid: 'rgba(36, 7, 16, 0.62)',
+    scrimBottom: 'rgba(18, 3, 7, 0.92)',
+    pillText: '#ffffff',
+    watermarkColor: 'rgba(255, 241, 242, 0.44)',
+    subtitleBg: 'rgba(14, 3, 6, 0.86)',
+    subtitleText: '#ffffff',
+  },
   'cyber-emerald': {
+    isLight: false,
     bg1: '#040b0e',
     bg2: '#071b1c',
     bg3: '#0c2724',
@@ -76,46 +212,38 @@ const THEMES: Record<CodedThemeId, ThemePalette> = {
     accent: '#a7f3d0',
     text: '#f8fafc',
     mutedText: '#cbd5e1',
-    cardBg: 'rgba(10, 24, 28, 0.78)',
+    cardBg: 'rgba(8, 22, 26, 0.80)',
     cardBorder: 'rgba(0, 214, 143, 0.42)',
+    scrimTop: 'rgba(4, 11, 14, 0.78)',
+    scrimMid: 'rgba(7, 27, 28, 0.60)',
+    scrimBottom: 'rgba(4, 11, 14, 0.92)',
+    pillText: '#040b0e',
+    watermarkColor: 'rgba(248, 250, 252, 0.44)',
+    subtitleBg: 'rgba(4, 10, 15, 0.84)',
+    subtitleText: '#ffffff',
   },
-  'royal-indigo': {
+  'royal-violet': {
+    isLight: false,
     bg1: '#07071a',
     bg2: '#111036',
     bg3: '#1e1b4b',
-    primary: '#818cf8',
-    secondary: '#c084fc',
-    accent: '#e0e7ff',
+    primary: '#8b5cf6',
+    secondary: '#ec4899',
+    accent: '#ddd6fe',
     text: '#ffffff',
     mutedText: '#c7d2fe',
-    cardBg: 'rgba(18, 16, 48, 0.78)',
-    cardBorder: 'rgba(129, 140, 248, 0.45)',
+    cardBg: 'rgba(18, 16, 48, 0.80)',
+    cardBorder: 'rgba(139, 92, 246, 0.45)',
+    scrimTop: 'rgba(7, 7, 26, 0.80)',
+    scrimMid: 'rgba(17, 16, 54, 0.62)',
+    scrimBottom: 'rgba(7, 7, 26, 0.92)',
+    pillText: '#ffffff',
+    watermarkColor: 'rgba(255, 255, 255, 0.44)',
+    subtitleBg: 'rgba(7, 7, 24, 0.85)',
+    subtitleText: '#ffffff',
   },
-  'sunset-gold': {
-    bg1: '#12080a',
-    bg2: '#231015',
-    bg3: '#2e1612',
-    primary: '#f59e0b',
-    secondary: '#fb7185',
-    accent: '#fde68a',
-    text: '#fffbeb',
-    mutedText: '#fed7aa',
-    cardBg: 'rgba(30, 14, 18, 0.78)',
-    cardBorder: 'rgba(245, 158, 11, 0.45)',
-  },
-  'midnight-neon': {
-    bg1: '#050510',
-    bg2: '#0b0c22',
-    bg3: '#150c2b',
-    primary: '#22d3ee',
-    secondary: '#f472b6',
-    accent: '#a5f3fc',
-    text: '#f8fafc',
-    mutedText: '#cbd5e1',
-    cardBg: 'rgba(12, 14, 34, 0.80)',
-    cardBorder: 'rgba(34, 211, 238, 0.45)',
-  },
-  'ocean-cyan': {
+  'ocean-deep': {
+    isLight: false,
     bg1: '#03101c',
     bg2: '#062038',
     bg3: '#0a2d4a',
@@ -124,8 +252,15 @@ const THEMES: Record<CodedThemeId, ThemePalette> = {
     accent: '#bae6fd',
     text: '#f0f9ff',
     mutedText: '#bae6fd',
-    cardBg: 'rgba(6, 26, 46, 0.78)',
-    cardBorder: 'rgba(14, 165, 233, 0.45)',
+    cardBg: 'rgba(6, 26, 46, 0.80)',
+    cardBorder: 'rgba(14, 165, 233, 0.44)',
+    scrimTop: 'rgba(3, 16, 28, 0.78)',
+    scrimMid: 'rgba(6, 32, 56, 0.60)',
+    scrimBottom: 'rgba(3, 16, 28, 0.92)',
+    pillText: '#03101c',
+    watermarkColor: 'rgba(240, 249, 255, 0.44)',
+    subtitleBg: 'rgba(3, 14, 24, 0.85)',
+    subtitleText: '#ffffff',
   },
 };
 
@@ -288,7 +423,7 @@ function detectLanguageSimple(text: string): 'uz' | 'ru' | 'en' {
   const hasUzCyrillic = /[ўқғҳЎҚҒҲ]/.test(text);
   if (hasUzCyrillic) return 'uz';
   if (hasCyrillic) return 'ru';
-  if (/[oʻgʻʻ']|\b(va|uchun|bilan|haqida|yarat|qil|soniya|daqiqa|o‘zbek|toshkent|samarqand|biznes|kod)\b/i.test(text)) {
+  if (/[oʻgʻʻ']|\b(va|uchun|bilan|haqida|yarat|qil|soniya|daqiqa|o‘zbek|toshkent|samarqand|biznes|kod|reklama|vaqt)\b/i.test(text)) {
     return 'uz';
   }
   return 'en';
@@ -298,18 +433,25 @@ function extractCleanTopic(raw: string): string {
   const cleaned = raw
     .replace(/(?:ingliz\s*tilida|inglizcha|ingiliz\s*tilida|rus\s*tilida|ruscha|o['ʻ‘’]?zbek\s*tilida|in\s+english|in\s+russian|in\s+uzbek)/gi, ' ')
     .replace(/\b\d{1,2}\s*ta\s*(?:fakt\w*|sabab\w*|qadam\w*|maslahat\w*|bosqich\w*|slayd\w*)?/gi, ' ')
-    .replace(/(?:video\s*fakt|fakt\w*|qilib\s*ber\w*|yarat\w*|yasab\s*ber\w*|professional|prof\b|aytib|bilan|emoji\w*|animat[oi]+n\w*|kod\s*animat\w*|haqida|to['ʻ‘’]?g['ʻ‘’]?risida)/gi, ' ')
+    .replace(/(?:video\s*fakt|qilib\s*ber\w*|yarat\w*|yasab\s*ber\w*|professional|prof\b|aytib|bilan|emoji\w*|animat[oi]+n\w*|kod\s*animat\w*|reklama|promo\s*video|motivatsi\w*|taqqoslash|quiz|savol[- ]?javob)/gi, ' ')
     .replace(/\s{2,}/g, ' ')
     .trim();
 
-  if (!cleaned) return 'AI Story';
-  return cleaned.charAt(0).toUpperCase() + cleaned.slice(1, 46);
+  if (!cleaned) return 'Creative Video';
+  return cleaned.charAt(0).toUpperCase() + cleaned.slice(1, 44);
 }
 
-/**
- * Strips <think> tags, markdown fences, JS comments, smart quotes, and trailing commas
- * so slightly imperfect LLM JSON still parses cleanly.
- */
+function pickThemeFromPrompt(prompt: string): CodedThemeId {
+  if (/\b(?:oq|light|white|minimal|clean|apple|beige|yorug['ʻ]?)\b/i.test(prompt)) return 'clean-minimal-light';
+  if (/\b(?:yashil|mint|eco|sog['ʻ]?lom|tabiat)\b/i.test(prompt)) return 'mint-studio-light';
+  if (/\b(?:oltin|gold|iliq|quyosh|tarix|vaqt|she['ʻ]?r|warm)\b/i.test(prompt)) return 'warm-terracotta';
+  if (/\b(?:qizil|sport|breaking|yangilik|shoshilinch|red|crimson)\b/i.test(prompt)) return 'crimson-impact';
+  if (/\b(?:luxury|premium|noir|brend|qora|gold)\b/i.test(prompt)) return 'editorial-noir';
+  if (/\b(?:kod|code|python|js|react|dastur|ai|cyber)\b/i.test(prompt)) return 'cyber-emerald';
+  if (/\b(?:kosmos|space|galaxy|music|kreativ|violet)\b/i.test(prompt)) return 'royal-violet';
+  return 'ocean-deep';
+}
+
 function parseRelaxedJson(rawText: string): any {
   const cleaned = rawText
     .replace(/<think>[\s\S]*?<\/think>/gi, '')
@@ -325,7 +467,6 @@ function parseRelaxedJson(rawText: string): any {
   try {
     return JSON.parse(jsonStr);
   } catch {
-    // Repair common LLM syntax slips (smart quotes, trailing commas, line comments, stray control chars)
     jsonStr = jsonStr
       .replace(/[“”]/g, "'")
       .replace(/,\s*([}\]])/g, '$1')
@@ -335,6 +476,10 @@ function parseRelaxedJson(rawText: string): any {
   }
 }
 
+/**
+ * Intent-aware creative fallback (used ONLY if both LLM attempts fail) —
+ * adapts structurally to comparison, quiz, quote/motivation, ad/promo, code, or general showcase!
+ */
 function buildFallbackCodedPlan(
   prompt: string,
   durationSec: number,
@@ -343,88 +488,238 @@ function buildFallbackCodedPlan(
 ): CodedVideoPlan {
   const lang = targetLang || detectLanguageSimple(prompt);
   const topic = extractCleanTopic(prompt);
-  const count = factCount || (durationSec >= 24 ? 5 : 3);
-  const totalScenes = count + 2; // Hero Intro + N Fact/Content Scenes + CTA Outro
-  const clampedTotal = Math.max(8, Math.min(120, Math.round(durationSec)));
-  const perScene = Number((clampedTotal / totalScenes).toFixed(2));
+  const theme = pickThemeFromPrompt(prompt);
+  const isVs = /\bvs\b|versus|taqqosla|qarshi|сравнени/i.test(prompt);
+  const isQuiz = /quiz|savol[- ]?javob|viktorina|тест/i.test(prompt);
+  const isQuote = /motivatsi|iqtibos|quote|she['ʻ]?r|vaqt|hayot|falsaf|мотивац/i.test(prompt);
+  const isCode = /\bkod\b|code|python|javascript|typescript|react|dastur|api\b/i.test(prompt);
 
-  const scenes: CodedScene[] = [
-    {
-      type: 'hero_title',
-      badge: lang === 'en' ? `${count} AMAZING FACTS` : lang === 'ru' ? `${count} ФАКТОВ` : `${count} QIZIQARLI FAKT`,
-      emoji: '✨',
-      floatingEmojis: ['🌍', '🕌', '✨', '🎬'],
-      title: topic,
-      subtitle:
-        lang === 'en'
-          ? `Discover ${count} remarkable facts about ${topic}`
-          : lang === 'ru'
-          ? `Узнайте ${count} удивительных фактов: ${topic}`
-          : `${topic} haqida ${count} ta muhim fakt`,
-      imagePrompt: `${topic}, dramatic golden hour cinematic landmark landscape, ultra detailed`,
-      narration:
-        lang === 'en'
-          ? `Welcome! Let us explore ${count} fascinating facts about ${topic}.`
-          : lang === 'ru'
-          ? `Добро пожаловать! Давайте узнаем ${count} интересных фактов о ${topic}.`
-          : `Assalomu alaykum! Keling, ${topic} haqida ${count} ta qiziqarli faktni ko‘rib chiqamiz.`,
-      durationSec: Math.max(3.5, perScene),
-    },
-  ];
+  let scenes: CodedScene[];
 
-  const emojis = ['🏛️', '🌟', '🔭', '📜', '💎', '🚀', '🌍', '🎨', '⚡', '🏆'];
-  for (let i = 1; i <= count; i++) {
-    scenes.push({
-      type: 'fact_card',
-      badge: lang === 'en' ? `FACT #${i} / ${count}` : lang === 'ru' ? `ФАКТ #${i} / ${count}` : `FAKT #${i} / ${count}`,
-      emoji: emojis[(i - 1) % emojis.length],
-      floatingEmojis: [emojis[(i - 1) % emojis.length], '✨', '💫'],
-      title:
-        lang === 'en'
-          ? `${topic} Highlight #${i}`
-          : lang === 'ru'
-          ? `${topic}: Факт #${i}`
-          : `${topic}: ${i}-fakt`,
-      highlight: lang === 'en' ? `Key Insight ${i}` : lang === 'ru' ? `Факт №${i}` : `${i}-muhim nuqta`,
-      subtitle:
-        lang === 'en'
-          ? `A remarkable chapter of ${topic}'s heritage, culture, and lasting impact.`
-          : lang === 'ru'
-          ? `Уникальная особенность и важное историческое значение ${topic}.`
-          : `${topic} tarixi va madaniyatidagi o‘ziga xos muhim jihat.`,
-      imagePrompt: `${topic} scenic detail angle ${i}, atmospheric lighting, 4k photorealistic`,
-      narration:
-        lang === 'en'
-          ? `Fact number ${i}: ${topic} stands out for its remarkable heritage and unique influence.`
-          : lang === 'ru'
-          ? `Факт номер ${i}: ${topic} удивляет своей уникальной историей и значимостью.`
-          : `${i}-fakt: ${topic} o‘zining noyob tarixi va ahamiyati bilan ajralib turadi.`,
-      durationSec: Math.max(4.0, perScene),
-    });
+  if (isVs) {
+    const parts = topic.split(/\bvs\b|versus|qarshi/i).map((s) => s.trim()).filter(Boolean);
+    const leftName = parts[0] || 'Option A';
+    const rightName = parts[1] || 'Option B';
+    scenes = [
+      {
+        type: 'cinema_cover',
+        transition: 'zoom-in',
+        align: 'bottom-left',
+        badge: 'SHOWDOWN',
+        bgWord: 'VS',
+        title: `${leftName} vs ${rightName}`,
+        subtitle: lang === 'en' ? 'Head-to-head comparison breakdown' : lang === 'ru' ? 'Детальное сравнение лицом к лицу' : 'To‘liq taqqoslash va tahlil',
+        imagePrompt: `${leftName} and ${rightName} sleek studio product shot dramatic lighting`,
+        narration: lang === 'en' ? `Let us compare ${leftName} and ${rightName} side by side.` : `${leftName} va ${rightName} imkoniyatlarini solishtiramiz.`,
+        durationSec: 4.5,
+      },
+      {
+        type: 'versus_battle',
+        transition: 'slide-left',
+        badge: 'HEAD TO HEAD',
+        title: lang === 'en' ? 'Core Strengths' : 'Asosiy ustunliklar',
+        leftTitle: leftName,
+        leftPoints: ['Design & Build', 'Performance', 'Ecosystem'],
+        rightTitle: rightName,
+        rightPoints: ['Value & Flexibility', 'Display Tech', 'Features'],
+        narration: lang === 'en' ? `Both contenders bring unique strengths in performance and everyday usability.` : `Har ikkala tomon o‘zining kuchli jihatlari bilan ajralib turadi.`,
+        durationSec: 6.0,
+      },
+      {
+        type: 'data_chart',
+        transition: 'slide-up',
+        chartStyle: 'horizontal',
+        badge: 'SCOREBOARD',
+        title: lang === 'en' ? 'Overall Score' : 'Umumiy baho',
+        bars: [
+          { label: leftName.slice(0, 12), value: 91, display: '9.1' },
+          { label: rightName.slice(0, 12), value: 89, display: '8.9' },
+        ],
+        narration: lang === 'en' ? `Looking at real-world scores, the margin between them is razor thin.` : `Natijalarga ko‘ra farq juda minimal darajada.`,
+        durationSec: 5.5,
+      },
+      {
+        type: 'story_endcard',
+        transition: 'fade',
+        ctaStyle: 'minimal',
+        title: lang === 'en' ? 'Which One Wins For You?' : 'Siz qaysi birini tanlaysiz?',
+        subtitle: 'ai.iportal.uz',
+        narration: lang === 'en' ? `Which one would you pick? Share your choice.` : `Sizningcha qaysi biri ustun?`,
+        durationSec: 4.0,
+      },
+    ];
+  } else if (isQuote) {
+    scenes = [
+      {
+        type: 'cinema_cover',
+        transition: 'fade',
+        align: 'bottom-left',
+        title: topic,
+        subtitle: lang === 'en' ? 'A moment of reflection' : 'Hayotiy fikrlar va ilhom',
+        imagePrompt: `dramatic golden sunset horizon silhouette atmospheric minimalist photography`,
+        narration: topic,
+        durationSec: 4.5,
+      },
+      {
+        type: 'kinetic_quote',
+        transition: 'slide-up',
+        title: lang === 'en' ? 'Time shapes everything we dare to build.' : 'Har bir daqiqa — ertangi natijangizning poydevori.',
+        highlight: lang === 'en' ? 'dare to build' : 'ertangi natija',
+        subtitle: topic,
+        narration: lang === 'en' ? 'Time shapes everything we dare to build. Make every hour count.' : 'Har bir daqiqa ertangi natijangizning poydevoridir. Vaqtni qadrlang.',
+        durationSec: 6.0,
+      },
+      {
+        type: 'story_endcard',
+        transition: 'fade',
+        ctaStyle: 'minimal',
+        title: lang === 'en' ? 'Begin Today.' : 'Bugundan boshlang.',
+        subtitle: 'ai.iportal.uz',
+        narration: lang === 'en' ? 'Start now, and build something timeless.' : 'Harakatni hozirdan boshlang.',
+        durationSec: 4.0,
+      },
+    ];
+  } else if (isQuiz) {
+    scenes = [
+      {
+        type: 'cinema_cover',
+        transition: 'zoom-in',
+        align: 'center',
+        badge: 'QUIZ CHALLENGE',
+        title: topic,
+        subtitle: lang === 'en' ? 'Test your knowledge in seconds!' : 'Bilimingizni soniyalarda sinab ko‘ring!',
+        imagePrompt: `${topic} intriguing bright atmospheric illustration`,
+        narration: lang === 'en' ? `Ready for a quick challenge on ${topic}?` : `${topic} bo‘yicha tezkor savolga tayyormisiz?`,
+        durationSec: 4.0,
+      },
+      {
+        type: 'quiz_reveal',
+        transition: 'slide-left',
+        badge: 'QUESTION 01',
+        title: topic,
+        options: ['Option A', 'Option B', 'Option C'],
+        correctIndex: 1,
+        subtitle: lang === 'en' ? 'Option B leads the way.' : 'To‘g‘ri javob — B varianti.',
+        narration: lang === 'en' ? 'Think carefully... three, two, one... the answer is B!' : 'O‘ylab ko‘ring... uch, ikki, bir... to‘g‘ri javob B!',
+        durationSec: 7.0,
+      },
+      {
+        type: 'story_endcard',
+        transition: 'fade',
+        ctaStyle: 'button',
+        title: 'ai.iportal.uz',
+        subtitle: lang === 'en' ? 'Create Interactive Videos' : 'Interaktiv videolar yarating',
+        narration: lang === 'en' ? 'How did you score? Create your own on iportal.' : 'Natijangiz qanday bo‘ldi?',
+        durationSec: 4.0,
+      },
+    ];
+  } else if (isCode) {
+    scenes = [
+      {
+        type: 'cinema_cover',
+        transition: 'slide-up',
+        align: 'left',
+        badge: 'DEV STUDIO',
+        title: topic,
+        imagePrompt: `clean futuristic dark developer desk glowing screen abstract glassmorphism`,
+        narration: topic,
+        durationSec: 4.0,
+      },
+      {
+        type: 'code_showcase',
+        transition: 'slide-left',
+        badge: 'LIVE IMPLEMENTATION',
+        codeFilename: 'main.ts',
+        title: lang === 'en' ? 'Clean Modular Code' : 'Toza va tezkor kod',
+        codeLines: [
+          `export async function run(input: string) {`,
+          `  const result = await analyze(input);`,
+          `  return { status: "ready", result };`,
+          `}`,
+        ],
+        narration: lang === 'en' ? 'Modular architecture keeps execution fast, scalable, and predictable.' : 'Modulli kod arxitekturasi tez va ishonchli natija beradi.',
+        durationSec: 6.0,
+      },
+      {
+        type: 'bento_grid',
+        transition: 'zoom-in',
+        badge: 'HIGHLIGHTS',
+        title: lang === 'en' ? 'Key Advantages' : 'Asosiy afzalliklar',
+        bentoItems: [
+          { label: 'Latency', value: '<20ms', note: 'Fast response' },
+          { label: 'Scale', value: '99.9%', note: 'High reliability' },
+          { label: 'DX', value: 'TypeSafe', note: 'Clean API' },
+        ],
+        narration: lang === 'en' ? 'Low latency, high reliability, and clean developer ergonomics.' : 'Yuqori tezlik, barqarorlik va qulay tuzilma.',
+        durationSec: 5.5,
+      },
+    ];
+  } else {
+    const numCards = factCount && factCount >= 2 ? factCount : 3;
+    scenes = [
+      {
+        type: 'cinema_cover',
+        transition: 'zoom-in',
+        align: 'bottom-left',
+        badge: topic.slice(0, 18).toUpperCase(),
+        bgWord: topic.split(' ')[0]?.toUpperCase(),
+        title: topic,
+        subtitle: lang === 'en' ? 'Crafted dynamically by Iportal Animation' : lang === 'ru' ? 'Создано в Iportal Animation' : 'Iportal Animation studiyasi',
+        imagePrompt: `${topic} dramatic editorial cinematic photography natural lighting`,
+        narration: topic,
+        durationSec: 4.5,
+      },
+      {
+        type: 'split_showcase',
+        transition: 'slide-left',
+        badge: 'OVERVIEW',
+        title: topic,
+        bullets: [
+          lang === 'en' ? 'Visual storytelling tailored to your goal' : 'Mavzuga mos zamonaviy vizual uslub',
+          lang === 'en' ? 'Dynamic pacing and crisp motion typography' : 'Dinamik ritm va tiniq harakatlanuvchi matnlar',
+        ],
+        imagePrompt: `${topic} closeup studio aesthetic composition`,
+        narration: lang === 'en' ? `${topic} brings crisp visual structure and clear storytelling together.` : `${topic} mavzusi bo‘yicha asosiy ko‘rinish va ma’lumotlar.`,
+        durationSec: 5.5,
+      },
+      ...(numCards > 2
+        ? [
+            {
+              type: 'bento_grid' as CodedSceneType,
+              transition: 'slide-up' as CodedTransition,
+              badge: 'KEY PILLARS',
+              title: topic,
+              bentoItems: [
+                { label: 'Quality', value: '100%', note: 'Sharp vectors' },
+                { label: 'Motion', value: '24 FPS', note: 'Smooth physics' },
+                { label: 'Audio', value: 'Neural', note: 'Synced voice' },
+              ],
+              narration: lang === 'en' ? 'Every frame is balanced for visual clarity and engaging rhythm.' : 'Har bir sahna sifat va qiziqarli ritm uchun muvozanatlangan.',
+              durationSec: 5.5,
+            },
+          ]
+        : []),
+      {
+        type: 'story_endcard',
+        transition: 'fade',
+        ctaStyle: 'button',
+        title: topic,
+        subtitle: 'ai.iportal.uz',
+        narration: lang === 'en' ? 'Create custom motion videos anytime on Iportal.' : 'Iportal bilan kreativ videolar yarating.',
+        durationSec: 4.0,
+      },
+    ];
   }
 
-  scenes.push({
-    type: 'cta_outro',
-    badge: 'iportal.uz',
-    emoji: '🚀',
-    floatingEmojis: ['✨', '🎬', '🌟'],
-    title: lang === 'en' ? `Explore More with Iportal AI` : lang === 'ru' ? 'Создавайте с Iportal AI' : 'Iportal AI bilan yarating!',
-    subtitle: 'ai.iportal.uz • Iportal Animation Studio',
-    imagePrompt: `${topic} breathtaking aerial twilight panorama glow`,
-    narration:
-      lang === 'en'
-        ? `Thanks for watching! Create your own videos effortlessly at ai dot iportal dot uz.`
-        : lang === 'ru'
-        ? 'Спасибо за просмотр! Создавайте видео на ai.iportal.uz.'
-        : 'Tomosha qilganingiz uchun rahmat! O‘z videolaringizni ai.iportal.uz da yarating.',
-    durationSec: Math.max(3.5, perScene),
-  });
+  const total = scenes.reduce((acc, s) => acc + s.durationSec, 0) || durationSec;
+  const scaleDur = Math.max(8, durationSec) / total;
+  for (const s of scenes) {
+    s.durationSec = Number(Math.max(3.5, s.durationSec * scaleDur).toFixed(2));
+  }
 
   return {
-    theme: /samarqand|samarkand|toshkent|tashkent|buxoro|bukhara|gold|oltin|sunset/i.test(prompt)
-      ? 'ocean-cyan'
-      : 'cyber-emerald',
-    particleStyle: 'bokeh',
+    theme,
+    particleStyle: THEMES[theme].isLight ? 'dots' : 'bokeh',
     language: lang,
     voiceGender: 'female',
     topicTitle: topic,
@@ -445,68 +740,55 @@ export async function planCodedVideoScenes(params: {
   const langName = lang === 'en' ? 'English' : lang === 'ru' ? 'Russian' : 'Uzbek (clean Latin script: oʻ, gʻ)';
   const targetSec = Math.max(6, Math.min(120, Math.round(requestedDurationSec)));
 
-  const effectiveFacts = factCount || 0;
-  const minScenes = effectiveFacts > 0 ? Math.min(14, effectiveFacts + 2) : targetSec <= 10 ? 2 : targetSec <= 20 ? 3 : targetSec <= 38 ? 5 : 7;
-  const maxScenes = effectiveFacts > 0 ? Math.min(16, effectiveFacts + 2) : Math.max(minScenes + 1, Math.min(14, Math.ceil(targetSec / 5)));
+  const sceneTarget = factCount
+    ? `${factCount + 2} scenes (${factCount} main points + opener + closer)`
+    : targetSec <= 12
+    ? '3 diverse scenes'
+    : targetSec <= 25
+    ? '4 to 5 diverse scenes'
+    : targetSec <= 45
+    ? '5 to 7 diverse scenes'
+    : '7 to 11 diverse scenes';
 
-  const factRequirement =
-    effectiveFacts > 0
-      ? `3. QUANTITY REQUIREMENT: The user explicitly asked for ${effectiveFacts} facts/items! You MUST output ${effectiveFacts + 2} scenes in exact order:
-   - Scene 1: "hero_title" (engaging hook introducing the topic)
-   - Scenes 2 to ${effectiveFacts + 1}: ${effectiveFacts} separate "fact_card" scenes! Number their badges "FACT #1/${effectiveFacts}" .. "FACT #${effectiveFacts}/${effectiveFacts}" (translated into ${langName}). Each fact_card MUST present a REAL, specific, historically/scientifically accurate fact!
-   - Last Scene: "cta_outro" (short memorable sign-off).`
-      : `3. Generate ${minScenes} to ${maxScenes} engaging scenes summing to ~${targetSec}s using suitable types from: "hero_title", "fact_card", "stat_cards", "bar_chart", "timeline_steps", "orbit_diagram", "code_terminal", "cta_outro".`;
+  const systemPrompt = `You are an elite Creative Film Director & Motion Designer (like top Apple keynotes, Vox explainers, and Nike/viral Reels editors).
+Your job is NOT to repeat one boring template! Instead, read the user's prompt deeply and compose a **bespoke, creative Video Blueprint JSON** where the structure, pacing, color mood (dark OR bright/light!), typography, and scene layouts uniquely match THAT specific prompt.
 
-  const systemPrompt = `You are an elite Motion Graphics & Documentary Shorts Director.
-Design a visually rich, factually accurate multi-scene animation video script as valid JSON.
+=== AVAILABLE COMPOSABLE LAYOUTS (Mix and match creatively — NEVER repeat the same layout back-to-back!) ===
+1. "cinema_cover": Full-bleed atmospheric opening/chapter with "align": ("left"|"center"|"bottom-left"), optional oversized subtle "bgWord" watermark, crisp "badge", bold "title", "subtitle", "imagePrompt".
+2. "split_showcase": 50/50 split layout (clean uncluttered AI photograph in half + content panel with "title", "highlight", "bullets": [2-3 short lines]). Great for promos, places, features, products!
+3. "versus_battle": Split A vs B showdown with pulsing VS orb! Requires "leftTitle", "leftEmoji", "leftPoints" (2-3 items), "rightTitle", "rightEmoji", "rightPoints" (2-3 items). Ideal for comparisons ("A vs B")!
+4. "kinetic_quote": Dramatic editorial typography statement! Short powerful sentence in "title", 1-3 words from "title" placed in "highlight" (rendered inside a highlighted accent marker box!), optional "subtitle" attribution. Great for motivation, poetry, bold hooks!
+5. "quiz_reveal": Interactive trivia card! Question in "title", "options": [3 short choices], "correctIndex": (0|1|2), "subtitle": short answer explanation shown on reveal!
+6. "bento_grid": Modern 3-card Bento layout! Requires "bentoItems": [{ "emoji"?, "label", "value", "note"? }] (3 items). Awesome for benefits, specs, summary metrics!
+7. "data_chart": Pick "chartStyle": ("bars" | "horizontal" | "donut")! Requires "bars": [{ "label", "value" (10-100), "display"? }].
+8. "process_flow": Connected numbered roadmap ("steps": 3-4 concise steps). Great for tutorials/how-to!
+9. "spotlight_card": Focused fact/insight glass card ("badge", "title", "highlight"?, "subtitle", "emoji"?).
+10. "news_broadcast": Breaking/report frame with corner LIVE/REPORT tag, headline, "bullets", "imagePrompt".
+11. "code_showcase": Live typing syntax editor ("codeFilename", "codeLines": 4 short code lines). Great for dev/tech!
+12. "story_endcard": Closing card ("ctaStyle": "minimal" | "button" | "recap", "title", "subtitle", optional "bullets" for recap).
 
-CRITICAL RULES:
-1. OUTPUT LANGUAGE: Write ALL visible strings ("topicTitle", "badge", "title", "highlight", "subtitle", "narration", "steps", "stats" labels, "bars" labels, "nodes") STRICTLY in **${langName}**!
-   (Note: ONLY "imagePrompt" must ALWAYS be in English for image generation.)
-2. JSON SAFETY: NEVER put unescaped double quotes (") inside any string value! Use single quotes (') if needed. No markdown fences, no comments, no trailing commas.
-${factRequirement}
-4. EMOJIS & VISUALS: Every scene MUST include:
-   - "emoji": 1 expressive Unicode emoji matching that scene (e.g. "🕌", "🔭", "✨", "📜", "🌍", "🚀")
-   - "floatingEmojis": array of 3 matching Unicode emojis for animated motion background${wantsEmoji ? ' (user specifically requested lively emoji animations!)' : ''}
-   - "imagePrompt": concise English visual description (6-12 words) of a real photograph/scene to render as atmospheric background with Ken Burns motion!
-   - "highlight": short 2-4 word impact pill for fact_card (e.g. "Founded 700 BC", "UNESCO Heritage", "8th Century").
-5. NARRATION LENGTH: Keep each scene's "narration" concise (${withAudio ? '10 to 16 crisp spoken words (~4-6 seconds spoken naturally)' : 'short 5-9 word subtitle'}) and directly matching the scene's fact/visual.
-6. Keep "title" <= 42 chars, "subtitle" <= 105 chars.
-7. Choose "theme" from ONLY: "cyber-emerald", "royal-indigo", "sunset-gold", "midnight-neon", "ocean-cyan".
-8. Choose "particleStyle" from ONLY: "stars", "grid", "waves", "orbit", "bokeh".
-
-Return ONLY raw JSON matching this schema:
+=== STRICT ART DIRECTION RULES ===
+1. STRUCTURE MATCHES PROMPT:
+   - Comparison ("X vs Y") -> use "cinema_cover" + "versus_battle" + "data_chart" ("horizontal") + "story_endcard".
+   - Product / Service Ad / Promo -> use "cinema_cover" + "split_showcase" + "bento_grid" + "data_chart" ("donut") + "story_endcard" ("button").
+   - Motivation / Story / Poetry / Philosophy -> use atmospheric "cinema_cover" + "kinetic_quote" + "split_showcase" + "story_endcard" ("minimal"). Do NOT inject fake statistics!
+   - Quiz / Trivia -> use "cinema_cover" + 2-3 "quiz_reveal" + "story_endcard".
+   - Coding / Tech -> use "cinema_cover" + "code_showcase" + "process_flow" + "bento_grid".
+   - List / N Facts -> ONLY if the user asks for N facts/tips (${factCount ? `User asked for ${factCount}` : 'only if requested'}), create N distinct numbered items mixing "spotlight_card", "split_showcase", and "data_chart"!
+2. OUTPUT LANGUAGE: Write ALL visible strings ("topicTitle", "badge", "title", "highlight", "subtitle", "bullets", "bentoItems", "steps", "options", "leftPoints", "rightPoints", "narration") strictly in **${langName}**! ("imagePrompt" MUST always be crisp English.)
+3. VISUAL THEME VARIETY: Pick the single best theme for THIS prompt (use LIGHT themes when fresh/clean/minimalist/white/Apple-style fits!):
+   "clean-minimal-light", "mint-studio-light", "editorial-noir", "warm-terracotta", "crimson-impact", "cyber-emerald", "royal-violet", "ocean-deep".
+4. EMOJIS: ${wantsEmoji ? 'User explicitly asked for emojis — include lively expressive "emoji" and "floatingEmojis" (3 items) per scene!' : 'Use emojis sparingly/only when natural for playful, quiz, or comparison scenes. Leave "floatingEmojis" empty [] on serious, poetic, luxury, or minimalist scenes.'}
+5. TRANSITIONS: Vary "transition" across scenes using: "fade", "slide-left", "slide-up", "zoom-in".
+6. TARGET COUNT & DURATION: Produce ${sceneTarget} totaling ~${targetSec}s. Narration per scene: ${withAudio ? '9-15 clear spoken words matching scene visuals' : 'short 4-8 word caption'}.
+7. JSON SAFETY: NEVER put double-quote characters (") inside any string value! Return ONLY valid RFC-8259 JSON:
 {
-  "theme": "ocean-cyan",
-  "particleStyle": "bokeh",
+  "theme": "...",
+  "particleStyle": "none|stars|grid|waves|bokeh|dots",
   "language": "${lang}",
   "voiceGender": "female",
-  "topicTitle": "Short topic title in ${langName}",
-  "scenes": [
-    {
-      "type": "hero_title",
-      "badge": "5 FACTS",
-      "emoji": "🕌",
-      "floatingEmojis": ["🕌", "✨", "🌍"],
-      "title": "...",
-      "subtitle": "...",
-      "imagePrompt": "Registan Square Samarkand golden sunrise mosaic tiles architecture",
-      "narration": "...",
-      "durationSec": 4.5
-    },
-    {
-      "type": "fact_card",
-      "badge": "FACT #1/5",
-      "emoji": "🔭",
-      "floatingEmojis": ["🔭", "⭐", "📐"],
-      "title": "...",
-      "highlight": "Built 1420 AD",
-      "subtitle": "Crisp 1-2 sentence explanation shown inside the glass card.",
-      "imagePrompt": "ancient Ulugh Beg Observatory Samarkand stone sextant architecture",
-      "narration": "Clear engaging voiceover sentence explaining this exact fact.",
-      "durationSec": 5.5
-    }
-  ]
+  "topicTitle": "...",
+  "scenes": [ ... ]
 }`;
 
   const modelsToTry = ['iportal-ai', 'iportal-ai-fast'];
@@ -515,17 +797,17 @@ Return ONLY raw JSON matching this schema:
       const modelId = modelsToTry[attempt % modelsToTry.length];
       const extraHint =
         attempt > 0
-          ? '\nIMPORTANT RETRY REMINDER: Output STRICTLY valid RFC-8259 JSON with NO double quotes inside string values.'
+          ? '\nRETRY INSTRUCTION: Output STRICT valid RFC-8259 JSON ONLY. Avoid unescaped double quotes inside values.'
           : '';
 
       const chatReq = {
         model: modelId,
         messages: [
           { role: 'system' as const, content: systemPrompt },
-          { role: 'user' as const, content: `User Prompt: "${prompt}"\nTarget Output Language: ${langName}\nTarget Total Duration: ~${targetSec}s${extraHint}` },
+          { role: 'user' as const, content: `Prompt: "${prompt}"\nLanguage: ${langName}\nDuration: ~${targetSec}s${extraHint}` },
         ],
-        temperature: attempt === 0 ? 0.25 : 0.1,
-        max_tokens: 4500,
+        temperature: attempt === 0 ? 0.35 : 0.12,
+        max_tokens: 4800,
         stream: false,
       };
 
@@ -543,77 +825,97 @@ Return ONLY raw JSON matching this schema:
       const parsed = parseRelaxedJson(raw);
 
       if (!Array.isArray(parsed?.scenes) || parsed.scenes.length < 2) {
-        console.warn(`[CodedVideo] Attempt ${attempt + 1} returned invalid scenes JSON:`, raw.slice(0, 220));
+        console.warn(`[CodedVideo] Attempt ${attempt + 1} invalid blueprint:`, raw.slice(0, 200));
         continue;
       }
-      {
-        const validTypes = new Set<CodedSceneType>([
-          'hero_title',
-          'fact_card',
-          'stat_cards',
-          'bar_chart',
-          'timeline_steps',
-          'orbit_diagram',
-          'code_terminal',
-          'cta_outro',
-        ]);
-        const validThemes = new Set<CodedThemeId>([
-          'cyber-emerald',
-          'royal-indigo',
-          'sunset-gold',
-          'midnight-neon',
-          'ocean-cyan',
-        ]);
-        const validParticles = new Set<CodedParticleStyle>(['stars', 'grid', 'waves', 'orbit', 'bokeh']);
 
-        const scenes: CodedScene[] = parsed.scenes.slice(0, 16).map((s: any) => ({
-          type: validTypes.has(s.type) ? s.type : 'fact_card',
-          badge: typeof s.badge === 'string' ? s.badge.slice(0, 28) : undefined,
-          emoji: typeof s.emoji === 'string' && s.emoji.trim() ? s.emoji.trim().slice(0, 8) : '✨',
-          floatingEmojis: Array.isArray(s.floatingEmojis)
-            ? s.floatingEmojis.slice(0, 4).map((e: any) => String(e).slice(0, 6))
-            : undefined,
-          title: typeof s.title === 'string' && s.title.trim() ? s.title.trim().slice(0, 64) : extractCleanTopic(prompt),
-          highlight: typeof s.highlight === 'string' ? s.highlight.slice(0, 32) : undefined,
-          subtitle: typeof s.subtitle === 'string' ? s.subtitle.slice(0, 140) : undefined,
-          narration: typeof s.narration === 'string' ? s.narration.slice(0, 220) : undefined,
-          imagePrompt: typeof s.imagePrompt === 'string' ? s.imagePrompt.slice(0, 140) : undefined,
-          durationSec: Math.max(3.5, Math.min(11, Number(s.durationSec) || targetSec / parsed.scenes.length)),
-          stats: Array.isArray(s.stats)
-            ? s.stats.slice(0, 3).map((st: any) => ({
-                label: String(st?.label || 'Metric').slice(0, 22),
-                value: Number(st?.value) || 100,
-                prefix: typeof st?.prefix === 'string' ? st.prefix.slice(0, 4) : undefined,
-                suffix: typeof st?.suffix === 'string' ? st.suffix.slice(0, 4) : undefined,
-              }))
-            : undefined,
-          bars: Array.isArray(s.bars)
-            ? s.bars.slice(0, 5).map((b: any) => ({
-                label: String(b?.label || 'Item').slice(0, 14),
-                value: Math.max(10, Math.min(100, Number(b?.value) || 50)),
-                display: typeof b?.display === 'string' ? b.display.slice(0, 10) : undefined,
-              }))
-            : undefined,
-          steps: Array.isArray(s.steps) ? s.steps.slice(0, 4).map((x: any) => String(x).slice(0, 64)) : undefined,
-          nodes: Array.isArray(s.nodes) ? s.nodes.slice(0, 5).map((x: any) => String(x).slice(0, 22)) : undefined,
-          codeLines: Array.isArray(s.codeLines) ? s.codeLines.slice(0, 5).map((x: any) => String(x).slice(0, 58)) : undefined,
-        }));
+      const validTypes = new Set<CodedSceneType>([
+        'cinema_cover',
+        'split_showcase',
+        'versus_battle',
+        'kinetic_quote',
+        'quiz_reveal',
+        'bento_grid',
+        'data_chart',
+        'process_flow',
+        'spotlight_card',
+        'news_broadcast',
+        'code_showcase',
+        'story_endcard',
+      ]);
+      const validThemes = new Set<CodedThemeId>(Object.keys(THEMES) as CodedThemeId[]);
+      const validParticles = new Set<CodedParticleStyle>(['none', 'stars', 'grid', 'waves', 'bokeh', 'dots']);
+      const validTransitions = new Set<CodedTransition>(['fade', 'slide-left', 'slide-up', 'zoom-in']);
 
-        const sumDur = scenes.reduce((acc, s) => acc + s.durationSec, 0) || targetSec;
-        const factor = targetSec / sumDur;
-        for (const s of scenes) {
-          s.durationSec = Number(Math.max(3.5, s.durationSec * factor).toFixed(2));
-        }
+      const scenes: CodedScene[] = parsed.scenes.slice(0, 16).map((s: any) => ({
+        type: validTypes.has(s.type) ? s.type : 'spotlight_card',
+        transition: validTransitions.has(s.transition) ? s.transition : 'fade',
+        align: s.align === 'left' || s.align === 'bottom-left' ? s.align : 'center',
+        badge: typeof s.badge === 'string' ? s.badge.slice(0, 28) : undefined,
+        emoji: typeof s.emoji === 'string' && s.emoji.trim() ? s.emoji.trim().slice(0, 8) : undefined,
+        floatingEmojis: Array.isArray(s.floatingEmojis)
+          ? s.floatingEmojis.slice(0, 4).map((e: any) => String(e).slice(0, 6)).filter(Boolean)
+          : undefined,
+        bgWord: typeof s.bgWord === 'string' ? s.bgWord.slice(0, 14) : undefined,
+        title: typeof s.title === 'string' && s.title.trim() ? s.title.trim().slice(0, 76) : extractCleanTopic(prompt),
+        highlight: typeof s.highlight === 'string' ? s.highlight.slice(0, 38) : undefined,
+        subtitle: typeof s.subtitle === 'string' ? s.subtitle.slice(0, 145) : undefined,
+        narration: typeof s.narration === 'string' ? s.narration.slice(0, 220) : undefined,
+        imagePrompt: typeof s.imagePrompt === 'string' ? s.imagePrompt.slice(0, 140) : undefined,
+        durationSec: Math.max(3.5, Math.min(11, Number(s.durationSec) || targetSec / parsed.scenes.length)),
+        bullets: Array.isArray(s.bullets) ? s.bullets.slice(0, 3).map((x: any) => String(x).slice(0, 72)) : undefined,
+        chartStyle: s.chartStyle === 'horizontal' || s.chartStyle === 'donut' ? s.chartStyle : 'bars',
+        bars: Array.isArray(s.bars)
+          ? s.bars.slice(0, 5).map((b: any) => ({
+              label: String(b?.label || 'Item').slice(0, 16),
+              value: Math.max(8, Math.min(100, Number(b?.value) || 50)),
+              display: typeof b?.display === 'string' ? b.display.slice(0, 12) : undefined,
+            }))
+          : undefined,
+        bentoItems: Array.isArray(s.bentoItems)
+          ? s.bentoItems.slice(0, 4).map((bi: any) => ({
+              emoji: typeof bi?.emoji === 'string' ? bi.emoji.slice(0, 6) : undefined,
+              label: String(bi?.label || 'Metric').slice(0, 20),
+              value: String(bi?.value || '100%').slice(0, 14),
+              note: typeof bi?.note === 'string' ? bi.note.slice(0, 28) : undefined,
+            }))
+          : undefined,
+        steps: Array.isArray(s.steps) ? s.steps.slice(0, 4).map((x: any) => String(x).slice(0, 66)) : undefined,
+        codeLines: Array.isArray(s.codeLines) ? s.codeLines.slice(0, 5).map((x: any) => String(x).slice(0, 58)) : undefined,
+        codeFilename: typeof s.codeFilename === 'string' ? s.codeFilename.slice(0, 24) : undefined,
+        leftTitle: typeof s.leftTitle === 'string' ? s.leftTitle.slice(0, 24) : undefined,
+        leftEmoji: typeof s.leftEmoji === 'string' ? s.leftEmoji.slice(0, 6) : undefined,
+        leftPoints: Array.isArray(s.leftPoints) ? s.leftPoints.slice(0, 3).map((x: any) => String(x).slice(0, 36)) : undefined,
+        rightTitle: typeof s.rightTitle === 'string' ? s.rightTitle.slice(0, 24) : undefined,
+        rightEmoji: typeof s.rightEmoji === 'string' ? s.rightEmoji.slice(0, 6) : undefined,
+        rightPoints: Array.isArray(s.rightPoints) ? s.rightPoints.slice(0, 3).map((x: any) => String(x).slice(0, 36)) : undefined,
+        options: Array.isArray(s.options) ? s.options.slice(0, 3).map((x: any) => String(x).slice(0, 46)) : undefined,
+        correctIndex: typeof s.correctIndex === 'number' ? Math.max(0, Math.min(2, s.correctIndex)) : 0,
+        ctaStyle: s.ctaStyle === 'minimal' || s.ctaStyle === 'recap' ? s.ctaStyle : 'button',
+      }));
 
-        return {
-          theme: validThemes.has(parsed.theme) ? parsed.theme : 'ocean-cyan',
-          particleStyle: validParticles.has(parsed.particleStyle) ? parsed.particleStyle : 'bokeh',
-          language: lang,
-          voiceGender: parsed.voiceGender === 'male' ? 'male' : 'female',
-          topicTitle: typeof parsed.topicTitle === 'string' && parsed.topicTitle.trim() ? parsed.topicTitle.slice(0, 52) : extractCleanTopic(prompt),
-          scenes,
-        };
+      const sumDur = scenes.reduce((acc, s) => acc + s.durationSec, 0) || targetSec;
+      const factor = targetSec / sumDur;
+      for (const s of scenes) {
+        s.durationSec = Number(Math.max(3.5, s.durationSec * factor).toFixed(2));
       }
+
+      const chosenTheme: CodedThemeId = validThemes.has(parsed.theme)
+        ? parsed.theme
+        : pickThemeFromPrompt(prompt);
+
+      return {
+        theme: chosenTheme,
+        particleStyle: validParticles.has(parsed.particleStyle)
+          ? parsed.particleStyle
+          : THEMES[chosenTheme].isLight
+          ? 'dots'
+          : 'bokeh',
+        language: lang,
+        voiceGender: parsed.voiceGender === 'male' ? 'male' : 'female',
+        topicTitle: typeof parsed.topicTitle === 'string' && parsed.topicTitle.trim() ? parsed.topicTitle.slice(0, 52) : extractCleanTopic(prompt),
+        scenes,
+      };
     } catch (err: any) {
       console.warn(`[CodedVideo] LLM planning attempt ${attempt + 1} failed:`, err?.message);
     }
@@ -622,10 +924,6 @@ Return ONLY raw JSON matching this schema:
   return buildFallbackCodedPlan(prompt, targetSec, lang, factCount);
 }
 
-/**
- * Fetches AI-generated background photographs for scenes in parallel (capped cleanly so it stays fast).
- * Falls back gracefully to null per scene on timeout/failure.
- */
 async function fetchSceneBackgroundImages(
   scenes: CodedScene[],
   width: number,
@@ -634,22 +932,20 @@ async function fetchSceneBackgroundImages(
   const result = new Map<number, Image>();
   const polKey = (LoadBalancer.selectKey('pollinations')?.key || process.env.POLLINATIONS_API_KEY || '').trim();
 
-  // Pick up to 5 scenes spread nicely (intro + fact cards) to keep latency low (<4s)
   const indices: number[] = [];
   for (let i = 0; i < scenes.length && indices.length < 5; i++) {
     if (scenes[i].imagePrompt) indices.push(i);
   }
   if (indices.length === 0) return result;
 
-  // Request compact aspect-matched resolution (faster generation & tiny memory footprint)
   const reqW = width >= height ? 896 : 512;
   const reqH = height > width ? 896 : width === height ? 512 : 512;
 
   await Promise.all(
     indices.map(async (idx) => {
       const prompt = scenes[idx].imagePrompt!;
-      const seed = 1000 + idx * 77;
-      const encoded = encodeURIComponent(`${prompt}, cinematic photography, dramatic lighting`);
+      const seed = 1000 + idx * 91;
+      const encoded = encodeURIComponent(`${prompt}, high aesthetic composition, clean lighting`);
 
       const candidates: { url: string; headers: Record<string, string> }[] = [];
       if (polKey) {
@@ -666,7 +962,7 @@ async function fetchSceneBackgroundImages(
       for (const c of candidates) {
         try {
           const res = await fetch(c.url, {
-            headers: { 'User-Agent': 'Iportal-Animation/1.0', ...c.headers },
+            headers: { 'User-Agent': 'Iportal-Animation/2.0', ...c.headers },
             signal: AbortSignal.timeout(9000),
           });
           if (!res.ok) continue;
@@ -677,9 +973,7 @@ async function fetchSceneBackgroundImages(
           const img = await loadImage(Buffer.from(arrBuf));
           result.set(idx, img);
           break;
-        } catch {
-          // Try next source silently
-        }
+        } catch {}
       }
     })
   );
@@ -820,7 +1114,7 @@ async function synthesizeCodedAudioTrack(
         '-i',
         `sine=frequency=164.81:duration=${totalDur.toFixed(2)}`,
         '-filter_complex',
-        `[1:a][2:a]amix=inputs=2:duration=shortest,lowpass=f=380,volume=0.035,afade=t=in:st=0:d=0.6,afade=t=out:st=${Math.max(0, totalDur - 0.8).toFixed(2)}:d=0.8[bg];[0:a][bg]amix=inputs=2:duration=first:weights=1 0.5[out]`,
+        `[1:a][2:a]amix=inputs=2:duration=shortest,lowpass=f=380,volume=0.032,afade=t=in:st=0:d=0.6,afade=t=out:st=${Math.max(0, totalDur - 0.8).toFixed(2)}:d=0.8[bg];[0:a][bg]amix=inputs=2:duration=first:weights=1 0.45[out]`,
         '-map',
         '[out]',
         '-c:a',
@@ -845,6 +1139,34 @@ async function synthesizeCodedAudioTrack(
   }
 }
 
+function drawCoverImageWithKenBurns(
+  ctx: SKRSContext2D,
+  img: Image,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  tGlobal: number,
+  sceneProgress: number
+): void {
+  const zoom = 1.0 + 0.08 * sceneProgress;
+  const imgAspect = img.width / Math.max(1, img.height);
+  const boxAspect = w / Math.max(1, h);
+  let drawW = w * zoom;
+  let drawH = h * zoom;
+  if (imgAspect > boxAspect) {
+    drawH = h * zoom;
+    drawW = drawH * imgAspect;
+  } else {
+    drawW = w * zoom;
+    drawH = drawW / imgAspect;
+  }
+  const panX = Math.sin(tGlobal * 0.45) * (drawW - w) * 0.14;
+  const dx = x + (w - drawW) / 2 + panX;
+  const dy = y + (h - drawH) / 2;
+  ctx.drawImage(img, dx, dy, drawW, drawH);
+}
+
 function drawBackground(
   ctx: SKRSContext2D,
   w: number,
@@ -853,37 +1175,19 @@ function drawBackground(
   sceneProgress: number,
   theme: ThemePalette,
   particles: CodedParticleStyle,
+  usePhotoBackdrop: boolean,
   bgImage?: Image
 ): void {
-  if (bgImage) {
-    // Cover fit + smooth Ken Burns zoom (1.00 -> 1.09) + gentle drift
-    const zoom = 1.0 + 0.09 * sceneProgress;
-    const imgAspect = bgImage.width / Math.max(1, bgImage.height);
-    const canvasAspect = w / Math.max(1, h);
-    let drawW = w * zoom;
-    let drawH = h * zoom;
-    if (imgAspect > canvasAspect) {
-      drawH = h * zoom;
-      drawW = drawH * imgAspect;
-    } else {
-      drawW = w * zoom;
-      drawH = drawW / imgAspect;
-    }
-    const panX = Math.sin(tGlobal * 0.4) * (drawW - w) * 0.15;
-    const dx = (w - drawW) / 2 + panX;
-    const dy = (h - drawH) / 2;
-
-    ctx.drawImage(bgImage, dx, dy, drawW, drawH);
-
-    // Cinematic dark gradient scrim so foreground text & emojis stay crisp
+  if (usePhotoBackdrop && bgImage) {
+    drawCoverImageWithKenBurns(ctx, bgImage, 0, 0, w, h, tGlobal, sceneProgress);
     const scrim = ctx.createLinearGradient(0, 0, 0, h);
-    scrim.addColorStop(0, `${theme.bg1}c8`);
-    scrim.addColorStop(0.45, `${theme.bg2}9e`);
-    scrim.addColorStop(1, `${theme.bg1}e6`);
+    scrim.addColorStop(0, theme.scrimTop);
+    scrim.addColorStop(0.5, theme.scrimMid);
+    scrim.addColorStop(1, theme.scrimBottom);
     ctx.fillStyle = scrim;
     ctx.fillRect(0, 0, w, h);
   } else {
-    const grad = ctx.createLinearGradient(0, 0, w * 0.7, h);
+    const grad = ctx.createLinearGradient(0, 0, w * 0.85, h);
     grad.addColorStop(0, theme.bg1);
     grad.addColorStop(0.5, theme.bg2);
     grad.addColorStop(1, theme.bg3);
@@ -891,31 +1195,32 @@ function drawBackground(
     ctx.fillRect(0, 0, w, h);
   }
 
-  // Drifting radial glow orbs
-  const orb1x = w * (0.25 + 0.14 * Math.sin(tGlobal * 0.35));
-  const orb1y = h * (0.28 + 0.12 * Math.cos(tGlobal * 0.28));
-  const r1 = Math.max(w, h) * 0.45;
+  // Soft ambient glowing accents
+  const orb1x = w * (0.22 + 0.14 * Math.sin(tGlobal * 0.35));
+  const orb1y = h * (0.25 + 0.12 * Math.cos(tGlobal * 0.28));
+  const r1 = Math.max(w, h) * 0.44;
   const g1 = ctx.createRadialGradient(orb1x, orb1y, 0, orb1x, orb1y, r1);
-  g1.addColorStop(0, `${theme.primary}34`);
+  g1.addColorStop(0, `${theme.primary}${theme.isLight ? '22' : '30'}`);
   g1.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = g1;
   ctx.fillRect(0, 0, w, h);
 
-  const orb2x = w * (0.78 + 0.12 * Math.cos(tGlobal * 0.3));
-  const orb2y = h * (0.72 + 0.12 * Math.sin(tGlobal * 0.24));
-  const r2 = Math.max(w, h) * 0.42;
+  const orb2x = w * (0.80 + 0.10 * Math.cos(tGlobal * 0.3));
+  const orb2y = h * (0.76 + 0.10 * Math.sin(tGlobal * 0.24));
+  const r2 = Math.max(w, h) * 0.40;
   const g2 = ctx.createRadialGradient(orb2x, orb2y, 0, orb2x, orb2y, r2);
-  g2.addColorStop(0, `${theme.secondary}2c`);
+  g2.addColorStop(0, `${theme.secondary}${theme.isLight ? '1c' : '26'}`);
   g2.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = g2;
   ctx.fillRect(0, 0, w, h);
 
-  // Subtle ambient particles
+  if (particles === 'none') return;
+
   ctx.save();
   if (particles === 'grid') {
     const step = Math.round(Math.min(w, h) * 0.065);
     const offset = (tGlobal * 18) % step;
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.045)';
+    ctx.strokeStyle = theme.isLight ? 'rgba(15, 23, 42, 0.05)' : 'rgba(255, 255, 255, 0.045)';
     ctx.lineWidth = 1;
     for (let x = -step + offset; x < w + step; x += step) {
       ctx.beginPath();
@@ -929,10 +1234,21 @@ function drawBackground(
       ctx.lineTo(w, y);
       ctx.stroke();
     }
+  } else if (particles === 'dots') {
+    const step = Math.round(Math.min(w, h) * 0.055);
+    ctx.fillStyle = theme.isLight ? 'rgba(15, 23, 42, 0.08)' : 'rgba(255, 255, 255, 0.09)';
+    for (let x = step / 2; x < w; x += step) {
+      for (let y = step / 2; y < h; y += step) {
+        const wave = Math.sin(x * 0.015 + y * 0.015 + tGlobal * 1.5);
+        ctx.beginPath();
+        ctx.arc(x, y, 1.5 + wave * 0.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
   } else if (particles === 'waves') {
     ctx.lineWidth = 2;
     for (let layer = 0; layer < 4; layer++) {
-      ctx.strokeStyle = `${theme.primary}${layer % 2 === 0 ? '24' : '14'}`;
+      ctx.strokeStyle = `${theme.primary}${layer % 2 === 0 ? '26' : '16'}`;
       ctx.beginPath();
       const baseY = h * (0.62 + layer * 0.075);
       for (let x = 0; x <= w; x += 24) {
@@ -943,15 +1259,15 @@ function drawBackground(
       ctx.stroke();
     }
   } else {
-    const count = 30;
+    const count = 26;
     for (let i = 0; i < count; i++) {
       const seed1 = ((i * 73 + 19) % 100) / 100;
       const seed2 = ((i * 41 + 7) % 100) / 100;
-      const speed = 16 + (i % 5) * 6;
+      const speed = 15 + (i % 5) * 6;
       const px = ((seed1 * w + tGlobal * speed * 0.4) % (w + 40)) - 20;
       const py = ((seed2 * h - tGlobal * speed + h * 10) % (h + 40)) - 20;
       const rad = particles === 'bokeh' ? 4 + (i % 5) * 3 : 1.5 + (i % 3);
-      const alpha = particles === 'bokeh' ? 0.1 : 0.35 + 0.25 * Math.sin(tGlobal * 2 + i);
+      const alpha = particles === 'bokeh' ? 0.11 : 0.35 + 0.25 * Math.sin(tGlobal * 2 + i);
       ctx.fillStyle = i % 2 === 0 ? theme.primary : theme.accent;
       ctx.globalAlpha = clamp01(alpha);
       ctx.beginPath();
@@ -971,38 +1287,67 @@ function drawFloatingEmojis(
   sceneProgress: number,
   scale: number
 ): void {
-  const list = emojis && emojis.length > 0 ? emojis : ['✨', '🌟', '💫'];
+  if (!emojis || emojis.length === 0) return;
   const anchors = [
-    { x: 0.14, y: 0.17 },
-    { x: 0.86, y: 0.20 },
+    { x: 0.14, y: 0.16 },
+    { x: 0.86, y: 0.19 },
     { x: 0.15, y: 0.72 },
     { x: 0.85, y: 0.70 },
   ];
-
-  const enterP = easeOutBack(clamp01(sceneProgress / 0.22));
+  const enterP = easeOutBack(clamp01(sceneProgress / 0.16));
   ctx.save();
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-
-  for (let i = 0; i < Math.min(4, list.length); i++) {
-    const anchor = anchors[i];
-    const floatY = Math.sin(tGlobal * 2.4 + i * 1.7) * 10 * scale;
-    const floatX = Math.cos(tGlobal * 1.6 + i * 1.3) * 6 * scale;
-    const pulse = 0.92 + 0.12 * Math.sin(tGlobal * 3.1 + i);
-    const rot = Math.sin(tGlobal * 1.8 + i) * 0.12;
-    const px = w * anchor.x + floatX;
-    const py = h * anchor.y + floatY;
-
+  for (let i = 0; i < Math.min(4, emojis.length); i++) {
+    const a = anchors[i];
+    const floatY = Math.sin(tGlobal * 2.4 + i * 1.7) * 9 * scale;
+    const pulse = 0.92 + 0.1 * Math.sin(tGlobal * 3.0 + i);
+    const rot = Math.sin(tGlobal * 1.8 + i) * 0.1;
     ctx.save();
-    ctx.translate(px, py);
+    ctx.translate(w * a.x, h * a.y + floatY);
     ctx.rotate(rot);
     ctx.scale(enterP * pulse, enterP * pulse);
-    ctx.globalAlpha = 0.55;
-    ctx.font = emojiFont(36 * scale);
-    ctx.fillText(list[i], 0, 0);
+    ctx.globalAlpha = 0.52;
+    ctx.font = emojiFont(34 * scale);
+    ctx.fillText(emojis[i], 0, 0);
     ctx.restore();
   }
   ctx.restore();
+}
+
+function drawBadgePill(
+  ctx: SKRSContext2D,
+  label: string,
+  cx: number,
+  y: number,
+  p: number,
+  theme: ThemePalette,
+  scale: number,
+  alignLeft = false
+): number {
+  const animIn = easeOutCubic(clamp01(p / 0.10));
+  ctx.save();
+  ctx.globalAlpha = animIn;
+  ctx.font = font('bold', 13 * scale);
+  const txt = label.toUpperCase();
+  const bw = ctx.measureText(txt).width + 28 * scale;
+  const bh = 28 * scale;
+  const bx = alignLeft ? cx : cx - bw / 2;
+  const by = y - (1 - animIn) * 8 * scale;
+
+  ctx.fillStyle = `${theme.primary}22`;
+  ctx.strokeStyle = theme.primary;
+  ctx.lineWidth = 1.5 * scale;
+  roundRectPath(ctx, bx, by, bw, bh, bh / 2);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = theme.isLight ? theme.primary : theme.accent;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(txt, bx + bw / 2, by + bh / 2);
+  ctx.restore();
+  return bh + 14 * scale;
 }
 
 function drawHeroEmojiBadge(
@@ -1015,123 +1360,26 @@ function drawHeroEmojiBadge(
   scale: number,
   theme: ThemePalette
 ): void {
-  const pop = easeOutBack(clamp01(p / 0.22));
-  const floatY = Math.sin(tGlobal * 3.0) * 6 * scale;
-  const tilt = Math.sin(tGlobal * 2.1) * 0.08;
-  const badgeR = 46 * scale;
-
+  const pop = easeOutBack(clamp01(p / 0.12));
+  const floatY = Math.sin(tGlobal * 3.0) * 5 * scale;
+  const badgeR = 42 * scale;
   ctx.save();
   ctx.translate(cx, cy + floatY);
   ctx.scale(pop, pop);
 
-  // Outer glowing aura ring
-  const glow = ctx.createRadialGradient(0, 0, badgeR * 0.4, 0, 0, badgeR * 1.45);
-  glow.addColorStop(0, `${theme.primary}55`);
-  glow.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = glow;
-  ctx.beginPath();
-  ctx.arc(0, 0, badgeR * 1.45, 0, Math.PI * 2);
-  ctx.fill();
-
   ctx.fillStyle = theme.cardBg;
   ctx.strokeStyle = theme.primary;
-  ctx.lineWidth = 2.5 * scale;
+  ctx.lineWidth = 2.2 * scale;
   ctx.beginPath();
   ctx.arc(0, 0, badgeR, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
 
-  ctx.rotate(tilt);
-  ctx.font = emojiFont(48 * scale);
+  ctx.font = emojiFont(44 * scale);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(emoji, 0, 4 * scale);
+  ctx.fillText(emoji, 0, 3 * scale);
   ctx.restore();
-}
-
-function drawBadgeAndTitle(
-  ctx: SKRSContext2D,
-  scene: CodedScene,
-  w: number,
-  centerY: number,
-  sceneProgress: number,
-  theme: ThemePalette,
-  scale: number,
-  alignCenter = true
-): number {
-  const animIn = easeOutCubic(clamp01(sceneProgress / 0.10));
-  const padX = Math.round(w * 0.08);
-  const maxTextW = w - padX * 2;
-  const cx = alignCenter ? w / 2 : padX;
-
-  let curY = centerY;
-
-  if (scene.badge) {
-    ctx.save();
-    ctx.globalAlpha = animIn;
-    ctx.font = font('bold', 14 * scale);
-    const badgeLabel = scene.badge.toUpperCase();
-    const bw = Math.min(maxTextW, ctx.measureText(badgeLabel).width + 32 * scale);
-    const bh = 30 * scale;
-    const bx = alignCenter ? w / 2 - bw / 2 : padX;
-    const by = curY - (1 - animIn) * 10 * scale;
-
-    ctx.fillStyle = `${theme.primary}28`;
-    ctx.strokeStyle = theme.primary;
-    ctx.lineWidth = 1.6 * scale;
-    roundRectPath(ctx, bx, by, bw, bh, bh / 2);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = theme.accent;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(badgeLabel, bx + bw / 2, by + bh / 2);
-    ctx.restore();
-    curY += bh + 16 * scale;
-  }
-
-  ctx.save();
-  const titleP = easeOutCubic(clamp01((sceneProgress - 0.02) / 0.11));
-  ctx.globalAlpha = titleP;
-  const titleFontSize = Math.round((scene.type === 'hero_title' || scene.type === 'cta_outro' ? 42 : 34) * scale);
-  ctx.font = font('bold', titleFontSize);
-  const titleLines = wrapText(ctx, scene.title, maxTextW, 3);
-  ctx.fillStyle = theme.text;
-  ctx.textAlign = alignCenter ? 'center' : 'left';
-  ctx.textBaseline = 'top';
-  const yShift = (1 - titleP) * 14 * scale;
-
-  for (let i = 0; i < titleLines.length; i++) {
-    ctx.fillText(titleLines[i], cx, curY + yShift + i * titleFontSize * 1.2);
-  }
-  curY += titleLines.length * titleFontSize * 1.2 + 12 * scale;
-
-  const barW = Math.min(180 * scale, maxTextW * 0.4) * easeOutQuart(clamp01((sceneProgress - 0.03) / 0.12));
-  const barX = alignCenter ? w / 2 - barW / 2 : padX;
-  const barGrad = ctx.createLinearGradient(barX, curY, barX + Math.max(1, barW), curY);
-  barGrad.addColorStop(0, theme.primary);
-  barGrad.addColorStop(1, theme.secondary);
-  ctx.fillStyle = barGrad;
-  roundRectPath(ctx, barX, curY, Math.max(2, barW), 4 * scale, 2 * scale);
-  ctx.fill();
-  curY += 16 * scale;
-
-  if (scene.subtitle && scene.type !== 'fact_card') {
-    const subAlpha = easeOutCubic(clamp01((sceneProgress - 0.05) / 0.12));
-    ctx.globalAlpha = subAlpha;
-    const subFontSize = Math.round(20 * scale);
-    ctx.font = font('normal', subFontSize);
-    ctx.fillStyle = theme.mutedText;
-    const subLines = wrapText(ctx, scene.subtitle, maxTextW * 0.92, 3);
-    for (let i = 0; i < subLines.length; i++) {
-      ctx.fillText(subLines[i], cx, curY + i * subFontSize * 1.35);
-    }
-    curY += subLines.length * subFontSize * 1.35 + 14 * scale;
-  }
-
-  ctx.restore();
-  return curY;
 }
 
 function drawSceneContent(
@@ -1141,312 +1389,637 @@ function drawSceneContent(
   h: number,
   p: number,
   tGlobal: number,
-  theme: ThemePalette
+  theme: ThemePalette,
+  bgImage?: Image
 ): void {
   const isPortrait = h > w;
   const scale = Math.min(w, h) / 720;
   const padX = Math.round(w * 0.075);
+  const maxW = w - padX * 2;
 
-  // Floating animated emoji layer for lively studio motion
   drawFloatingEmojis(ctx, scene.floatingEmojis, w, h, tGlobal, p, scale);
 
-  if (scene.type === 'hero_title' || scene.type === 'cta_outro') {
+  // 1. CINEMA_COVER — Editorial magazine / film cover with asymmetric alignment & giant watermark
+  if (scene.type === 'cinema_cover') {
+    if (scene.bgWord) {
+      ctx.save();
+      ctx.font = font('bold', (isPortrait ? 130 : 180) * scale);
+      ctx.fillStyle = theme.isLight ? 'rgba(15, 23, 42, 0.05)' : 'rgba(255, 255, 255, 0.05)';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const shiftX = (p - 0.5) * 40 * scale;
+      ctx.fillText(scene.bgWord.toUpperCase(), w / 2 + shiftX, h * 0.45);
+      ctx.restore();
+    }
+
+    const align = scene.align || 'bottom-left';
+    const isLeft = align === 'left' || align === 'bottom-left';
+    const cx = isLeft ? padX : w / 2;
+    let curY = align === 'bottom-left' ? h * (isPortrait ? 0.50 : 0.44) : h * 0.30;
+
+    if (scene.emoji && align === 'center') {
+      drawHeroEmojiBadge(ctx, scene.emoji, w / 2, curY - 40 * scale, p, tGlobal, scale, theme);
+      curY += 26 * scale;
+    }
+
+    if (scene.badge) {
+      curY += drawBadgePill(ctx, scene.badge, cx, curY, p, theme, scale, isLeft);
+    }
+
+    const tp = easeOutCubic(clamp01((p - 0.02) / 0.12));
     ctx.save();
-    const ringCount = scene.type === 'cta_outro' ? 4 : 3;
-    for (let i = 0; i < ringCount; i++) {
-      const phase = ((tGlobal * 0.45 + i / ringCount) % 1);
-      const radius = lerp(44 * scale, Math.min(w, h) * 0.42, phase);
-      ctx.strokeStyle = i % 2 === 0 ? theme.primary : theme.secondary;
-      ctx.globalAlpha = (1 - phase) * 0.3;
-      ctx.lineWidth = 2 * scale;
-      ctx.beginPath();
-      ctx.arc(w / 2, h * 0.44, radius, 0, Math.PI * 2);
-      ctx.stroke();
+    ctx.globalAlpha = tp;
+    const titleSize = Math.round((isPortrait ? 44 : 48) * scale);
+    ctx.font = font('bold', titleSize);
+    ctx.fillStyle = theme.text;
+    ctx.textAlign = isLeft ? 'left' : 'center';
+    ctx.textBaseline = 'top';
+    const lines = wrapText(ctx, scene.title, maxW, 3);
+    lines.forEach((line, i) => {
+      ctx.fillText(line, cx, curY + (1 - tp) * 16 * scale + i * titleSize * 1.18);
+    });
+    curY += lines.length * titleSize * 1.18 + 14 * scale;
+
+    const barW = Math.min(180 * scale, maxW * 0.45) * easeOutQuart(clamp01((p - 0.04) / 0.14));
+    const bx = isLeft ? cx : w / 2 - barW / 2;
+    const grad = ctx.createLinearGradient(bx, curY, bx + Math.max(1, barW), curY);
+    grad.addColorStop(0, theme.primary);
+    grad.addColorStop(1, theme.secondary);
+    ctx.fillStyle = grad;
+    roundRectPath(ctx, bx, curY, Math.max(2, barW), 5 * scale, 2.5 * scale);
+    ctx.fill();
+    curY += 18 * scale;
+
+    if (scene.subtitle) {
+      const sp = easeOutCubic(clamp01((p - 0.06) / 0.14));
+      ctx.globalAlpha = sp;
+      const subSize = Math.round(21 * scale);
+      ctx.font = font('normal', subSize);
+      ctx.fillStyle = theme.mutedText;
+      const subLines = wrapText(ctx, scene.subtitle, maxW * 0.94, 3);
+      subLines.forEach((l, i) => ctx.fillText(l, cx, curY + i * subSize * 1.36));
     }
     ctx.restore();
+    return;
+  }
 
-    if (scene.emoji) {
-      drawHeroEmojiBadge(ctx, scene.emoji, w / 2, h * 0.23, p, tGlobal, scale, theme);
+  // 2. SPLIT_SHOWCASE — Unobstructed framed AI photo on Top (9:16) or Left (16:9) + sleek editorial card
+  if (scene.type === 'split_showcase') {
+    const enterP = easeOutCubic(clamp01(p / 0.14));
+    let imgX = padX;
+    let imgY = h * 0.08;
+    let imgW = maxW;
+    let imgH = h * 0.36;
+    let txtX = padX;
+    let txtY = imgY + imgH + 22 * scale;
+    let txtW = maxW;
+
+    if (!isPortrait) {
+      imgW = maxW * 0.46;
+      imgH = h * 0.64;
+      imgY = h * 0.14;
+      txtX = padX + imgW + 28 * scale;
+      txtW = maxW - imgW - 28 * scale;
+      txtY = h * 0.16;
     }
 
-    const startY = scene.emoji ? h * 0.34 : scene.subtitle ? h * 0.32 : h * 0.38;
-    const afterY = drawBadgeAndTitle(ctx, scene, w, startY, p, theme, scale, true);
-
-    if (scene.type === 'cta_outro') {
-      const btnAlpha = easeOutBack(clamp01((p - 0.18) / 0.25));
-      ctx.save();
-      ctx.globalAlpha = clamp01(btnAlpha);
-      const btnW = Math.min(w * 0.72, 310 * scale);
-      const btnH = 52 * scale;
-      const bx = w / 2 - btnW / 2;
-      const by = Math.min(h * 0.75, afterY + 18 * scale);
-
-      const g = ctx.createLinearGradient(bx, by, bx + btnW, by);
+    ctx.save();
+    ctx.globalAlpha = enterP;
+    roundRectPath(ctx, imgX, imgY, imgW, imgH, 22 * scale);
+    ctx.save();
+    ctx.clip();
+    if (bgImage) {
+      drawCoverImageWithKenBurns(ctx, bgImage, imgX, imgY, imgW, imgH, tGlobal, p);
+    } else {
+      const g = ctx.createLinearGradient(imgX, imgY, imgX + imgW, imgY + imgH);
       g.addColorStop(0, theme.primary);
       g.addColorStop(1, theme.secondary);
       ctx.fillStyle = g;
-      roundRectPath(ctx, bx, by, btnW, btnH, btnH / 2);
+      ctx.fillRect(imgX, imgY, imgW, imgH);
+      if (scene.emoji) {
+        ctx.font = emojiFont(84 * scale);
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(scene.emoji, imgX + imgW / 2, imgY + imgH / 2);
+      }
+    }
+    ctx.restore();
+
+    ctx.strokeStyle = theme.cardBorder;
+    ctx.lineWidth = 2 * scale;
+    roundRectPath(ctx, imgX, imgY, imgW, imgH, 22 * scale);
+    ctx.stroke();
+
+    // Right / Bottom Content
+    let curY = txtY;
+    if (scene.badge) {
+      curY += drawBadgePill(ctx, scene.badge, txtX, curY, p, theme, scale, true);
+    }
+
+    const titleSize = Math.round((isPortrait ? 32 : 34) * scale);
+    ctx.font = font('bold', titleSize);
+    ctx.fillStyle = theme.text;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    const titleLines = wrapText(ctx, scene.title, txtW, 3);
+    titleLines.forEach((l, i) => ctx.fillText(l, txtX, curY + i * titleSize * 1.2));
+    curY += titleLines.length * titleSize * 1.2 + 12 * scale;
+
+    if (scene.highlight) {
+      ctx.font = font('bold', 15 * scale);
+      const pw = Math.min(txtW, ctx.measureText(scene.highlight).width + 26 * scale);
+      const ph = 32 * scale;
+      ctx.fillStyle = theme.primary;
+      roundRectPath(ctx, txtX, curY, pw, ph, ph / 2);
+      ctx.fill();
+      ctx.fillStyle = theme.pillText;
+      ctx.textBaseline = 'middle';
+      ctx.fillText(scene.highlight, txtX + 13 * scale, curY + ph / 2);
+      curY += ph + 14 * scale;
+    }
+
+    const listItems = scene.bullets && scene.bullets.length > 0
+      ? scene.bullets
+      : scene.subtitle
+      ? [scene.subtitle]
+      : [];
+    const itemSize = Math.round(18 * scale);
+    ctx.font = font('normal', itemSize);
+    ctx.textBaseline = 'top';
+    listItems.forEach((item, idx) => {
+      const ip = easeOutCubic(clamp01((p - 0.06 - idx * 0.06) / 0.14));
+      ctx.globalAlpha = ip;
+      ctx.fillStyle = theme.primary;
+      ctx.beginPath();
+      ctx.arc(txtX + 6 * scale, curY + itemSize * 0.55, 4 * scale, 0, Math.PI * 2);
       ctx.fill();
 
-      const sheenX = bx + ((tGlobal * 180) % (btnW + 120)) - 60;
-      ctx.save();
-      roundRectPath(ctx, bx, by, btnW, btnH, btnH / 2);
-      ctx.clip();
-      ctx.fillStyle = 'rgba(255,255,255,0.22)';
-      ctx.fillRect(sheenX, by, 38 * scale, btnH);
-      ctx.restore();
-
-      ctx.fillStyle = '#040b0e';
-      ctx.font = font('bold', 18 * scale);
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('ai.iportal.uz', w / 2, by + btnH / 2);
-      ctx.restore();
-    }
+      ctx.fillStyle = theme.mutedText;
+      const bLines = wrapText(ctx, item, txtW - 22 * scale, 2);
+      bLines.forEach((bl, bi) => {
+        ctx.fillText(bl, txtX + 20 * scale, curY + bi * itemSize * 1.32);
+      });
+      curY += bLines.length * itemSize * 1.32 + 10 * scale;
+    });
+    ctx.restore();
     return;
   }
 
-  if (scene.type === 'fact_card') {
-    const heroY = isPortrait ? h * 0.19 : h * 0.18;
-    drawHeroEmojiBadge(ctx, scene.emoji || '✨', w / 2, heroY, Math.min(1, p * 2.2), tGlobal, scale * 1.05, theme);
+  // 3. KINETIC_QUOTE — Massive typographic statement with marker-highlighted phrase
+  if (scene.type === 'kinetic_quote') {
+    ctx.save();
+    ctx.font = font('bold', 140 * scale);
+    ctx.fillStyle = `${theme.primary}28`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillText('“', padX - 8 * scale, h * 0.16);
 
-    const afterHeaderY = drawBadgeAndTitle(ctx, scene, w, heroY + 62 * scale, p, theme, scale * 0.94, true);
+    const qp = easeOutCubic(clamp01(p / 0.16));
+    ctx.globalAlpha = qp;
+    const qSize = Math.round((isPortrait ? 38 : 42) * scale);
+    ctx.font = font('bold', qSize);
+    const lines = wrapText(ctx, scene.title, maxW, 5);
+    const totalH = lines.length * qSize * 1.32;
+    const startY = h * 0.44 - totalH / 2;
 
-    let cardTopY = afterHeaderY + 8 * scale;
-    if (scene.highlight) {
-      const pillP = easeOutBack(clamp01((p - 0.04) / 0.12));
-      ctx.save();
-      ctx.globalAlpha = clamp01(pillP);
-      ctx.font = font('bold', 17 * scale);
-      const pw = Math.min(w - padX * 2, ctx.measureText(scene.highlight).width + 38 * scale);
-      const ph = 38 * scale;
-      const px = w / 2 - pw / 2;
+    const hlWord = (scene.highlight || '').toLowerCase();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
 
-      const grad = ctx.createLinearGradient(px, cardTopY, px + pw, cardTopY);
-      grad.addColorStop(0, theme.primary);
-      grad.addColorStop(1, theme.secondary);
-      ctx.fillStyle = grad;
-      roundRectPath(ctx, px, cardTopY, pw, ph, ph / 2);
-      ctx.fill();
-
-      ctx.fillStyle = '#040b0e';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(scene.highlight, w / 2, cardTopY + ph / 2);
-      ctx.restore();
-      cardTopY += ph + 20 * scale;
-    }
+    lines.forEach((line, i) => {
+      const ly = startY + (1 - qp) * 14 * scale + i * qSize * 1.32;
+      if (hlWord && line.toLowerCase().includes(hlWord)) {
+        const lw = ctx.measureText(line).width + 24 * scale;
+        ctx.fillStyle = theme.primary;
+        roundRectPath(ctx, w / 2 - lw / 2, ly - 4 * scale, lw, qSize * 1.15, 10 * scale);
+        ctx.fill();
+        ctx.fillStyle = theme.pillText;
+      } else {
+        ctx.fillStyle = theme.text;
+      }
+      ctx.fillText(line, w / 2, ly);
+    });
 
     if (scene.subtitle) {
-      const boxW = w - padX * 2;
-      const fontSize = Math.round((isPortrait ? 22 : 21) * scale);
-      ctx.font = font('normal', fontSize);
-      const lines = wrapText(ctx, scene.subtitle, boxW - 48 * scale, 4);
-      const boxH = Math.max(96 * scale, lines.length * fontSize * 1.42 + 42 * scale);
-      const slideP = easeOutCubic(clamp01((p - 0.06) / 0.14));
-      const boxY = cardTopY + (1 - slideP) * 24 * scale;
+      const ap = easeOutCubic(clamp01((p - 0.10) / 0.16));
+      ctx.globalAlpha = ap;
+      ctx.font = font('bold', 18 * scale);
+      ctx.fillStyle = theme.secondary;
+      ctx.fillText(`— ${scene.subtitle}`, w / 2, startY + totalH + 28 * scale);
+    }
+    ctx.restore();
+    return;
+  }
 
+  // 4. VERSUS_BATTLE — Dual A vs B Opposing Cards with glowing VS medallion
+  if (scene.type === 'versus_battle') {
+    let curY = h * 0.08;
+    if (scene.badge) curY += drawBadgePill(ctx, scene.badge, w / 2, curY, p, theme, scale, false);
+
+    ctx.save();
+    const titleSize = Math.round(30 * scale);
+    ctx.font = font('bold', titleSize);
+    ctx.fillStyle = theme.text;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.fillText(scene.title, w / 2, curY);
+    curY += titleSize + 24 * scale;
+
+    const availH = h * 0.80 - curY;
+    const gap = 22 * scale;
+
+    const card1X = padX;
+    const card1Y = curY;
+    const cardW = isPortrait ? maxW : (maxW - gap) / 2;
+    const cardH = isPortrait ? (availH - gap) / 2 : Math.min(340 * scale, availH * 0.88);
+    const card2X = isPortrait ? padX : padX + cardW + gap;
+    const card2Y = isPortrait ? curY + cardH + gap : curY;
+
+    const drawSide = (
+      x: number,
+      y: number,
+      title: string,
+      emoji: string | undefined,
+      points: string[],
+      accent: string,
+      delay: number
+    ) => {
+      const sp = easeOutBack(clamp01((p - delay) / 0.18));
       ctx.save();
-      ctx.globalAlpha = slideP;
+      ctx.globalAlpha = clamp01(sp);
       ctx.fillStyle = theme.cardBg;
-      ctx.strokeStyle = theme.cardBorder;
-      ctx.lineWidth = 2 * scale;
-      roundRectPath(ctx, padX, boxY, boxW, boxH, 22 * scale);
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 2.2 * scale;
+      roundRectPath(ctx, x, y, cardW, cardH, 22 * scale);
       ctx.fill();
       ctx.stroke();
 
-      // Top accent edge inside glass card
-      ctx.fillStyle = theme.primary;
-      roundRectPath(ctx, padX + 28 * scale, boxY + 2 * scale, boxW - 56 * scale, 4 * scale, 2 * scale);
-      ctx.fill();
+      let py = y + 22 * scale;
+      if (emoji) {
+        ctx.font = emojiFont(36 * scale);
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+        ctx.fillText(emoji, x + cardW / 2, py);
+        py += 46 * scale;
+      }
 
+      ctx.font = font('bold', 24 * scale);
       ctx.fillStyle = theme.text;
-      ctx.font = font('normal', fontSize);
       ctx.textAlign = 'center';
-      ctx.textBaseline = 'top';
-      lines.forEach((line, idx) => {
-        ctx.fillText(line, w / 2, boxY + 24 * scale + idx * fontSize * 1.42);
+      ctx.fillText(title, x + cardW / 2, py);
+      py += 38 * scale;
+
+      ctx.font = font('normal', 17 * scale);
+      ctx.fillStyle = theme.mutedText;
+      points.slice(0, 3).forEach((pt, i) => {
+        ctx.fillText(`• ${pt}`, x + cardW / 2, py + i * 28 * scale);
       });
       ctx.restore();
-    }
+    };
+
+    drawSide(card1X, card1Y, scene.leftTitle || 'A', scene.leftEmoji, scene.leftPoints || ['Fast', 'Sleek'], theme.primary, 0.03);
+    drawSide(card2X, card2Y, scene.rightTitle || 'B', scene.rightEmoji, scene.rightPoints || ['Power', 'Value'], theme.secondary, 0.09);
+
+    // Center pulsing VS medallion
+    const vsX = isPortrait ? w / 2 : padX + cardW + gap / 2;
+    const vsY = isPortrait ? curY + cardH + gap / 2 : curY + cardH / 2;
+    const vsScale = easeOutBack(clamp01((p - 0.06) / 0.16)) * (0.96 + 0.06 * Math.sin(tGlobal * 4));
+    ctx.save();
+    ctx.translate(vsX, vsY);
+    ctx.scale(vsScale, vsScale);
+    ctx.fillStyle = theme.primary;
+    ctx.beginPath();
+    ctx.arc(0, 0, 28 * scale, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = theme.pillText;
+    ctx.font = font('bold', 20 * scale);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('VS', 0, 1);
+    ctx.restore();
+    ctx.restore();
     return;
   }
 
-  // Header for structured data/timeline/code scenes
-  const contentTopY = drawBadgeAndTitle(ctx, scene, w, h * 0.10, p, theme, scale * 0.92, true);
-  const availH = h * 0.78 - contentTopY;
+  // 5. QUIZ_REVEAL — Question + 3 Options + Animated Countdown + Answer Reveal!
+  if (scene.type === 'quiz_reveal') {
+    let curY = h * 0.10;
+    if (scene.badge) curY += drawBadgePill(ctx, scene.badge, w / 2, curY, p, theme, scale, false);
 
-  if (scene.type === 'stat_cards') {
-    const items = (scene.stats && scene.stats.length > 0)
-      ? scene.stats
+    ctx.save();
+    const qSize = Math.round((isPortrait ? 32 : 34) * scale);
+    ctx.font = font('bold', qSize);
+    ctx.fillStyle = theme.text;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    const qLines = wrapText(ctx, scene.title, maxW, 3);
+    qLines.forEach((l, i) => ctx.fillText(l, w / 2, curY + i * qSize * 1.22));
+    curY += qLines.length * qSize * 1.22 + 18 * scale;
+
+    // Timer bar (0 -> 60% of scene)
+    const revealed = p >= 0.60;
+    const timerFrac = revealed ? 0 : 1 - p / 0.60;
+    const barW = maxW * 0.72;
+    const bx = w / 2 - barW / 2;
+    ctx.fillStyle = theme.isLight ? 'rgba(15,23,42,0.1)' : 'rgba(255,255,255,0.12)';
+    roundRectPath(ctx, bx, curY, barW, 8 * scale, 4 * scale);
+    ctx.fill();
+    if (timerFrac > 0) {
+      ctx.fillStyle = theme.secondary;
+      roundRectPath(ctx, bx, curY, barW * timerFrac, 8 * scale, 4 * scale);
+      ctx.fill();
+    }
+    curY += 26 * scale;
+
+    const opts = (scene.options && scene.options.length > 0) ? scene.options : ['Option A', 'Option B', 'Option C'];
+    const correctIdx = Math.min(opts.length - 1, Math.max(0, scene.correctIndex ?? 0));
+    const letters = ['A', 'B', 'C'];
+    const rowH = 68 * scale;
+    const gap = 14 * scale;
+
+    opts.forEach((opt, i) => {
+      const op = easeOutCubic(clamp01((p - 0.04 - i * 0.06) / 0.14));
+      const oy = curY + i * (rowH + gap);
+      const isCorrect = revealed && i === correctIdx;
+
+      ctx.save();
+      ctx.globalAlpha = revealed && !isCorrect ? 0.45 : op;
+      ctx.fillStyle = isCorrect ? theme.primary : theme.cardBg;
+      ctx.strokeStyle = isCorrect ? theme.primary : theme.cardBorder;
+      ctx.lineWidth = 2 * scale;
+      roundRectPath(ctx, padX, oy, maxW, rowH, 16 * scale);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = isCorrect ? theme.pillText : theme.primary;
+      ctx.font = font('bold', 20 * scale);
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(isCorrect ? `✓ ${letters[i]}` : `${letters[i]}.`, padX + 20 * scale, oy + rowH / 2);
+
+      ctx.fillStyle = isCorrect ? theme.pillText : theme.text;
+      ctx.font = font('bold', 19 * scale);
+      ctx.fillText(opt, padX + 68 * scale, oy + rowH / 2);
+      ctx.restore();
+    });
+
+    if (revealed && scene.subtitle) {
+      const rp = easeOutCubic(clamp01((p - 0.60) / 0.14));
+      ctx.globalAlpha = rp;
+      ctx.font = font('bold', 18 * scale);
+      ctx.fillStyle = theme.primary;
+      ctx.textAlign = 'center';
+      ctx.fillText(scene.subtitle, w / 2, curY + opts.length * (rowH + gap) + 12 * scale);
+    }
+    ctx.restore();
+    return;
+  }
+
+  // Shared top header for bento_grid / data_chart / process_flow / spotlight_card / news_broadcast / code_showcase / story_endcard
+  let contentTopY = h * 0.09;
+  if (scene.type === 'news_broadcast') {
+    ctx.save();
+    ctx.fillStyle = '#ef4444';
+    const liveW = 96 * scale;
+    const liveH = 28 * scale;
+    roundRectPath(ctx, padX, contentTopY, liveW, liveH, 6 * scale);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = font('bold', 13 * scale);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('● LIVE', padX + liveW / 2, contentTopY + liveH / 2);
+    ctx.restore();
+    contentTopY += 42 * scale;
+  } else if (scene.badge) {
+    contentTopY += drawBadgePill(ctx, scene.badge, w / 2, contentTopY, p, theme, scale, false);
+  }
+
+  if (scene.type === 'spotlight_card' && scene.emoji) {
+    drawHeroEmojiBadge(ctx, scene.emoji, w / 2, contentTopY + 38 * scale, p, tGlobal, scale * 0.95, theme);
+    contentTopY += 96 * scale;
+  }
+
+  ctx.save();
+  const tp = easeOutCubic(clamp01((p - 0.02) / 0.12));
+  ctx.globalAlpha = tp;
+  const hSize = Math.round((scene.type === 'story_endcard' ? 40 : 32) * scale);
+  ctx.font = font('bold', hSize);
+  ctx.fillStyle = theme.text;
+  ctx.textAlign = scene.type === 'news_broadcast' ? 'left' : 'center';
+  ctx.textBaseline = 'top';
+  const hLines = wrapText(ctx, scene.title, maxW, 3);
+  hLines.forEach((l, i) => {
+    ctx.fillText(l, scene.type === 'news_broadcast' ? padX : w / 2, contentTopY + i * hSize * 1.2);
+  });
+  contentTopY += hLines.length * hSize * 1.2 + 16 * scale;
+  ctx.restore();
+
+  const availH = h * 0.80 - contentTopY;
+
+  // 6. BENTO_GRID — Modern Apple-style staggered tiles
+  if (scene.type === 'bento_grid') {
+    const items = (scene.bentoItems && scene.bentoItems.length > 0)
+      ? scene.bentoItems
       : [
-          { label: 'Growth', value: 240, prefix: '+', suffix: '%' },
-          { label: 'Speed', value: 10, suffix: 'x' },
-          { label: 'Quality', value: 100, suffix: '%' },
+          { label: 'Speed', value: '10x', note: 'Instant output' },
+          { label: 'Quality', value: 'HD', note: 'Crisp rendering' },
+          { label: 'Scale', value: '24/7', note: 'Always active' },
         ];
     const cols = isPortrait ? 1 : items.length;
     const rows = isPortrait ? items.length : 1;
-    const gap = 18 * scale;
-    const gridW = w - padX * 2;
-    const cardW = (gridW - gap * (cols - 1)) / cols;
-    const cardH = isPortrait ? Math.min(126 * scale, (availH - gap * (rows - 1)) / rows) : Math.min(220 * scale, availH * 0.72);
-    const totalGridH = rows * cardH + (rows - 1) * gap;
-    const startY = contentTopY + Math.max(8 * scale, (availH - totalGridH) / 2);
+    const gap = 16 * scale;
+    const cw = (maxW - gap * (cols - 1)) / cols;
+    const ch = isPortrait ? Math.min(126 * scale, (availH - gap * (rows - 1)) / rows) : Math.min(230 * scale, availH * 0.72);
+    const startY = contentTopY + Math.max(8 * scale, (availH - (rows * ch + (rows - 1) * gap)) / 2);
 
-    items.forEach((st, idx) => {
-      const delay = 0.08 + idx * 0.12;
-      const cardP = easeOutBack(clamp01((p - delay) / 0.25));
-      const numP = easeOutQuart(clamp01((p - delay) / 0.55));
-      const rIdx = isPortrait ? idx : 0;
-      const cIdx = isPortrait ? 0 : idx;
-      const x = padX + cIdx * (cardW + gap);
-      const y = startY + rIdx * (cardH + gap) + (1 - clamp01(cardP)) * 28 * scale;
+    items.forEach((it, idx) => {
+      const cp = easeOutBack(clamp01((p - 0.04 - idx * 0.08) / 0.16));
+      const cx = padX + (isPortrait ? 0 : idx * (cw + gap));
+      const cy = startY + (isPortrait ? idx * (ch + gap) : 0);
 
       ctx.save();
-      ctx.globalAlpha = clamp01(cardP);
+      ctx.globalAlpha = clamp01(cp);
       ctx.fillStyle = theme.cardBg;
       ctx.strokeStyle = theme.cardBorder;
       ctx.lineWidth = 2 * scale;
-      roundRectPath(ctx, x, y, cardW, cardH, 20 * scale);
+      roundRectPath(ctx, cx, cy, cw, ch, 20 * scale);
       ctx.fill();
       ctx.stroke();
 
       ctx.fillStyle = idx % 2 === 0 ? theme.primary : theme.secondary;
-      roundRectPath(ctx, x + 22 * scale, y + 2 * scale, cardW - 44 * scale, 4 * scale, 2 * scale);
+      roundRectPath(ctx, cx + 22 * scale, cy + 2 * scale, cw - 44 * scale, 4 * scale, 2 * scale);
       ctx.fill();
 
-      const currentVal = Math.round(st.value * numP);
-      const valText = `${st.prefix || ''}${currentVal}${st.suffix || ''}`;
       ctx.fillStyle = theme.text;
-      ctx.font = font('bold', (isPortrait ? 40 : 44) * scale);
+      ctx.font = font('bold', (isPortrait ? 34 : 38) * scale);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(valText, x + cardW / 2, y + cardH * 0.42);
+      const valStr = it.emoji ? `${it.emoji} ${it.value}` : it.value;
+      ctx.fillText(valStr, cx + cw / 2, cy + ch * 0.38);
 
-      ctx.fillStyle = theme.mutedText;
-      ctx.font = font('normal', 18 * scale);
-      ctx.fillText(st.label, x + cardW / 2, y + cardH * 0.75);
+      ctx.fillStyle = theme.primary;
+      ctx.font = font('bold', 16 * scale);
+      ctx.fillText(it.label.toUpperCase(), cx + cw / 2, cy + ch * 0.66);
+
+      if (it.note) {
+        ctx.fillStyle = theme.mutedText;
+        ctx.font = font('normal', 14 * scale);
+        ctx.fillText(it.note, cx + cw / 2, cy + ch * 0.84);
+      }
       ctx.restore();
     });
     return;
   }
 
-  if (scene.type === 'bar_chart') {
+  // 7. DATA_CHART — Bars / Horizontal Leaderboard / Donut Gauge!
+  if (scene.type === 'data_chart') {
     const bars = (scene.bars && scene.bars.length > 0)
       ? scene.bars
       : [
-          { label: 'Step 1', value: 40, display: '40%' },
-          { label: 'Step 2', value: 65, display: '65%' },
-          { label: 'Step 3', value: 85, display: '85%' },
-          { label: 'Step 4', value: 98, display: '98%' },
+          { label: 'Phase 1', value: 45, display: '45%' },
+          { label: 'Phase 2', value: 72, display: '72%' },
+          { label: 'Phase 3', value: 94, display: '94%' },
         ];
-    const boxW = w - padX * 2;
-    const boxH = Math.min(availH * 0.85, 340 * scale);
-    const boxX = padX;
+    const boxH = Math.min(availH * 0.88, 350 * scale);
     const boxY = contentTopY + Math.max(8 * scale, (availH - boxH) / 2);
 
     ctx.save();
     ctx.fillStyle = theme.cardBg;
     ctx.strokeStyle = theme.cardBorder;
     ctx.lineWidth = 2 * scale;
-    roundRectPath(ctx, boxX, boxY, boxW, boxH, 22 * scale);
+    roundRectPath(ctx, padX, boxY, maxW, boxH, 22 * scale);
     ctx.fill();
     ctx.stroke();
 
-    const innerPadX = 36 * scale;
-    const innerPadTop = 44 * scale;
-    const innerPadBottom = 52 * scale;
-    const plotW = boxW - innerPadX * 2;
-    const plotH = boxH - innerPadTop - innerPadBottom;
-    const baselineY = boxY + innerPadTop + plotH;
+    if (scene.chartStyle === 'donut') {
+      const target = bars[0];
+      const arcP = easeOutQuart(clamp01((p - 0.04) / 0.35));
+      const r = Math.min(maxW, boxH) * 0.30;
+      const cx = w / 2;
+      const cy = boxY + boxH * 0.45;
 
-    ctx.strokeStyle = 'rgba(255,255,255,0.08)';
-    ctx.lineWidth = 1;
-    for (let g = 0; g <= 3; g++) {
-      const gy = boxY + innerPadTop + (plotH * g) / 3;
+      ctx.strokeStyle = theme.isLight ? 'rgba(15,23,42,0.1)' : 'rgba(255,255,255,0.12)';
+      ctx.lineWidth = 18 * scale;
       ctx.beginPath();
-      ctx.moveTo(boxX + innerPadX, gy);
-      ctx.lineTo(boxX + boxW - innerPadX, gy);
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
       ctx.stroke();
-    }
 
-    const barGap = 20 * scale;
-    const barW = Math.min(82 * scale, (plotW - barGap * (bars.length - 1)) / bars.length);
-    const totalBarsW = bars.length * barW + (bars.length - 1) * barGap;
-    const startX = boxX + (boxW - totalBarsW) / 2;
+      ctx.strokeStyle = theme.primary;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (target.value / 100) * arcP);
+      ctx.stroke();
 
-    bars.forEach((b, idx) => {
-      const riseP = easeOutCubic(clamp01((p - 0.08 - idx * 0.09) / 0.42));
-      const bh = Math.max(8 * scale, (b.value / 100) * plotH * riseP);
-      const bx = startX + idx * (barW + barGap);
-      const by = baselineY - bh;
-
-      const grad = ctx.createLinearGradient(bx, by, bx, baselineY);
-      grad.addColorStop(0, theme.primary);
-      grad.addColorStop(1, `${theme.secondary}99`);
-      ctx.fillStyle = grad;
-      roundRectPath(ctx, bx, by, barW, bh, 10 * scale);
-      ctx.fill();
-
-      ctx.globalAlpha = clamp01(riseP * 1.4);
-      ctx.fillStyle = theme.accent;
-      ctx.font = font('bold', 16 * scale);
+      ctx.fillStyle = theme.text;
+      ctx.font = font('bold', 40 * scale);
       ctx.textAlign = 'center';
-      ctx.textBaseline = 'bottom';
-      ctx.fillText(b.display || `${Math.round(b.value * riseP)}`, bx + barW / 2, by - 8 * scale);
+      ctx.textBaseline = 'middle';
+      ctx.fillText(target.display || `${Math.round(target.value * arcP)}%`, cx, cy);
 
-      ctx.globalAlpha = 1;
       ctx.fillStyle = theme.mutedText;
-      ctx.font = font('bold', 15 * scale);
-      ctx.textBaseline = 'top';
-      ctx.fillText(b.label, bx + barW / 2, baselineY + 12 * scale);
-    });
+      ctx.font = font('bold', 18 * scale);
+      ctx.fillText(target.label, cx, boxY + boxH - 28 * scale);
+    } else if (scene.chartStyle === 'horizontal') {
+      const rowH = Math.min(54 * scale, (boxH - 48 * scale) / bars.length);
+      bars.forEach((b, idx) => {
+        const rp = easeOutCubic(clamp01((p - 0.04 - idx * 0.06) / 0.28));
+        const ry = boxY + 28 * scale + idx * (rowH + 10 * scale);
+        ctx.fillStyle = theme.text;
+        ctx.font = font('bold', 16 * scale);
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+        ctx.fillText(b.label, padX + 24 * scale, ry);
+
+        ctx.textAlign = 'right';
+        ctx.fillStyle = theme.primary;
+        ctx.fillText(b.display || `${Math.round(b.value * rp)}%`, padX + maxW - 24 * scale, ry);
+
+        const trackW = maxW - 48 * scale;
+        const barY = ry + 24 * scale;
+        ctx.fillStyle = theme.isLight ? 'rgba(15,23,42,0.08)' : 'rgba(255,255,255,0.1)';
+        roundRectPath(ctx, padX + 24 * scale, barY, trackW, 12 * scale, 6 * scale);
+        ctx.fill();
+
+        ctx.fillStyle = idx % 2 === 0 ? theme.primary : theme.secondary;
+        roundRectPath(ctx, padX + 24 * scale, barY, Math.max(12 * scale, trackW * (b.value / 100) * rp), 12 * scale, 6 * scale);
+        ctx.fill();
+      });
+    } else {
+      const innerPadX = 34 * scale;
+      const plotW = maxW - innerPadX * 2;
+      const plotH = boxH - 96 * scale;
+      const baselineY = boxY + 42 * scale + plotH;
+      const barGap = 18 * scale;
+      const bw = Math.min(78 * scale, (plotW - barGap * (bars.length - 1)) / bars.length);
+      const startX = padX + (maxW - (bars.length * bw + (bars.length - 1) * barGap)) / 2;
+
+      bars.forEach((b, idx) => {
+        const rp = easeOutCubic(clamp01((p - 0.04 - idx * 0.07) / 0.30));
+        const bh = Math.max(8 * scale, (b.value / 100) * plotH * rp);
+        const bx = startX + idx * (bw + barGap);
+        const by = baselineY - bh;
+
+        const g = ctx.createLinearGradient(bx, by, bx, baselineY);
+        g.addColorStop(0, theme.primary);
+        g.addColorStop(1, theme.secondary);
+        ctx.fillStyle = g;
+        roundRectPath(ctx, bx, by, bw, bh, 10 * scale);
+        ctx.fill();
+
+        ctx.fillStyle = theme.isLight ? theme.text : theme.accent;
+        ctx.font = font('bold', 15 * scale);
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        ctx.fillText(b.display || `${Math.round(b.value * rp)}`, bx + bw / 2, by - 6 * scale);
+
+        ctx.fillStyle = theme.mutedText;
+        ctx.font = font('bold', 14 * scale);
+        ctx.textBaseline = 'top';
+        ctx.fillText(b.label, bx + bw / 2, baselineY + 10 * scale);
+      });
+    }
     ctx.restore();
     return;
   }
 
-  if (scene.type === 'timeline_steps') {
-    const steps = (scene.steps && scene.steps.length > 0)
-      ? scene.steps
-      : ['Prompt input', 'AI builds story', 'HD export'];
-    const gap = 16 * scale;
-    const rowH = Math.min(78 * scale, (availH - gap * (steps.length - 1)) / steps.length);
+  // 8. PROCESS_FLOW — Connected sequential steps
+  if (scene.type === 'process_flow') {
+    const steps = (scene.steps && scene.steps.length > 0) ? scene.steps : ['Step 1', 'Step 2', 'Step 3'];
+    const gap = 14 * scale;
+    const rowH = Math.min(76 * scale, (availH - gap * (steps.length - 1)) / steps.length);
     const totalH = steps.length * rowH + (steps.length - 1) * gap;
     const startY = contentTopY + Math.max(8 * scale, (availH - totalH) / 2);
-    const cardW = w - padX * 2;
-    const lineX = padX + 26 * scale;
+    const lineX = padX + 24 * scale;
 
-    const railP = easeOutCubic(clamp01((p - 0.08) / 0.45));
     ctx.save();
     ctx.strokeStyle = `${theme.primary}66`;
     ctx.lineWidth = 3 * scale;
     ctx.beginPath();
     ctx.moveTo(lineX, startY + rowH / 2);
-    ctx.lineTo(lineX, startY + rowH / 2 + (totalH - rowH) * railP);
+    ctx.lineTo(lineX, startY + rowH / 2 + (totalH - rowH) * easeOutCubic(clamp01(p / 0.30)));
     ctx.stroke();
 
-    steps.forEach((stepText, idx) => {
-      const sp = easeOutCubic(clamp01((p - 0.1 - idx * 0.14) / 0.25));
+    steps.forEach((st, idx) => {
+      const sp = easeOutCubic(clamp01((p - 0.04 - idx * 0.08) / 0.16));
       const y = startY + idx * (rowH + gap);
-      const slideX = (1 - sp) * 28 * scale;
-
       ctx.globalAlpha = sp;
       ctx.fillStyle = theme.primary;
       ctx.beginPath();
-      ctx.arc(lineX, y + rowH / 2, 20 * scale, 0, Math.PI * 2);
+      ctx.arc(lineX, y + rowH / 2, 19 * scale, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.fillStyle = '#040b0e';
-      ctx.font = font('bold', 16 * scale);
+      ctx.fillStyle = theme.pillText;
+      ctx.font = font('bold', 15 * scale);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(`0${idx + 1}`, lineX, y + rowH / 2);
 
-      const cx = lineX + 34 * scale + slideX;
-      const cw = cardW - (lineX - padX) - 34 * scale;
+      const cx = lineX + 32 * scale;
+      const cw = maxW - 56 * scale;
       ctx.fillStyle = theme.cardBg;
       ctx.strokeStyle = theme.cardBorder;
-      ctx.lineWidth = 1.5 * scale;
+      ctx.lineWidth = 1.6 * scale;
       roundRectPath(ctx, cx, y, cw, rowH, 16 * scale);
       ctx.fill();
       ctx.stroke();
@@ -1454,10 +2027,9 @@ function drawSceneContent(
       ctx.fillStyle = theme.text;
       ctx.font = font('bold', 18 * scale);
       ctx.textAlign = 'left';
-      const lines = wrapText(ctx, stepText, cw - 36 * scale, 2);
-      if (lines.length === 1) {
-        ctx.fillText(lines[0], cx + 18 * scale, y + rowH / 2);
-      } else {
+      const lines = wrapText(ctx, st, cw - 34 * scale, 2);
+      if (lines.length === 1) ctx.fillText(lines[0], cx + 18 * scale, y + rowH / 2);
+      else {
         ctx.fillText(lines[0], cx + 18 * scale, y + rowH * 0.36);
         ctx.fillText(lines[1], cx + 18 * scale, y + rowH * 0.66);
       }
@@ -1466,131 +2038,130 @@ function drawSceneContent(
     return;
   }
 
-  if (scene.type === 'orbit_diagram') {
-    const nodes = (scene.nodes && scene.nodes.length > 0) ? scene.nodes : ['Core', 'Motion', 'Audio', 'Export'];
-    const cx = w / 2;
-    const cy = contentTopY + availH * 0.48;
-    const orbitR = Math.min(w * 0.34, availH * 0.36);
+  // 9. SPOTLIGHT_CARD / NEWS_BROADCAST
+  if (scene.type === 'spotlight_card' || scene.type === 'news_broadcast') {
+    let curY = contentTopY;
+    if (scene.highlight) {
+      const pp = easeOutBack(clamp01((p - 0.03) / 0.12));
+      ctx.save();
+      ctx.globalAlpha = clamp01(pp);
+      ctx.font = font('bold', 16 * scale);
+      const pw = Math.min(maxW, ctx.measureText(scene.highlight).width + 34 * scale);
+      const ph = 36 * scale;
+      const px = scene.type === 'news_broadcast' ? padX : w / 2 - pw / 2;
+      ctx.fillStyle = theme.primary;
+      roundRectPath(ctx, px, curY, pw, ph, ph / 2);
+      ctx.fill();
+      ctx.fillStyle = theme.pillText;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(scene.highlight, px + pw / 2, curY + ph / 2);
+      ctx.restore();
+      curY += ph + 18 * scale;
+    }
 
-    ctx.save();
-    ctx.strokeStyle = `${theme.primary}55`;
-    ctx.lineWidth = 2 * scale;
-    ctx.setLineDash([8 * scale, 8 * scale]);
-    ctx.beginPath();
-    ctx.arc(cx, cy, orbitR, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.setLineDash([]);
+    const bodyText = scene.bullets && scene.bullets.length > 0 ? scene.bullets.join('\n') : scene.subtitle || '';
+    if (bodyText) {
+      const fSize = Math.round(21 * scale);
+      ctx.font = font('normal', fSize);
+      const lines = wrapText(ctx, bodyText.replace(/\n/g, ' • '), maxW - 44 * scale, 4);
+      const boxH = Math.max(96 * scale, lines.length * fSize * 1.42 + 40 * scale);
+      const slideP = easeOutCubic(clamp01((p - 0.05) / 0.14));
 
-    const coreScale = easeOutBack(clamp01(p / 0.25));
-    const coreR = 54 * scale * coreScale;
-    const cg = ctx.createRadialGradient(cx, cy, 4 * scale, cx, cy, coreR * 1.4);
-    cg.addColorStop(0, theme.primary);
-    cg.addColorStop(1, `${theme.secondary}00`);
-    ctx.fillStyle = cg;
-    ctx.beginPath();
-    ctx.arc(cx, cy, coreR * 1.4, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = theme.primary;
-    ctx.beginPath();
-    ctx.arc(cx, cy, coreR, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.font = emojiFont(36 * scale);
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(scene.emoji || '✨', cx, cy + 3 * scale);
-
-    nodes.forEach((label, idx) => {
-      const nodeP = easeOutBack(clamp01((p - 0.1 - idx * 0.09) / 0.25));
-      const angle = (idx / nodes.length) * Math.PI * 2 - Math.PI / 2 + tGlobal * 0.35;
-      const nx = cx + Math.cos(angle) * orbitR;
-      const ny = cy + Math.sin(angle) * orbitR;
-
-      ctx.globalAlpha = clamp01(nodeP);
-      ctx.strokeStyle = `${theme.secondary}88`;
+      ctx.save();
+      ctx.globalAlpha = slideP;
+      ctx.fillStyle = theme.cardBg;
+      ctx.strokeStyle = theme.cardBorder;
       ctx.lineWidth = 2 * scale;
-      ctx.beginPath();
-      ctx.moveTo(cx, cy);
-      ctx.lineTo(nx, ny);
-      ctx.stroke();
-
-      ctx.font = font('bold', 15 * scale);
-      const pillW = Math.max(96 * scale, ctx.measureText(label).width + 28 * scale);
-      const pillH = 38 * scale;
-      ctx.fillStyle = theme.bg2;
-      ctx.strokeStyle = idx % 2 === 0 ? theme.primary : theme.secondary;
-      ctx.lineWidth = 2 * scale;
-      roundRectPath(ctx, nx - pillW / 2, ny - pillH / 2, pillW, pillH, pillH / 2);
+      roundRectPath(ctx, padX, curY, maxW, boxH, 20 * scale);
       ctx.fill();
       ctx.stroke();
 
       ctx.fillStyle = theme.text;
-      ctx.fillText(label, nx, ny);
+      ctx.textAlign = scene.type === 'news_broadcast' ? 'left' : 'center';
+      ctx.textBaseline = 'top';
+      lines.forEach((l, i) => {
+        ctx.fillText(l, scene.type === 'news_broadcast' ? padX + 22 * scale : w / 2, curY + 22 * scale + i * fSize * 1.42);
+      });
+      ctx.restore();
+    }
+    return;
+  }
+
+  // 10. CODE_SHOWCASE
+  if (scene.type === 'code_showcase') {
+    const lines = (scene.codeLines && scene.codeLines.length > 0)
+      ? scene.codeLines
+      : ['const ok = true;', 'renderMotion({ fps: 24 });'];
+    const boxH = Math.min(availH * 0.85, 300 * scale);
+    const by = contentTopY + Math.max(8 * scale, (availH - boxH) / 2);
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(7, 11, 20, 0.94)';
+    ctx.strokeStyle = theme.cardBorder;
+    ctx.lineWidth = 2 * scale;
+    roundRectPath(ctx, padX, by, maxW, boxH, 18 * scale);
+    ctx.fill();
+    ctx.stroke();
+
+    ['#ef4444', '#f59e0b', '#10b981'].forEach((c, i) => {
+      ctx.fillStyle = c;
+      ctx.beginPath();
+      ctx.arc(padX + (24 + i * 20) * scale, by + 22 * scale, 6 * scale, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = font('normal', 13 * scale, true);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(scene.codeFilename || 'animation.tsx', padX + 86 * scale, by + 22 * scale);
+
+    const totalChars = lines.join('\n').length;
+    const typedChars = Math.floor(totalChars * clamp01((p - 0.04) / 0.65));
+    let rem = typedChars;
+    const lineH = 38 * scale;
+    ctx.font = font('normal', (isPortrait ? 15 : 17) * scale, true);
+    ctx.textBaseline = 'top';
+    lines.forEach((line, idx) => {
+      const shown = rem > 0 ? line.slice(0, rem) : '';
+      rem -= line.length + 1;
+      const ly = by + 56 * scale + idx * lineH;
+      ctx.fillStyle = 'rgba(148,163,184,0.45)';
+      ctx.fillText(`${idx + 1}`, padX + 20 * scale, ly);
+      ctx.fillStyle = idx === lines.length - 1 ? '#34d399' : '#f8fafc';
+      ctx.fillText(shown, padX + 48 * scale, ly);
     });
     ctx.restore();
     return;
   }
 
-  // code_terminal
-  const lines = (scene.codeLines && scene.codeLines.length > 0)
-    ? scene.codeLines
-    : [
-        'const studio = initAnimation({ fps: 24 });',
-        'studio.addScene({ theme: "cyber" });',
-        'await studio.syncNarration();',
-        'exportMP4("ready.mp4"); // Done!',
-      ];
-  const boxW = w - padX * 2;
-  const boxH = Math.min(availH * 0.85, 310 * scale);
-  const bx = padX;
-  const by = contentTopY + Math.max(8 * scale, (availH - boxH) / 2);
-
+  // 11. STORY_ENDCARD
   ctx.save();
-  ctx.fillStyle = 'rgba(7, 11, 20, 0.92)';
-  ctx.strokeStyle = theme.cardBorder;
-  ctx.lineWidth = 2 * scale;
-  roundRectPath(ctx, bx, by, boxW, boxH, 18 * scale);
-  ctx.fill();
-  ctx.stroke();
-
-  ['#ef4444', '#f59e0b', '#10b981'].forEach((c, i) => {
-    ctx.fillStyle = c;
-    ctx.beginPath();
-    ctx.arc(bx + (24 + i * 20) * scale, by + 22 * scale, 6 * scale, 0, Math.PI * 2);
+  if (scene.subtitle) {
+    ctx.font = font('normal', 21 * scale);
+    ctx.fillStyle = theme.mutedText;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.fillText(scene.subtitle, w / 2, contentTopY);
+  }
+  if (scene.ctaStyle !== 'minimal') {
+    const btnW = Math.min(maxW * 0.72, 290 * scale);
+    const btnH = 50 * scale;
+    const bx = w / 2 - btnW / 2;
+    const by = contentTopY + 54 * scale;
+    const g = ctx.createLinearGradient(bx, by, bx + btnW, by);
+    g.addColorStop(0, theme.primary);
+    g.addColorStop(1, theme.secondary);
+    ctx.fillStyle = g;
+    roundRectPath(ctx, bx, by, btnW, btnH, btnH / 2);
     ctx.fill();
-  });
-
-  ctx.fillStyle = theme.mutedText;
-  ctx.font = font('normal', 13 * scale, true);
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('animation.tsx', bx + 86 * scale, by + 22 * scale);
-
-  const totalChars = lines.join('\n').length;
-  const typedChars = Math.floor(totalChars * clamp01((p - 0.06) / 0.72));
-  let remaining = typedChars;
-  const lineH = 38 * scale;
-
-  ctx.font = font('normal', (isPortrait ? 15 : 17) * scale, true);
-  ctx.textBaseline = 'top';
-  lines.forEach((line, idx) => {
-    const shown = remaining > 0 ? line.slice(0, remaining) : '';
-    remaining -= line.length + 1;
-    const ly = by + 56 * scale + idx * lineH;
-
-    ctx.fillStyle = 'rgba(148,163,184,0.45)';
-    ctx.fillText(`${idx + 1}`, bx + 20 * scale, ly);
-
-    ctx.fillStyle = idx === lines.length - 1 ? theme.primary : theme.text;
-    ctx.fillText(shown, bx + 48 * scale, ly);
-
-    if (remaining <= 0 && remaining > -(line.length + 2) && Math.floor(tGlobal * 3) % 2 === 0) {
-      const tw = ctx.measureText(shown).width;
-      ctx.fillStyle = theme.primary;
-      ctx.fillRect(bx + 50 * scale + tw, ly, 9 * scale, 20 * scale);
-    }
-  });
+    ctx.fillStyle = theme.pillText;
+    ctx.font = font('bold', 18 * scale);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('ai.iportal.uz', w / 2, by + btnH / 2);
+  }
   ctx.restore();
 }
 
@@ -1606,8 +2177,7 @@ function drawOverlays(
 ): void {
   const scale = Math.min(w, h) / 720;
 
-  // Top progress ribbon
-  ctx.fillStyle = 'rgba(255,255,255,0.14)';
+  ctx.fillStyle = theme.isLight ? 'rgba(15,23,42,0.10)' : 'rgba(255,255,255,0.14)';
   ctx.fillRect(0, 0, w, 4 * scale);
   const pg = ctx.createLinearGradient(0, 0, w * globalProgress, 0);
   pg.addColorStop(0, theme.primary);
@@ -1615,16 +2185,14 @@ function drawOverlays(
   ctx.fillStyle = pg;
   ctx.fillRect(0, 0, w * clamp01(globalProgress), 4 * scale);
 
-  // Brand watermark
   ctx.save();
   ctx.font = font('bold', 12 * scale);
-  ctx.fillStyle = 'rgba(255,255,255,0.45)';
+  ctx.fillStyle = theme.watermarkColor;
   ctx.textAlign = 'right';
   ctx.textBaseline = 'top';
   ctx.fillText('ai.iportal.uz', w - 20 * scale, 14 * scale);
   ctx.restore();
 
-  // Audio waveform top-left (keeps bottom subtitle pill 100% clear)
   if (hasAudio) {
     ctx.save();
     const bars = 9;
@@ -1642,7 +2210,6 @@ function drawOverlays(
     ctx.restore();
   }
 
-  // Bottom synchronized subtitle pill (supports up to 3 crisp lines)
   if (caption && caption.trim()) {
     ctx.save();
     const maxW = w * 0.88;
@@ -1656,14 +2223,14 @@ function drawOverlays(
       const bx = w / 2 - boxW / 2;
       const by = h - boxH - 22 * scale;
 
-      ctx.fillStyle = 'rgba(4, 10, 15, 0.82)';
+      ctx.fillStyle = theme.subtitleBg;
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
       ctx.lineWidth = 1.5;
       roundRectPath(ctx, bx, by, boxW, boxH, 14 * scale);
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = '#ffffff';
+      ctx.fillStyle = theme.subtitleText;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
       lines.forEach((line, i) => {
@@ -1715,7 +2282,7 @@ export async function generateCodedMotionVideo(params: {
   const outH = height % 2 === 0 ? height : height - 1;
   const fps = 24;
 
-  onProgress?.(22, 'Iportal Animation ssenariysi va sahnalari tuzilmoqda...');
+  onProgress?.(22, 'Iportal Animation ijodiy ssenariyni tuzmoqda...');
   const plan = await planCodedVideoScenes({
     prompt,
     requestedDurationSec: requestedDur,
@@ -1724,9 +2291,9 @@ export async function generateCodedMotionVideo(params: {
     factCount,
     wantsEmoji,
   });
-  const theme = THEMES[plan.theme] || THEMES['ocean-cyan'];
+  const theme = THEMES[plan.theme] || THEMES['ocean-deep'];
 
-  onProgress?.(32, 'Sahna rasmlari va animatsiya elementlari tayyorlanmoqda...');
+  onProgress?.(32, 'Sahna vizuallari va elementlari tayyorlanmoqda...');
   const bgImagesPromise = fetchSceneBackgroundImages(plan.scenes, outW, outH);
 
   let audioPath: string | null = null;
@@ -1815,15 +2382,43 @@ export async function generateCodedMotionVideo(params: {
       const sceneDur = Math.max(0.5, active.end - active.start);
       const sceneProgress = clamp01(sceneElapsed / sceneDur);
       const bgImg = bgImages.get(active.idx) || bgImages.get(0);
+      const useFullPhotoBackdrop =
+        active.scene.type !== 'split_showcase' &&
+        active.scene.type !== 'code_showcase' &&
+        !theme.isLight;
 
-      drawBackground(ctx, outW, outH, tSec, sceneProgress, theme, plan.particleStyle, bgImg);
+      drawBackground(
+        ctx,
+        outW,
+        outH,
+        tSec,
+        sceneProgress,
+        theme,
+        plan.particleStyle,
+        useFullPhotoBackdrop,
+        bgImg
+      );
 
-      const fadeDur = Math.min(0.28, sceneDur * 0.15);
-      const alphaIn = clamp01(sceneElapsed / fadeDur);
-      const alphaOut = clamp01((sceneDur - sceneElapsed) / fadeDur);
+      // Apply scene transition transform (fade / slide-left / slide-up / zoom-in)
+      const transDur = Math.min(0.28, sceneDur * 0.14);
+      const enterT = easeOutCubic(clamp01(sceneElapsed / transDur));
+      const exitAlpha = clamp01((sceneDur - sceneElapsed) / transDur);
+      const trans = active.scene.transition || 'fade';
+
       ctx.save();
-      ctx.globalAlpha = Math.min(alphaIn, alphaOut);
-      drawSceneContent(ctx, active.scene, outW, outH, sceneProgress, tSec, theme);
+      ctx.globalAlpha = Math.min(enterT, exitAlpha);
+      if (trans === 'slide-left' && enterT < 1) {
+        ctx.translate((1 - enterT) * outW * 0.16, 0);
+      } else if (trans === 'slide-up' && enterT < 1) {
+        ctx.translate(0, (1 - enterT) * outH * 0.10);
+      } else if (trans === 'zoom-in' && enterT < 1) {
+        const s = 0.94 + 0.06 * enterT;
+        ctx.translate(outW / 2, outH / 2);
+        ctx.scale(s, s);
+        ctx.translate(-outW / 2, -outH / 2);
+      }
+
+      drawSceneContent(ctx, active.scene, outW, outH, sceneProgress, tSec, theme, bgImg);
       ctx.restore();
 
       drawOverlays(
