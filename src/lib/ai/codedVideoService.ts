@@ -433,12 +433,79 @@ function extractCleanTopic(raw: string): string {
   const cleaned = raw
     .replace(/(?:ingliz\s*tilida|inglizcha|ingiliz\s*tilida|rus\s*tilida|ruscha|o['ʻ‘’]?zbek\s*tilida|in\s+english|in\s+russian|in\s+uzbek)/gi, ' ')
     .replace(/\b\d{1,2}\s*ta\s*(?:fakt\w*|sabab\w*|qadam\w*|maslahat\w*|bosqich\w*|slayd\w*)?/gi, ' ')
-    .replace(/(?:video\s*fakt|qilib\s*ber\w*|yarat\w*|yasab\s*ber\w*|professional|prof\b|aytib|bilan|emoji\w*|animat[oi]+n\w*|kod\s*animat\w*|reklama|promo\s*video|motivatsi\w*|taqqoslash|quiz|savol[- ]?javob)/gi, ' ')
+    .replace(/\b(?:video\s*fakt|qilib\s*ber\w*|yarat\w*|yasab\s*ber\w*|professional|prof\b|aytib|bilan|emoji\w*|animat[oi]+n\w*|kod\s*animat\w*|reklama|promo\s*video|motivatsi\w*|taqqosla\w*|quiz|savol[- ]?javob|oq|qora|oltin|iliq|zamonaviy|minimal\w*|dizayn\w*|rang\w*|chuqur|kuchli|video)\b/gi, ' ')
+    .replace(/\s*,\s*/g, ' ')
+    .replace(/^[,\s.-]+|[,\s.-]+$/g, '')
     .replace(/\s{2,}/g, ' ')
     .trim();
 
   if (!cleaned) return 'Creative Video';
   return cleaned.charAt(0).toUpperCase() + cleaned.slice(1, 44);
+}
+
+function resolveSceneTypeAndTitle(
+  s: any,
+  fallbackTopic: string,
+  lang: 'uz' | 'ru' | 'en',
+  validTypes: Set<CodedSceneType>
+): { type: CodedSceneType; title: string } {
+  const rawType = typeof s?.type === 'string' ? s.type.trim().toLowerCase() : '';
+  const aliasMap: Record<string, CodedSceneType> = {
+    hero_title: 'cinema_cover',
+    hero: 'cinema_cover',
+    cover: 'cinema_cover',
+    intro: 'cinema_cover',
+    fact_card: 'spotlight_card',
+    fact: 'spotlight_card',
+    bar_chart: 'data_chart',
+    chart: 'data_chart',
+    stat_cards: 'bento_grid',
+    stats: 'bento_grid',
+    timeline_steps: 'process_flow',
+    timeline: 'process_flow',
+    steps: 'process_flow',
+    code_terminal: 'code_showcase',
+    code: 'code_showcase',
+    cta_outro: 'story_endcard',
+    outro: 'story_endcard',
+    comparison: 'versus_battle',
+    versus: 'versus_battle',
+    vs: 'versus_battle',
+    quote: 'kinetic_quote',
+    quiz: 'quiz_reveal',
+    split: 'split_showcase',
+    news: 'news_broadcast',
+  };
+
+  let resolved: CodedSceneType | undefined = validTypes.has(rawType as CodedSceneType)
+    ? (rawType as CodedSceneType)
+    : aliasMap[rawType];
+
+  // Field-based safety inference so populated data ALWAYS uses its matching visual renderer
+  if (!resolved || resolved === 'spotlight_card') {
+    if (s?.leftTitle && s?.rightTitle) resolved = 'versus_battle';
+    else if (Array.isArray(s?.bars) && s.bars.length > 0) resolved = 'data_chart';
+    else if (Array.isArray(s?.bentoItems) && s.bentoItems.length > 0) resolved = 'bento_grid';
+    else if (Array.isArray(s?.options) && s.options.length > 0) resolved = 'quiz_reveal';
+    else if (Array.isArray(s?.steps) && s.steps.length > 0) resolved = 'process_flow';
+    else if (Array.isArray(s?.codeLines) && s.codeLines.length > 0) resolved = 'code_showcase';
+    else resolved = resolved || 'spotlight_card';
+  }
+
+  let title = typeof s?.title === 'string' ? s.title.trim().slice(0, 76) : '';
+  if (!title) {
+    if (resolved === 'versus_battle' && (s?.leftTitle || s?.rightTitle)) {
+      title = `${s.leftTitle || 'A'} vs ${s.rightTitle || 'B'}`;
+    } else if (resolved === 'data_chart') {
+      title = lang === 'en' ? 'Performance Comparison' : lang === 'ru' ? 'Сравнение показателей' : 'Ko‘rsatkichlar tahlili';
+    } else if (resolved === 'bento_grid') {
+      title = lang === 'en' ? 'Key Highlights' : lang === 'ru' ? 'Ключевые плюсы' : 'Asosiy afzalliklar';
+    } else {
+      title = fallbackTopic;
+    }
+  }
+
+  return { type: resolved, title };
 }
 
 function pickThemeFromPrompt(prompt: string): CodedThemeId {
@@ -847,52 +914,65 @@ Your job is NOT to repeat one boring template! Instead, read the user's prompt d
       const validParticles = new Set<CodedParticleStyle>(['none', 'stars', 'grid', 'waves', 'bokeh', 'dots']);
       const validTransitions = new Set<CodedTransition>(['fade', 'slide-left', 'slide-up', 'zoom-in']);
 
-      const scenes: CodedScene[] = parsed.scenes.slice(0, 16).map((s: any) => ({
-        type: validTypes.has(s.type) ? s.type : 'spotlight_card',
-        transition: validTransitions.has(s.transition) ? s.transition : 'fade',
-        align: s.align === 'left' || s.align === 'bottom-left' ? s.align : 'center',
-        badge: typeof s.badge === 'string' ? s.badge.slice(0, 28) : undefined,
-        emoji: typeof s.emoji === 'string' && s.emoji.trim() ? s.emoji.trim().slice(0, 8) : undefined,
-        floatingEmojis: Array.isArray(s.floatingEmojis)
-          ? s.floatingEmojis.slice(0, 4).map((e: any) => String(e).slice(0, 6)).filter(Boolean)
-          : undefined,
-        bgWord: typeof s.bgWord === 'string' ? s.bgWord.slice(0, 14) : undefined,
-        title: typeof s.title === 'string' && s.title.trim() ? s.title.trim().slice(0, 76) : extractCleanTopic(prompt),
-        highlight: typeof s.highlight === 'string' ? s.highlight.slice(0, 38) : undefined,
-        subtitle: typeof s.subtitle === 'string' ? s.subtitle.slice(0, 145) : undefined,
-        narration: typeof s.narration === 'string' ? s.narration.slice(0, 220) : undefined,
-        imagePrompt: typeof s.imagePrompt === 'string' ? s.imagePrompt.slice(0, 140) : undefined,
-        durationSec: Math.max(3.5, Math.min(11, Number(s.durationSec) || targetSec / parsed.scenes.length)),
-        bullets: Array.isArray(s.bullets) ? s.bullets.slice(0, 3).map((x: any) => String(x).slice(0, 72)) : undefined,
-        chartStyle: s.chartStyle === 'horizontal' || s.chartStyle === 'donut' ? s.chartStyle : 'bars',
-        bars: Array.isArray(s.bars)
-          ? s.bars.slice(0, 5).map((b: any) => ({
-              label: String(b?.label || 'Item').slice(0, 16),
-              value: Math.max(8, Math.min(100, Number(b?.value) || 50)),
-              display: typeof b?.display === 'string' ? b.display.slice(0, 12) : undefined,
-            }))
-          : undefined,
-        bentoItems: Array.isArray(s.bentoItems)
-          ? s.bentoItems.slice(0, 4).map((bi: any) => ({
-              emoji: typeof bi?.emoji === 'string' ? bi.emoji.slice(0, 6) : undefined,
-              label: String(bi?.label || 'Metric').slice(0, 20),
-              value: String(bi?.value || '100%').slice(0, 14),
-              note: typeof bi?.note === 'string' ? bi.note.slice(0, 28) : undefined,
-            }))
-          : undefined,
-        steps: Array.isArray(s.steps) ? s.steps.slice(0, 4).map((x: any) => String(x).slice(0, 66)) : undefined,
-        codeLines: Array.isArray(s.codeLines) ? s.codeLines.slice(0, 5).map((x: any) => String(x).slice(0, 58)) : undefined,
-        codeFilename: typeof s.codeFilename === 'string' ? s.codeFilename.slice(0, 24) : undefined,
-        leftTitle: typeof s.leftTitle === 'string' ? s.leftTitle.slice(0, 24) : undefined,
-        leftEmoji: typeof s.leftEmoji === 'string' ? s.leftEmoji.slice(0, 6) : undefined,
-        leftPoints: Array.isArray(s.leftPoints) ? s.leftPoints.slice(0, 3).map((x: any) => String(x).slice(0, 36)) : undefined,
-        rightTitle: typeof s.rightTitle === 'string' ? s.rightTitle.slice(0, 24) : undefined,
-        rightEmoji: typeof s.rightEmoji === 'string' ? s.rightEmoji.slice(0, 6) : undefined,
-        rightPoints: Array.isArray(s.rightPoints) ? s.rightPoints.slice(0, 3).map((x: any) => String(x).slice(0, 36)) : undefined,
-        options: Array.isArray(s.options) ? s.options.slice(0, 3).map((x: any) => String(x).slice(0, 46)) : undefined,
-        correctIndex: typeof s.correctIndex === 'number' ? Math.max(0, Math.min(2, s.correctIndex)) : 0,
-        ctaStyle: s.ctaStyle === 'minimal' || s.ctaStyle === 'recap' ? s.ctaStyle : 'button',
-      }));
+      const cleanTopic =
+        typeof parsed.topicTitle === 'string' && parsed.topicTitle.trim()
+          ? parsed.topicTitle.trim().slice(0, 52)
+          : extractCleanTopic(prompt);
+
+      const scenes: CodedScene[] = parsed.scenes.slice(0, 16).map((s: any) => {
+        const { type: resolvedType, title: resolvedTitle } = resolveSceneTypeAndTitle(
+          s,
+          cleanTopic,
+          lang,
+          validTypes
+        );
+        return {
+          type: resolvedType,
+          transition: validTransitions.has(s.transition) ? s.transition : 'fade',
+          align: s.align === 'left' || s.align === 'bottom-left' ? s.align : 'center',
+          badge: typeof s.badge === 'string' ? s.badge.slice(0, 28) : undefined,
+          emoji: typeof s.emoji === 'string' && s.emoji.trim() ? s.emoji.trim().slice(0, 8) : undefined,
+          floatingEmojis: Array.isArray(s.floatingEmojis)
+            ? s.floatingEmojis.slice(0, 4).map((e: any) => String(e).slice(0, 6)).filter(Boolean)
+            : undefined,
+          bgWord: typeof s.bgWord === 'string' ? s.bgWord.slice(0, 14) : undefined,
+          title: resolvedTitle,
+          highlight: typeof s.highlight === 'string' ? s.highlight.slice(0, 38) : undefined,
+          subtitle: typeof s.subtitle === 'string' ? s.subtitle.slice(0, 145) : undefined,
+          narration: typeof s.narration === 'string' ? s.narration.slice(0, 220) : undefined,
+          imagePrompt: typeof s.imagePrompt === 'string' ? s.imagePrompt.slice(0, 140) : undefined,
+          durationSec: Math.max(3.5, Math.min(11, Number(s.durationSec) || targetSec / parsed.scenes.length)),
+          bullets: Array.isArray(s.bullets) ? s.bullets.slice(0, 3).map((x: any) => String(x).slice(0, 72)) : undefined,
+          chartStyle: s.chartStyle === 'horizontal' || s.chartStyle === 'donut' ? s.chartStyle : 'bars',
+          bars: Array.isArray(s.bars)
+            ? s.bars.slice(0, 5).map((b: any) => ({
+                label: String(b?.label || 'Item').slice(0, 16),
+                value: Math.max(8, Math.min(100, Number(b?.value) || 50)),
+                display: typeof b?.display === 'string' ? b.display.slice(0, 12) : undefined,
+              }))
+            : undefined,
+          bentoItems: Array.isArray(s.bentoItems)
+            ? s.bentoItems.slice(0, 4).map((bi: any) => ({
+                emoji: typeof bi?.emoji === 'string' ? bi.emoji.slice(0, 6) : undefined,
+                label: String(bi?.label || 'Metric').slice(0, 20),
+                value: String(bi?.value || '100%').slice(0, 14),
+                note: typeof bi?.note === 'string' ? bi.note.slice(0, 28) : undefined,
+              }))
+            : undefined,
+          steps: Array.isArray(s.steps) ? s.steps.slice(0, 4).map((x: any) => String(x).slice(0, 66)) : undefined,
+          codeLines: Array.isArray(s.codeLines) ? s.codeLines.slice(0, 5).map((x: any) => String(x).slice(0, 58)) : undefined,
+          codeFilename: typeof s.codeFilename === 'string' ? s.codeFilename.slice(0, 24) : undefined,
+          leftTitle: typeof s.leftTitle === 'string' ? s.leftTitle.slice(0, 24) : undefined,
+          leftEmoji: typeof s.leftEmoji === 'string' ? s.leftEmoji.slice(0, 6) : undefined,
+          leftPoints: Array.isArray(s.leftPoints) ? s.leftPoints.slice(0, 3).map((x: any) => String(x).slice(0, 36)) : undefined,
+          rightTitle: typeof s.rightTitle === 'string' ? s.rightTitle.slice(0, 24) : undefined,
+          rightEmoji: typeof s.rightEmoji === 'string' ? s.rightEmoji.slice(0, 6) : undefined,
+          rightPoints: Array.isArray(s.rightPoints) ? s.rightPoints.slice(0, 3).map((x: any) => String(x).slice(0, 36)) : undefined,
+          options: Array.isArray(s.options) ? s.options.slice(0, 3).map((x: any) => String(x).slice(0, 46)) : undefined,
+          correctIndex: typeof s.correctIndex === 'number' ? Math.max(0, Math.min(2, s.correctIndex)) : 0,
+          ctaStyle: s.ctaStyle === 'minimal' || s.ctaStyle === 'recap' ? s.ctaStyle : 'button',
+        };
+      });
 
       const sumDur = scenes.reduce((acc, s) => acc + s.durationSec, 0) || targetSec;
       const factor = targetSec / sumDur;
@@ -1415,7 +1495,26 @@ function drawSceneContent(
     const align = scene.align || 'bottom-left';
     const isLeft = align === 'left' || align === 'bottom-left';
     const cx = isLeft ? padX : w / 2;
-    let curY = align === 'bottom-left' ? h * (isPortrait ? 0.50 : 0.44) : h * 0.30;
+    let curY = align === 'bottom-left' ? h * (isPortrait ? 0.50 : 0.44) : h * 0.28;
+
+    // On bright light themes, render a sleek framed hero photo above center/left text
+    if (theme.isLight && bgImage && isPortrait) {
+      const fW = maxW;
+      const fH = h * 0.28;
+      const fY = h * 0.10;
+      ctx.save();
+      roundRectPath(ctx, padX, fY, fW, fH, 22 * scale);
+      ctx.save();
+      ctx.clip();
+      drawCoverImageWithKenBurns(ctx, bgImage, padX, fY, fW, fH, tGlobal, p);
+      ctx.restore();
+      ctx.strokeStyle = theme.cardBorder;
+      ctx.lineWidth = 2 * scale;
+      roundRectPath(ctx, padX, fY, fW, fH, 22 * scale);
+      ctx.stroke();
+      ctx.restore();
+      curY = Math.max(curY, fY + fH + 30 * scale);
+    }
 
     if (scene.emoji && align === 'center') {
       drawHeroEmojiBadge(ctx, scene.emoji, w / 2, curY - 40 * scale, p, tGlobal, scale, theme);
@@ -2065,7 +2164,7 @@ function drawSceneContent(
       const fSize = Math.round(21 * scale);
       ctx.font = font('normal', fSize);
       const lines = wrapText(ctx, bodyText.replace(/\n/g, ' • '), maxW - 44 * scale, 4);
-      const boxH = Math.max(96 * scale, lines.length * fSize * 1.42 + 40 * scale);
+      const boxH = Math.max(76 * scale, lines.length * fSize * 1.42 + 34 * scale);
       const slideP = easeOutCubic(clamp01((p - 0.05) / 0.14));
 
       ctx.save();
@@ -2081,7 +2180,7 @@ function drawSceneContent(
       ctx.textAlign = scene.type === 'news_broadcast' ? 'left' : 'center';
       ctx.textBaseline = 'top';
       lines.forEach((l, i) => {
-        ctx.fillText(l, scene.type === 'news_broadcast' ? padX + 22 * scale : w / 2, curY + 22 * scale + i * fSize * 1.42);
+        ctx.fillText(l, scene.type === 'news_broadcast' ? padX + 22 * scale : w / 2, curY + 18 * scale + i * fSize * 1.42);
       });
       ctx.restore();
     }
