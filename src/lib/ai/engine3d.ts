@@ -86,16 +86,16 @@ function shadeTriangleColor(
   nz: number,
   alpha = 0.94
 ): string {
-  // Key directional light (front-top-right) & secondary rim light (back-left)
-  const diff = Math.max(0, nx * 0.48 + ny * -0.58 + nz * 0.66);
-  const rim = Math.max(0, nx * -0.72 + ny * 0.35 + nz * 0.25);
-  const spec = Math.pow(Math.max(0, nz * 0.85 + nx * 0.35 - ny * 0.35), 14) * 0.65;
+  // Key directional light (front-top-right, +y is up in Three.js) & secondary rim light
+  const diff = Math.max(0, nx * 0.46 + ny * 0.62 + nz * 0.63);
+  const rim = Math.max(0, nx * -0.72 + ny * -0.25 + nz * 0.35);
+  const spec = Math.pow(Math.max(0, nz * 0.78 + nx * 0.38 + ny * 0.48), 10) * 0.75;
 
-  const ambient = 0.24;
-  const lit = ambient + diff * 0.78;
-  let r = baseRgb[0] * lit + rimRgb[0] * rim * 0.45 + 255 * spec;
-  let g = baseRgb[1] * lit + rimRgb[1] * rim * 0.45 + 255 * spec;
-  let b = baseRgb[2] * lit + rimRgb[2] * rim * 0.45 + 255 * spec;
+  const ambient = 0.28;
+  const lit = ambient + diff * 0.80;
+  let r = baseRgb[0] * lit + rimRgb[0] * rim * 0.48 + 255 * spec;
+  let g = baseRgb[1] * lit + rimRgb[1] * rim * 0.48 + 255 * spec;
+  let b = baseRgb[2] * lit + rimRgb[2] * rim * 0.48 + 255 * spec;
 
   r = Math.max(0, Math.min(255, Math.round(r)));
   g = Math.max(0, Math.min(255, Math.round(g)));
@@ -265,8 +265,45 @@ export function render3DSceneObject(
   const primRgb = hexToRgb(palette.primary);
   const secRgb = hexToRgb(palette.secondary);
   const accRgb = hexToRgb(palette.accent);
-  const fovScale = size * 1.48;
+
+  // Studio ambient spotlight halo behind the 3D sculpture + soft ground contact shadow
+  ctx.save();
+  ctx.globalAlpha = alpha * (palette.isLight ? 0.22 : 0.42);
+  const haloR = size * 0.74;
+  const halo = ctx.createRadialGradient(centerX, centerY, haloR * 0.08, centerX, centerY, haloR);
+  halo.addColorStop(0, palette.primary);
+  halo.addColorStop(0.55, `${palette.secondary}44`);
+  halo.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = halo;
+  ctx.beginPath();
+  ctx.arc(centerX, centerY, haloR, 0, Math.PI * 2);
+  ctx.fill();
+
+  const shadowY = centerY + size * 0.42;
+  const shad = ctx.createRadialGradient(centerX, shadowY, 4, centerX, shadowY, size * 0.44);
+  shad.addColorStop(0, palette.isLight ? 'rgba(15,23,42,0.22)' : 'rgba(0,0,0,0.52)');
+  shad.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = shad;
+  ctx.save();
+  ctx.translate(centerX, shadowY);
+  ctx.scale(1.0, 0.32);
+  ctx.beginPath();
+  ctx.arc(0, 0, size * 0.44, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+  ctx.restore();
+
+  const enterScale = 0.68 + 0.32 * Math.min(1, progress * 3.8);
+  const fovScale = size * 1.56 * enterScale;
   const drawables: DrawableItem[] = [];
+
+  // Ambient tilted wireframe orbital ribbon around hero 3D sculpture
+  const ribbonMat1 = buildTransform(0, 0, 0, 1.15, timeSec * 0.35, 0.45, 1.22);
+  projectGeometryToDrawables(g.ringBig, ribbonMat1, centerX, centerY, fovScale, primRgb, secRgb, drawables, {
+    wireOnly: true,
+    wireAlpha: 0.24,
+    cullBackfaces: false,
+  });
 
   // 1. Project selected Three.js 3D sculpture
   if (objectKind === 'globe_network') {
@@ -478,18 +515,23 @@ export function render3DSceneObject(
     projectGeometryToDrawables(g.coinDisc, capTop, centerX, centerY, fovScale, [234, 179, 8], accRgb, drawables);
     projectGeometryToDrawables(g.coinDisc, capBot, centerX, centerY, fovScale, [234, 179, 8], accRgb, drawables);
   } else if (objectKind === 'coffee_cup') {
-    const rootMat = buildTransform(0, -0.1, 0, 0.34, timeSec * 0.65, 0, 1.0);
-    const saucerM = new THREE.Matrix4().multiplyMatrices(rootMat, buildTransform(0, -0.62, 0, 0, 0, 0, 1.05));
-    const cupM = new THREE.Matrix4().multiplyMatrices(rootMat, buildTransform(0, -0.05, 0, 0, 0, 0, 1.05));
-    const handleM = new THREE.Matrix4().multiplyMatrices(rootMat, buildTransform(0.75, -0.02, 0, 0, 0, -Math.PI / 2, 0.55));
-    projectGeometryToDrawables(g.saucer, saucerM, centerX, centerY, fovScale, [242, 236, 228], secRgb, drawables);
-    projectGeometryToDrawables(g.cupCone, cupM, centerX, centerY, fovScale, primRgb, accRgb, drawables);
-    projectGeometryToDrawables(g.torusSmall, handleM, centerX, centerY, fovScale, accRgb, primRgb, drawables);
+    const bob = Math.sin(timeSec * 2.2) * 0.08;
+    const rootMat = buildTransform(0, -0.08 + bob, 0, 0.38, timeSec * 0.72, 0.06, 1.08);
+    const saucerM = new THREE.Matrix4().multiplyMatrices(rootMat, buildTransform(0, -0.62, 0, 0, 0, 0, 1.08));
+    const cupM = new THREE.Matrix4().multiplyMatrices(rootMat, buildTransform(0, -0.05, 0, 0, 0, 0, 1.08));
+    const cremaM = new THREE.Matrix4().multiplyMatrices(rootMat, buildTransform(0, 0.44, 0, 0, 0, 0, 0.94, 0.45, 0.94));
+    const rimM = new THREE.Matrix4().multiplyMatrices(rootMat, buildTransform(0, 0.45, 0, Math.PI / 2, 0, 0, 1.04));
+    const handleM = new THREE.Matrix4().multiplyMatrices(rootMat, buildTransform(0.78, -0.02, 0, 0, 0, -Math.PI / 2, 0.56));
+    projectGeometryToDrawables(g.saucer, saucerM, centerX, centerY, fovScale, [242, 236, 228], primRgb, drawables, { wireAlpha: 0.16 });
+    projectGeometryToDrawables(g.cupCone, cupM, centerX, centerY, fovScale, [248, 243, 236], primRgb, drawables, { wireAlpha: 0.14 });
+    projectGeometryToDrawables(g.coinDisc, cremaM, centerX, centerY, fovScale, [118, 62, 32], secRgb, drawables, { wireAlpha: 0.12 });
+    projectGeometryToDrawables(g.torusSmall, rimM, centerX, centerY, fovScale, primRgb, accRgb, drawables, { wireAlpha: 0.25 });
+    projectGeometryToDrawables(g.torusSmall, handleM, centerX, centerY, fovScale, [248, 243, 236], primRgb, drawables, { wireAlpha: 0.14 });
     for (let s = 0; s < 3; s++) {
-      const sy = 0.65 + ((timeSec * 0.7 + s * 0.33) % 1) * 0.85;
-      const sx = Math.sin(timeSec * 3 + s) * 0.18;
-      const steamM = buildTransform(sx, sy, 0, 0, timeSec + s, 0, 0.75);
-      projectGeometryToDrawables(g.moon, steamM, centerX, centerY, fovScale, accRgb, secRgb, drawables, { fillAlpha: 0.45 });
+      const sy = 0.72 + ((timeSec * 0.75 + s * 0.33) % 1) * 0.9;
+      const sx = Math.sin(timeSec * 3.2 + s * 1.4) * 0.22;
+      const steamM = buildTransform(sx, sy, 0, 0, timeSec + s, 0, 0.72);
+      projectGeometryToDrawables(g.moon, steamM, centerX, centerY, fovScale, [255, 250, 244], accRgb, drawables, { fillAlpha: 0.52, wireAlpha: 0.1 });
     }
   } else if (objectKind === 'compass_star') {
     const ring1 = buildTransform(0, 0, 0, 0.35 + Math.sin(timeSec) * 0.2, timeSec * 0.75, 0, 0.95);

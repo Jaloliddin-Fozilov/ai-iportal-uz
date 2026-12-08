@@ -58,6 +58,8 @@ export interface CodedScene {
   bgWord?: string;
   title: string;
   highlight?: string;
+  statValue?: string;
+  chips?: string[];
   subtitle?: string;
   narration?: string;
   imagePrompt?: string;
@@ -871,43 +873,47 @@ export async function planCodedVideoScenes(params: {
     ? '6 to 8 diverse scenes'
     : '8 to 11 diverse scenes';
 
-  const systemPrompt = `Elite Creative Director & 3D Motion Architect. Build a bespoke JSON video blueprint tailored strictly to the user prompt.
+  const systemPrompt = `Elite Film Director & Motion Graphics Designer (Apple Keynote / Stripe / Remotion studio style). Compose a visually breathtaking, deeply engaging JSON video blueprint tailored strictly to the user prompt.
 
 LAYOUTS (never repeat back-to-back!):
-1. "scene_3d": Three.js 3D stage. Required "object3d": "globe_network"|"torus_knot"|"planet_saturn"|"atom_core"|"dna_helix"|"crystal_cluster"|"city_blocks"|"rocket_craft"|"cube_matrix"|"smartphone_3d"|"laptop_3d"|"coin_stack"|"trophy_cup"|"brain_neural"|"heart_pulse"|"hourglass_3d"|"coffee_cup"|"compass_star". Add "floatingEmojis":[4-6 emojis], "badge","title","highlight","subtitle","textAnim".
-2. "cinema_cover": Opener ("align":"left"|"center"|"bottom-left", "bgWord"?, "object3d"?, "badge","title","subtitle","imagePrompt","textAnim").
-3. "split_showcase": 50/50 split (AI photo OR "object3d" + "title","highlight","bullets":[2-3 short lines]).
+1. "scene_3d": Hero Three.js 3D sculpture showcase. Set "object3d": "globe_network"|"torus_knot"|"planet_saturn"|"atom_core"|"dna_helix"|"crystal_cluster"|"city_blocks"|"rocket_craft"|"cube_matrix"|"smartphone_3d"|"laptop_3d"|"coin_stack"|"trophy_cup"|"brain_neural"|"heart_pulse"|"hourglass_3d"|"coffee_cup"|"compass_star". Add "floatingEmojis":[4-6 emojis], "chips":[2 short tags], "badge","title","highlight","subtitle","textAnim".
+2. "cinema_cover": Full-bleed dramatic poster ("align":"left"|"center"|"bottom-left", "bgWord"?, "object3d"?, "statValue"?, "chips"?, "badge","title","subtitle","imagePrompt","textAnim").
+3. "split_showcase": 50/50 split (AI photo OR live "object3d" + "title","highlight","bullets":[2-3 short lines]).
 4. "versus_battle": Split A vs B ("leftTitle","leftEmoji","leftPoints","rightTitle","rightEmoji","rightPoints").
-5. "kinetic_quote": Editorial quote ("title", "highlight", "subtitle"?).
-6. "quiz_reveal": Trivia ("title", "options":[3], "correctIndex":0|1|2, "subtitle").
-7. "bento_grid": 3 metrics ("bentoItems":[{"emoji"?,"label","value","note"?}]).
-8. "data_chart": ("chartStyle":"bars"|"bars3d"|"horizontal"|"donut", "bars":[{"label","value":10-100,"display"?}]).
-9. "process_flow": Roadmap ("steps":[3-4]).
-10. "spotlight_card": Focused glass card ("badge","title","highlight"?,"subtitle","emoji"?,"object3d"?).
+5. "kinetic_quote": Bold statement ("title", "highlight", "subtitle"?).
+6. "quiz_reveal": Interactive trivia ("title", "options":[3], "correctIndex":0|1|2, "subtitle").
+7. "bento_grid": 3 KPI Bento mosaic ("bentoItems":[{"emoji"?,"label","value","note"?}]).
+8. "data_chart": ("chartStyle":"bars"|"bars3d"|"horizontal"|"donut", "bars":[{"label","value":10-100,"display":"e.g. 85%"}]).
+9. "process_flow": Connected visual steps ("steps":[3 concise steps]).
+10. "spotlight_card": 2-tier visual showcase ("badge","title","highlight"?,"statValue"?,"chips"?:[2 tags],"subtitle","emoji"?,"object3d"?,"imagePrompt").
 11. "news_broadcast": Breaking frame ("title","bullets","imagePrompt").
-12. "code_showcase": Syntax editor ("codeFilename","codeLines":[4]).
-13. "story_endcard": Closing ("ctaStyle":"minimal"|"button"|"recap","title","subtitle","object3d"?).
+12. "code_showcase": Live terminal ("codeFilename","codeLines":[4]).
+13. "story_endcard": Dramatic finale ("ctaStyle":"minimal"|"button"|"recap","title","subtitle","object3d"?,"chips"?).
 
 TEXT ANIMS ("textAnim"): "word_pop" | "split_slide" | "type_reveal" | "mega_callout".
 
-RULES:
+CREATIVE DIRECTION RULES:
 1. ${
     wantsSimple
       ? 'MINIMAL MODE: Clean spacious layout, theme "clean-minimal-light" or "editorial-noir", particleStyle "none"|"dots", floatingEmojis:[].'
-      : 'AUTO-ENRICHMENT: Expand short/brief prompts into rich multi-angle storytelling (Hook -> 3D Concept -> Insights/Metrics -> Steps -> Closing) with matching 3D "object3d", concrete metrics, and varied "textAnim".'
+      : 'HIGH-RETENTION STORYTELLING: Even from short prompts, NEVER write generic brochure slogans or fake coupon codes ("Chegirma", "Buyurtma bering") unless explicitly asked! Craft a curiosity-driven hook, vivid sensory insight, concrete numbers ("statValue" like "94°C", "10 min", "+120%"), frosted UI "chips" (e.g. ["100% Arabica","Dopamin +40%"]), English "imagePrompt" for rich scenes, and varied "textAnim".'
   }
 2. ${
     wantsSimple
-      ? 'Keep 3D accents subtle.'
+      ? 'Keep 3D subtle.'
       : wants3D
-      ? '3D MANDATE: Must include at least 1-2 "scene_3d" scenes with semantic "object3d" + "bars3d" chart + "particleStyle":"floor3d"|"stars" + "floatingEmojis".'
+      ? '3D MANDATE: Feature "scene_3d" prominently with exact semantic "object3d", plus "bars3d" chart or "split_showcase" with "object3d", "particleStyle":"floor3d"|"stars", and 4-6 "floatingEmojis".'
       : 'Include 1-2 semantic "scene_3d"/"object3d" showcases when relevant.'
   }${wantsEmoji && !wantsSimple ? ' Rich "floatingEmojis" (4-6 contextual emojis).' : ''}
-3. LANGUAGE: All visible text in **${langName}**! Keep "imagePrompt" in concise English.
-4. THEME: "clean-minimal-light"|"mint-studio-light"|"editorial-noir"|"warm-terracotta"|"crimson-impact"|"cyber-emerald"|"royal-violet"|"ocean-deep".
+3. LANGUAGE: All visible text strictly in **${langName}**! Keep "imagePrompt" in vivid photographic English.
+4. THEME: ${
+    wantsSimple
+      ? '"clean-minimal-light"|"mint-studio-light"|"editorial-noir"'
+      : 'PREFER rich vivid dark studio themes ("warm-terracotta"|"editorial-noir"|"royal-violet"|"cyber-emerald"|"ocean-deep"|"crimson-impact") matching prompt mood!'
+  }
 5. TRANSITIONS: Vary "fade"|"slide-left"|"slide-up"|"zoom-in".
-6. COUNT: ${sceneTarget} totaling ~${targetSec}s. Narration: ${withAudio ? '10-15 clear words/scene' : '4-8 words'}.
-7. RFC-8259 JSON ONLY (no unescaped " inside values):
+6. COUNT: ${sceneTarget} totaling ~${targetSec}s. Narration: ${withAudio ? '10-15 expressive natural words/scene' : '4-8 words'}.
+7. RFC-8259 JSON ONLY (no unescaped " inside strings):
 {"theme":"...","particleStyle":"none|stars|grid|waves|bokeh|dots|floor3d","language":"${lang}","voiceGender":"female","topicTitle":"...","scenes":[...]}`;
 
   const modelsToTry = ['iportal-ai', 'iportal-ai-fast'];
@@ -1025,6 +1031,10 @@ RULES:
           bgWord: typeof s.bgWord === 'string' ? s.bgWord.slice(0, 14) : undefined,
           title: resolvedTitle,
           highlight: typeof s.highlight === 'string' ? s.highlight.slice(0, 38) : undefined,
+          statValue: typeof s.statValue === 'string' && s.statValue.trim() ? s.statValue.trim().slice(0, 12) : undefined,
+          chips: Array.isArray(s.chips)
+            ? s.chips.slice(0, 3).map((c: any) => String(c).trim().slice(0, 22)).filter(Boolean)
+            : undefined,
           subtitle: typeof s.subtitle === 'string' ? s.subtitle.slice(0, 145) : undefined,
           narration: typeof s.narration === 'string' ? s.narration.slice(0, 220) : undefined,
           imagePrompt: typeof s.imagePrompt === 'string' ? s.imagePrompt.slice(0, 140) : undefined,
@@ -1096,9 +1106,16 @@ RULES:
         }
       }
 
-      const chosenTheme: CodedThemeId = validThemes.has(parsed.theme)
+      const explicitLightReq = /\b(light|white|minimal|oq\s*fon|och\s*rang|oddiy|sodda)\b/i.test(prompt);
+      let chosenTheme: CodedThemeId = validThemes.has(parsed.theme)
         ? parsed.theme
         : pickThemeFromPrompt(prompt);
+      if (!wantsSimple && !explicitLightReq && THEMES[chosenTheme]?.isLight) {
+        chosenTheme = pickThemeFromPrompt(prompt);
+        if (THEMES[chosenTheme]?.isLight) {
+          chosenTheme = 'warm-terracotta';
+        }
+      }
 
       return {
         theme: chosenTheme,
@@ -1444,6 +1461,26 @@ function drawBackground(
   ctx.fillStyle = g2;
   ctx.fillRect(0, 0, w, h);
 
+  // Precision studio geometric backdrop rings (adds tactile motion depth across all scenes)
+  if (!usePhotoBackdrop || !bgImage) {
+    ctx.save();
+    ctx.translate(w / 2, h * 0.48);
+    ctx.rotate(tGlobal * 0.08);
+    ctx.strokeStyle = theme.isLight ? 'rgba(15,23,42,0.055)' : 'rgba(255,255,255,0.055)';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([12, 18]);
+    ctx.beginPath();
+    ctx.arc(0, 0, Math.min(w, h) * 0.42, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.rotate(-tGlobal * 0.15);
+    ctx.strokeStyle = `${theme.primary}${theme.isLight ? '14' : '1a'}`;
+    ctx.setLineDash([6, 26]);
+    ctx.beginPath();
+    ctx.arc(0, 0, Math.min(w, h) * 0.56, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   if (particles === 'none') return;
 
   ctx.save();
@@ -1686,6 +1723,117 @@ function drawCardSheen(
 }
 
 /**
+ * Renders animated frosted micro-chips (e.g. "94°C", "100% ARABICA") around hero showcases.
+ */
+function drawFloatingChips(
+  ctx: SKRSContext2D,
+  chips: string[] | undefined,
+  centerX: number,
+  y: number,
+  maxW: number,
+  p: number,
+  tGlobal: number,
+  scale: number,
+  theme: ThemePalette
+): number {
+  if (!chips || chips.length === 0) return 0;
+  const items = chips.slice(0, 3);
+  ctx.save();
+  ctx.font = font('bold', 13 * scale);
+  const gap = 10 * scale;
+  const ph = 30 * scale;
+  const widths = items.map((c) => ctx.measureText(c).width + 32 * scale);
+  const totalW = widths.reduce((a, b) => a + b, 0) + gap * (items.length - 1);
+  let cx = Math.max(centerX - maxW / 2, centerX - totalW / 2);
+
+  items.forEach((txt, idx) => {
+    const wPill = widths[idx];
+    if (cx + wPill > centerX + maxW / 2 + 8 * scale) return;
+    const cp = easeOutBack(clamp01((p - 0.12 - idx * 0.06) / 0.16));
+    const bob = Math.sin(tGlobal * 2.4 + idx * 1.3) * 3.5 * scale;
+    ctx.save();
+    ctx.globalAlpha = clamp01(cp);
+    ctx.translate(0, bob + (1 - clamp01(cp)) * 10 * scale);
+    ctx.fillStyle = theme.cardBg;
+    ctx.strokeStyle = idx % 2 === 0 ? theme.primary : theme.secondary;
+    ctx.lineWidth = 1.6 * scale;
+    roundRectPath(ctx, cx, y, wPill, ph, ph / 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = idx % 2 === 0 ? theme.primary : theme.secondary;
+    ctx.beginPath();
+    ctx.arc(cx + 13 * scale, y + ph / 2, 3.6 * scale, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = theme.text;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(txt, cx + 22 * scale, y + ph / 2);
+    ctx.restore();
+    cx += wPill + gap;
+  });
+  ctx.restore();
+  return ph + 14 * scale;
+}
+
+/**
+ * Draws a luminous animated circular progress & stat callout ring for data/metric-driven scenes.
+ */
+function drawKineticStatRing(
+  ctx: SKRSContext2D,
+  statValue: string,
+  cx: number,
+  cy: number,
+  radius: number,
+  p: number,
+  tGlobal: number,
+  scale: number,
+  theme: ThemePalette
+): void {
+  const prog = easeOutCubic(clamp01((p - 0.03) / 0.35));
+  ctx.save();
+  // Ambient glow behind ring
+  const glow = ctx.createRadialGradient(cx, cy, radius * 0.15, cx, cy, radius * 1.45);
+  glow.addColorStop(0, `${theme.primary}44`);
+  glow.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius * 1.45, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Outer track + animated progress arc
+  ctx.strokeStyle = theme.isLight ? 'rgba(15,23,42,0.10)' : 'rgba(255,255,255,0.12)';
+  ctx.lineWidth = 10 * scale;
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+  ctx.stroke();
+
+  const arcGrad = ctx.createLinearGradient(cx - radius, cy, cx + radius, cy);
+  arcGrad.addColorStop(0, theme.primary);
+  arcGrad.addColorStop(1, theme.secondary);
+  ctx.strokeStyle = arcGrad;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * 0.78 * prog);
+  ctx.stroke();
+
+  // Rotating orbital indicator dot
+  const orbAng = tGlobal * 1.5;
+  ctx.fillStyle = theme.accent;
+  ctx.beginPath();
+  ctx.arc(cx + Math.cos(orbAng) * (radius + 14 * scale), cy + Math.sin(orbAng) * (radius + 14 * scale), 4.5 * scale, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = theme.text;
+  ctx.font = font('bold', Math.round(radius * 0.56));
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(statValue, cx, cy);
+  ctx.restore();
+}
+
+/**
  * Shared kinetic typography renderer supporting word_pop, split_slide, type_reveal, and mega_callout.
  * Returns total vertical height consumed.
  */
@@ -1921,7 +2069,7 @@ function drawSceneContent(
 
     const objCenterX = isPortrait ? w / 2 : w * 0.68;
     const objCenterY = isPortrait ? h * 0.34 : h * 0.48;
-    const objSize = Math.min(w, h) * (isPortrait ? 0.44 : 0.50);
+    const objSize = Math.min(w, h) * (isPortrait ? 0.54 : 0.54);
 
     render3DSceneObject(ctx, {
       objectKind: objKind,
@@ -1944,7 +2092,7 @@ function drawSceneContent(
     const isLeft = !isPortrait;
     const tx = isLeft ? padX : w / 2;
     const textMaxW = isLeft ? w * 0.44 : maxW;
-    let curY = isPortrait ? h * 0.56 : h * 0.26;
+    let curY = isPortrait ? h * 0.57 : h * 0.24;
 
     if (scene.badge) {
       curY += drawBadgePill(ctx, scene.badge, tx, curY, p, theme, scale, isLeft);
@@ -1995,7 +2143,9 @@ function drawSceneContent(
       ctx.textBaseline = 'top';
       const sLines = wrapText(ctx, scene.subtitle, textMaxW, 3);
       sLines.forEach((l, i) => ctx.fillText(l, tx, curY + i * subSize * 1.35));
+      curY += sLines.length * subSize * 1.35 + 14 * scale;
     }
+    drawFloatingChips(ctx, scene.chips, isLeft ? tx + textMaxW / 2 : w / 2, curY, textMaxW, p, tGlobal, scale, theme);
     ctx.restore();
     return;
   }
@@ -2106,7 +2256,9 @@ function drawSceneContent(
       ctx.textBaseline = 'top';
       const subLines = wrapText(ctx, scene.subtitle, maxW * 0.94, 3);
       subLines.forEach((l, i) => ctx.fillText(l, cx, curY + i * subSize * 1.36));
+      curY += subLines.length * subSize * 1.36 + 18 * scale;
     }
+    drawFloatingChips(ctx, scene.chips, isLeft ? cx + maxW * 0.45 : w / 2, curY, maxW, p, tGlobal, scale, theme);
     ctx.restore();
     return;
   }
@@ -2742,9 +2894,68 @@ function drawSceneContent(
     return;
   }
 
-  // 9. SPOTLIGHT_CARD / NEWS_BROADCAST
+  // 9. SPOTLIGHT_CARD / NEWS_BROADCAST — 2-Tier Visual Showcase (Hero Visual/Metric Stage + Frosted Editorial Card)
   if (scene.type === 'spotlight_card' || scene.type === 'news_broadcast') {
     let curY = contentTopY;
+
+    // Upper Visual Stage so the canvas feels full, layered & cinematic instead of one small box!
+    const stageH = Math.min(availH * 0.44, 270 * scale);
+    if (stageH > 110 * scale) {
+      const enterS = easeOutBack(clamp01((p - 0.02) / 0.18));
+      if (scene.object3d) {
+        render3DSceneObject(ctx, {
+          objectKind: scene.object3d,
+          centerX: w / 2,
+          centerY: curY + stageH / 2,
+          size: Math.min(maxW, stageH) * 0.95,
+          timeSec: tGlobal,
+          progress: p,
+          palette: {
+            primary: theme.primary,
+            secondary: theme.secondary,
+            accent: theme.accent,
+            text: theme.text,
+            isLight: theme.isLight,
+          },
+          orbitEmojis: scene.floatingEmojis || [],
+          emojiFontStack: `"${emojiFamily}", "Apple Color Emoji", "${sansFamily}", sans-serif`,
+        });
+      } else if (bgImage && isPortrait) {
+        const fw = maxW * 0.92;
+        const fx = w / 2 - fw / 2;
+        ctx.save();
+        ctx.globalAlpha = clamp01(enterS);
+        ctx.translate(w / 2, curY + stageH / 2);
+        ctx.rotate(Math.sin(tGlobal * 1.1) * 0.015);
+        ctx.translate(-w / 2, -(curY + stageH / 2));
+        roundRectPath(ctx, fx, curY, fw, stageH, 24 * scale);
+        ctx.save();
+        ctx.clip();
+        drawCoverImageWithKenBurns(ctx, bgImage, fx, curY, fw, stageH, tGlobal, p);
+        ctx.restore();
+        ctx.strokeStyle = theme.primary;
+        ctx.lineWidth = 2.4 * scale;
+        roundRectPath(ctx, fx, curY, fw, stageH, 24 * scale);
+        ctx.stroke();
+        drawCardSheen(ctx, fx, curY, fw, stageH, 24 * scale, tGlobal, theme);
+        if (scene.statValue) {
+          ctx.fillStyle = theme.primary;
+          roundRectPath(ctx, fx + 14 * scale, curY + 14 * scale, 108 * scale, 36 * scale, 18 * scale);
+          ctx.fill();
+          ctx.fillStyle = theme.pillText;
+          ctx.font = font('bold', 17 * scale);
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(scene.statValue, fx + 68 * scale, curY + 32 * scale);
+        }
+        ctx.restore();
+      } else {
+        const displayStat = scene.statValue || scene.highlight || '✦';
+        drawKineticStatRing(ctx, displayStat.slice(0, 8), w / 2, curY + stageH / 2, stageH * 0.42, p, tGlobal, scale, theme);
+      }
+      curY += stageH + 22 * scale;
+    }
+
     if (scene.highlight) {
       const pp = easeOutBack(clamp01((p - 0.03) / 0.12));
       ctx.save();
@@ -2761,7 +2972,7 @@ function drawSceneContent(
       ctx.textBaseline = 'middle';
       ctx.fillText(scene.highlight, px + pw / 2, curY + ph / 2);
       ctx.restore();
-      curY += ph + 18 * scale;
+      curY += ph + 16 * scale;
     }
 
     const bodyText = scene.bullets && scene.bullets.length > 0 ? scene.bullets.join('\n') : scene.subtitle || '';
@@ -2769,7 +2980,7 @@ function drawSceneContent(
       const fSize = Math.round(21 * scale);
       ctx.font = font('normal', fSize);
       const lines = wrapText(ctx, bodyText.replace(/\n/g, ' • '), maxW - 44 * scale, 4);
-      const boxH = Math.max(76 * scale, lines.length * fSize * 1.42 + 34 * scale);
+      const boxH = Math.max(84 * scale, lines.length * fSize * 1.42 + 34 * scale);
       const slideP = easeOutCubic(clamp01((p - 0.05) / 0.14));
 
       ctx.save();
@@ -2789,7 +3000,9 @@ function drawSceneContent(
         ctx.fillText(l, scene.type === 'news_broadcast' ? padX + 22 * scale : w / 2, curY + 18 * scale + i * fSize * 1.42);
       });
       ctx.restore();
+      curY += boxH + 14 * scale;
     }
+    drawFloatingChips(ctx, scene.chips, w / 2, curY, maxW, p, tGlobal, scale, theme);
     return;
   }
 
@@ -2841,26 +3054,55 @@ function drawSceneContent(
     return;
   }
 
-  // 11. STORY_ENDCARD
+  // 11. STORY_ENDCARD — Hero Emblem / 3D Portal + Bold Closing Callout
+  const emblemY = contentTopY + Math.min(availH * 0.28, 130 * scale);
+  if (scene.object3d) {
+    render3DSceneObject(ctx, {
+      objectKind: scene.object3d,
+      centerX: w / 2,
+      centerY: emblemY,
+      size: Math.min(maxW, availH * 0.45) * 0.92,
+      timeSec: tGlobal,
+      progress: p,
+      palette: {
+        primary: theme.primary,
+        secondary: theme.secondary,
+        accent: theme.accent,
+        text: theme.text,
+        isLight: theme.isLight,
+      },
+      orbitEmojis: scene.floatingEmojis || ['✨', '🚀', '⚡'],
+      emojiFontStack: `"${emojiFamily}", "Apple Color Emoji", "${sansFamily}", sans-serif`,
+    });
+  } else {
+    drawKineticStatRing(ctx, scene.emoji || '🚀', w / 2, emblemY, 72 * scale, p, tGlobal, scale, theme);
+  }
+  const endTextY = emblemY + Math.min(availH * 0.30, 140 * scale);
   ctx.save();
   if (scene.subtitle) {
     ctx.font = font('normal', 21 * scale);
     ctx.fillStyle = theme.mutedText;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
-    ctx.fillText(scene.subtitle, w / 2, contentTopY);
+    const eLines = wrapText(ctx, scene.subtitle, maxW * 0.92, 2);
+    eLines.forEach((l, i) => ctx.fillText(l, w / 2, endTextY + i * 28 * scale));
   }
   if (scene.ctaStyle !== 'minimal') {
+    const pulseScale = 1 + 0.03 * Math.sin(tGlobal * 3.5);
     const btnW = Math.min(maxW * 0.72, 290 * scale);
-    const btnH = 50 * scale;
+    const btnH = 52 * scale;
     const bx = w / 2 - btnW / 2;
-    const by = contentTopY + 54 * scale;
+    const by = endTextY + 66 * scale;
+    ctx.translate(w / 2, by + btnH / 2);
+    ctx.scale(pulseScale, pulseScale);
+    ctx.translate(-w / 2, -(by + btnH / 2));
     const g = ctx.createLinearGradient(bx, by, bx + btnW, by);
     g.addColorStop(0, theme.primary);
     g.addColorStop(1, theme.secondary);
     ctx.fillStyle = g;
     roundRectPath(ctx, bx, by, btnW, btnH, btnH / 2);
     ctx.fill();
+    drawCardSheen(ctx, bx, by, btnW, btnH, btnH / 2, tGlobal, theme);
     ctx.fillStyle = theme.pillText;
     ctx.font = font('bold', 18 * scale);
     ctx.textAlign = 'center';
