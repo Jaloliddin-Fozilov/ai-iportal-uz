@@ -1067,15 +1067,22 @@ export function renderStudioDeviceShowcase(ctx: SKRSContext2D, input: StudioScen
     ctx.fillStyle = idx === 0 ? 'rgba(255,255,255,0.10)' : 'rgba(255,255,255,0.06)';
     roundRect(ctx, tx, row2Y, iconSize, iconSize, 52 * scale);
     ctx.fill();
-    if (idx === 0 && title) {
+    if (idx === 0 && (title || statValue)) {
+      const bigLabel = (statValue && statValue.length <= 7 ? statValue : '2026');
       ctx.fillStyle = '#a7f3d0';
-      ctx.font = fontFn('bold', Math.round(26 * scale), false);
+      ctx.font = fontFn('bold', Math.round(28 * scale), false);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(statValue || '2026', tx + iconSize / 2, row2Y + iconSize * 0.42);
-      ctx.fillStyle = 'rgba(255,255,255,0.75)';
-      ctx.font = fontFn('normal', Math.round(14 * scale), false);
-      ctx.fillText(title.slice(0, 16), tx + iconSize / 2, row2Y + iconSize * 0.66);
+      ctx.fillText(bigLabel, tx + iconSize / 2, row2Y + iconSize * 0.42);
+      ctx.fillStyle = 'rgba(255,255,255,0.78)';
+      let subFs = Math.round(14 * scale);
+      const subTxt = (title || 'LAUNCH').slice(0, 20);
+      ctx.font = fontFn('normal', subFs, false);
+      while (subFs > 9 * scale && ctx.measureText(subTxt).width > iconSize * 0.82) {
+        subFs = Math.round(subFs * 0.88);
+        ctx.font = fontFn('normal', subFs, false);
+      }
+      ctx.fillText(subTxt, tx + iconSize / 2, row2Y + iconSize * 0.66);
     }
   });
 
