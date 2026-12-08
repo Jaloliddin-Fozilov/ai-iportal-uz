@@ -29,6 +29,8 @@ export type CodedParticleStyle = 'none' | 'stars' | 'grid' | 'waves' | 'bokeh' |
 
 export type CodedTransition = 'fade' | 'slide-left' | 'slide-up' | 'zoom-in';
 
+export type CodedTextAnim = 'word_pop' | 'split_slide' | 'type_reveal' | 'mega_callout';
+
 export type CodedSceneType =
   | 'cinema_cover'
   | 'scene_3d'
@@ -47,6 +49,7 @@ export type CodedSceneType =
 export interface CodedScene {
   type: CodedSceneType;
   transition?: CodedTransition;
+  textAnim?: CodedTextAnim;
   align?: 'left' | 'center' | 'bottom-left';
   badge?: string;
   emoji?: string;
@@ -816,30 +819,44 @@ export async function planCodedVideoScenes(params: {
   factCount?: number;
   wantsEmoji?: boolean;
   wants3D?: boolean;
+  wantsSimple?: boolean;
 }): Promise<CodedVideoPlan> {
-  const { prompt, requestedDurationSec, withAudio, targetLanguage, factCount, wantsEmoji, wants3D } = params;
+  const {
+    prompt,
+    requestedDurationSec,
+    withAudio,
+    targetLanguage,
+    factCount,
+    wantsEmoji,
+    wants3D,
+    wantsSimple,
+  } = params;
   const lang = targetLanguage || detectLanguageSimple(prompt);
   const langName = lang === 'en' ? 'English' : lang === 'ru' ? 'Russian' : 'Uzbek (clean Latin script: oʻ, gʻ)';
   const targetSec = Math.max(6, Math.min(120, Math.round(requestedDurationSec)));
 
   const sceneTarget = factCount
     ? `${factCount + 2} scenes (${factCount} main points + opener + closer)`
+    : wantsSimple
+    ? targetSec <= 15
+      ? '3 clean scenes'
+      : '4 clean scenes'
     : targetSec <= 12
-    ? '3 diverse scenes'
+    ? '3 to 4 dynamic scenes'
     : targetSec <= 25
-    ? '4 to 5 diverse scenes'
+    ? '5 to 6 diverse scenes'
     : targetSec <= 45
-    ? '5 to 7 diverse scenes'
-    : '7 to 11 diverse scenes';
+    ? '6 to 8 diverse scenes'
+    : '8 to 11 diverse scenes';
 
   const systemPrompt = `You are an elite Creative Film Director, 3D Motion Artist & Remotion/Three.js Architect.
-Compose a **bespoke, creative Video Blueprint JSON** where the structure, color mood, transitions, 3D Three.js sculptures, 3D-orbiting emojis, and scene layouts uniquely match the user's exact prompt.
+Compose a **bespoke, creative Video Blueprint JSON** where the structure, color mood, transitions, 3D Three.js sculptures, 3D-orbiting emojis, kinetic typography, and scene layouts uniquely match the user's exact prompt.
 
 === AVAILABLE COMPOSABLE LAYOUTS (Mix and match creatively — NEVER repeat the same layout back-to-back!) ===
-1. "scene_3d": Real Three.js 3D showcase stage! Set "object3d" to one of:
-   "globe_network" | "torus_knot" | "planet_saturn" | "atom_core" | "dna_helix" | "crystal_cluster" | "city_blocks" | "rocket_craft" | "cube_matrix"
-   Plus "floatingEmojis": [4-6 Unicode emojis orbiting in 3D front/behind the sculpture!], "badge", "title", "highlight", "subtitle".
-2. "cinema_cover": Full-bleed atmospheric opening/chapter ("align": "left"|"center"|"bottom-left", optional "bgWord" watermark, optional "object3d" accent, "badge", "title", "subtitle", "imagePrompt").
+1. "scene_3d": Real Three.js 3D showcase stage! Set "object3d" to one of 18 custom 3D models:
+   "globe_network" | "torus_knot" | "planet_saturn" | "atom_core" | "dna_helix" | "crystal_cluster" | "city_blocks" | "rocket_craft" | "cube_matrix" | "smartphone_3d" | "laptop_3d" | "coin_stack" | "trophy_cup" | "brain_neural" | "heart_pulse" | "hourglass_3d" | "coffee_cup" | "compass_star"
+   Plus "floatingEmojis": [4-6 Unicode emojis orbiting in 3D front/behind the sculpture!], "badge", "title", "highlight", "subtitle", "textAnim".
+2. "cinema_cover": Full-bleed atmospheric opening/chapter ("align": "left"|"center"|"bottom-left", optional "bgWord" watermark, optional "object3d" accent, "badge", "title", "subtitle", "imagePrompt", "textAnim").
 3. "split_showcase": 50/50 split layout (top/left framed AI photo OR live Three.js "object3d" viewport + content panel with "title", "highlight", "bullets": [2-3 short lines]).
 4. "versus_battle": Split A vs B showdown with pulsing VS orb! Requires "leftTitle", "leftEmoji", "leftPoints" (2-3 items), "rightTitle", "rightEmoji", "rightPoints" (2-3 items).
 5. "kinetic_quote": Dramatic editorial typography statement ("title", 1-3 words from title in "highlight", optional "subtitle" attribution).
@@ -852,22 +869,47 @@ Compose a **bespoke, creative Video Blueprint JSON** where the structure, color 
 12. "code_showcase": Live typing syntax editor ("codeFilename", "codeLines": 4 short lines).
 13. "story_endcard": Closing card ("ctaStyle": "minimal" | "button" | "recap", "title", "subtitle", optional "object3d").
 
+=== KINETIC TYPOGRAPHY ANIMATION ("textAnim") ===
+Set "textAnim" on scenes to vary text choreography:
+- "word_pop": energetic word-by-word spring pop (ideal for hooks, facts, 3D showcases)
+- "split_slide": opposing crisp line slides (ideal for tech, comparisons, showcases)
+- "type_reveal": clean typewriter cursor reveal (ideal for stats, terminal, quotes)
+- "mega_callout": bold scale settle + glowing sweep underline (ideal for cinema openers & climax)
+
 === STRICT ART DIRECTION RULES ===
-1. 3D & EMOJI DIRECTIVE:
-   ${wants3D ? '- USER EXPLICITLY REQUESTED 3D OBJECTS & 3D ANIMATIONS: Feature "scene_3d" prominently, add "object3d" to "split_showcase"/"cinema_cover", use "particleStyle": "floor3d" or "stars", and prefer "bars3d" if showing charts!' : '- Include 1-2 tasteful "scene_3d" or "object3d" showcases when tech, space, science, architecture, finance, AI, or modern motion fits!'}
-   ${wantsEmoji ? '- USER EXPLICITLY REQUESTED EMOJIS: Populate rich "floatingEmojis" (4-6 contextual emojis!) so they orbit dynamically in 3D space around 3D objects and float across scenes!' : '- Include "floatingEmojis" when playful/3D/social fits; omit [] on serious luxury/poetic scenes.'}
-2. STRUCTURE MATCHES PROMPT:
+1. AUTO-ENRICHMENT VS MINIMAL MODE:
+   ${
+     wantsSimple
+       ? '- USER EXPLICITLY REQUESTED SIMPLE / MINIMAL STYLE ("oddiy boʻlsin"): Keep layout clean, calm, spacious, use "clean-minimal-light" or "editorial-noir", minimal "particleStyle": "none" or "dots", restrained "floatingEmojis": [], and straightforward clear narration.'
+       : '- AUTO-ENRICHMENT ACTIVE (default): Even if the user gave a short, brief, or vague prompt (e.g., 3-6 words), DO NOT echo boring generic placeholders! Dramatically enrich the story with a captivating visual hook, concrete domain insights, specific realistic numbers/metrics, matching 3D sculpture ("object3d" from the 18 models!), expressive "floatingEmojis", varied "textAnim", and multi-angle storytelling (Hook -> Core Concept 3D -> Deep Insight/Metrics -> Actionable Step -> Memorable Closing)!'
+   }
+2. 3D & EMOJI DIRECTIVE:
+   ${
+     wantsSimple
+       ? '- Keep 3D accents subtle or omit if distracting from minimalism.'
+       : wants3D
+       ? '- USER EXPLICITLY REQUESTED 3D OBJECTS & 3D ANIMATIONS: Feature "scene_3d" prominently, add matching "object3d" (choose the exact semantic model, e.g. coffee_cup, rocket_craft, brain_neural, smartphone_3d, globe_network, trophy_cup, coin_stack, etc.) to "split_showcase"/"cinema_cover", use "particleStyle": "floor3d" or "stars", and prefer "bars3d" if showing charts!'
+       : '- Elevate visual richness! Include 1-2 matching "scene_3d" or "object3d" showcases whenever a matching sculpture fits the topic (coffee_cup, laptop_3d, smartphone_3d, coin_stack, trophy_cup, brain_neural, heart_pulse, hourglass_3d, compass_star, rocket_craft, globe_network, city_blocks, dna_helix, atom_core, crystal_cluster, planet_saturn, torus_knot, cube_matrix)!'
+   }
+   ${
+     wantsSimple
+       ? ''
+       : wantsEmoji
+       ? '- USER EXPLICITLY REQUESTED EMOJIS: Populate rich "floatingEmojis" (4-6 contextual emojis!) so they orbit dynamically in 3D space around 3D objects and float across scenes!'
+       : '- Populate 3-5 tasteful "floatingEmojis" on "scene_3d" and energetic cards; omit [] on serious luxury/poetic scenes.'
+   }
+3. STRUCTURE MATCHES PROMPT:
    - Comparison ("X vs Y") -> "cinema_cover" + "versus_battle" + "data_chart" ("bars3d"|"horizontal") + "story_endcard".
-   - Product / Startup / Tech / AI -> "scene_3d" + "split_showcase" (with "object3d" or photo) + "bento_grid" + "data_chart" ("bars3d"|"donut") + "story_endcard".
-   - Space / Science / Future -> "scene_3d" ("planet_saturn"|"atom_core"|"dna_helix") + "split_showcase" + "scene_3d" ("rocket_craft"|"globe_network") + "story_endcard".
-   - Motivation / Story / Poetry -> "cinema_cover" + "kinetic_quote" + "split_showcase" + "story_endcard" ("minimal").
+   - Product / Business / Lifestyle / Coffee / Finance -> "scene_3d" + "split_showcase" (with "object3d" or photo) + "bento_grid" + "data_chart" ("bars3d"|"donut") + "story_endcard".
+   - Space / Science / Future / Health / Mind -> "scene_3d" ("planet_saturn"|"atom_core"|"dna_helix"|"brain_neural"|"heart_pulse") + "split_showcase" + "process_flow" + "story_endcard".
+   - Motivation / Story / Time -> "cinema_cover" + "kinetic_quote" ("hourglass_3d"|"compass_star") + "split_showcase" + "story_endcard".
    - Facts -> ONLY if N facts requested (${factCount ? `requested ${factCount}` : 'only if requested'}), mix "spotlight_card", "split_showcase", "scene_3d", and "data_chart".
-3. OUTPUT LANGUAGE: Write ALL visible text strictly in **${langName}**! ("imagePrompt" MUST stay crisp English.)
-4. THEME VARIETY: Pick the single best theme:
+4. OUTPUT LANGUAGE: Write ALL visible text strictly in **${langName}**! ("imagePrompt" MUST stay crisp English.)
+5. THEME VARIETY: Pick the single best theme:
    "clean-minimal-light", "mint-studio-light", "editorial-noir", "warm-terracotta", "crimson-impact", "cyber-emerald", "royal-violet", "ocean-deep".
-5. TRANSITIONS: Vary "transition" across scenes: "fade", "slide-left", "slide-up", "zoom-in".
-6. TARGET COUNT & DURATION: Produce ${sceneTarget} totaling ~${targetSec}s. Narration per scene: ${withAudio ? '9-15 clear spoken words matching scene visuals' : 'short 4-8 word caption'}.
-7. JSON SAFETY: NEVER put double-quote characters (") inside string values! Return ONLY valid RFC-8259 JSON:
+6. TRANSITIONS: Vary "transition" across scenes: "fade", "slide-left", "slide-up", "zoom-in".
+7. TARGET COUNT & DURATION: Produce ${sceneTarget} totaling ~${targetSec}s. Narration per scene: ${withAudio ? '10-16 crisp natural spoken words matching scene visuals' : 'short 4-8 word caption'}.
+8. JSON SAFETY: NEVER put double-quote characters (") inside string values! Return ONLY valid RFC-8259 JSON:
 {
   "theme": "...",
   "particleStyle": "none|stars|grid|waves|bokeh|dots|floor3d",
@@ -942,7 +984,23 @@ Compose a **bespoke, creative Video Blueprint JSON** where the structure, color 
         'city_blocks',
         'rocket_craft',
         'cube_matrix',
+        'smartphone_3d',
+        'laptop_3d',
+        'coin_stack',
+        'trophy_cup',
+        'brain_neural',
+        'heart_pulse',
+        'hourglass_3d',
+        'coffee_cup',
+        'compass_star',
       ]);
+      const validTextAnims = new Set<CodedTextAnim>([
+        'word_pop',
+        'split_slide',
+        'type_reveal',
+        'mega_callout',
+      ]);
+      const textAnimCycle: CodedTextAnim[] = ['mega_callout', 'word_pop', 'split_slide', 'type_reveal'];
       const validTransitions = new Set<CodedTransition>(['fade', 'slide-left', 'slide-up', 'zoom-in']);
 
       const cleanTopic =
@@ -950,16 +1008,22 @@ Compose a **bespoke, creative Video Blueprint JSON** where the structure, color 
           ? parsed.topicTitle.trim().slice(0, 52)
           : extractCleanTopic(prompt);
 
-      const scenes: CodedScene[] = parsed.scenes.slice(0, 16).map((s: any) => {
+      const scenes: CodedScene[] = parsed.scenes.slice(0, 16).map((s: any, idx: number) => {
         const { type: resolvedType, title: resolvedTitle } = resolveSceneTypeAndTitle(
           s,
           cleanTopic,
           lang,
           validTypes
         );
+        const defaultAnim: CodedTextAnim = wantsSimple
+          ? 'split_slide'
+          : resolvedType === 'cinema_cover' || resolvedType === 'story_endcard'
+          ? 'mega_callout'
+          : textAnimCycle[idx % textAnimCycle.length];
         return {
           type: resolvedType,
           transition: validTransitions.has(s.transition) ? s.transition : 'fade',
+          textAnim: validTextAnims.has(s.textAnim) ? (s.textAnim as CodedTextAnim) : defaultAnim,
           align: s.align === 'left' || s.align === 'bottom-left' ? s.align : 'center',
           badge: typeof s.badge === 'string' ? s.badge.slice(0, 28) : undefined,
           emoji: typeof s.emoji === 'string' && s.emoji.trim() ? s.emoji.trim().slice(0, 8) : undefined,
@@ -1214,6 +1278,35 @@ async function synthesizeCodedAudioTrack(
     const totalDur = plan.scenes.reduce((acc, s) => acc + s.durationSec, 0);
     const mixedTrack = runtimePath(videoDir, `${jobId}-final-audio.m4a`);
 
+    // Compute exact transition boundary timestamps (ms) for subtle scene-cut chime SFX
+    const cutOffsetsMs: number[] = [];
+    let accSec = 0;
+    for (let i = 0; i < plan.scenes.length - 1; i++) {
+      accSec += plan.scenes[i].durationSec;
+      const ms = Math.max(80, Math.round(accSec * 1000) - 40);
+      cutOffsetsMs.push(ms);
+    }
+
+    const sfxInputs: string[] = [];
+    const sfxChains: string[] = [];
+    const sfxMixLabels: string[] = ['[bed]'];
+
+    cutOffsetsMs.slice(0, 12).forEach((ms, idx) => {
+      const inIdx = 4 + idx;
+      sfxInputs.push('-f', 'lavfi', '-i', 'sine=frequency=587.33:duration=0.22');
+      sfxChains.push(
+        `[${inIdx}:a]afade=t=in:st=0:d=0.015,afade=t=out:st=0.05:d=0.17,volume=0.07,adelay=${ms}|${ms}[sfx${idx}]`
+      );
+      sfxMixLabels.push(`[sfx${idx}]`);
+    });
+
+    const filterComplex = [
+      `[1:a][2:a][3:a]amix=inputs=3:duration=shortest,lowpass=f=420,volume=0.030,afade=t=in:st=0:d=0.6,afade=t=out:st=${Math.max(0, totalDur - 0.8).toFixed(2)}:d=0.8[bed]`,
+      ...sfxChains,
+      `${sfxMixLabels.join('')}amix=inputs=${sfxMixLabels.length}:duration=first:normalize=0[bg]`,
+      `[0:a][bg]amix=inputs=2:duration=first:weights=1 0.55[out]`,
+    ].join(';');
+
     execFileSync(
       'ffmpeg',
       [
@@ -1228,8 +1321,13 @@ async function synthesizeCodedAudioTrack(
         'lavfi',
         '-i',
         `sine=frequency=164.81:duration=${totalDur.toFixed(2)}`,
+        '-f',
+        'lavfi',
+        '-i',
+        `sine=frequency=220:duration=${totalDur.toFixed(2)}`,
+        ...sfxInputs,
         '-filter_complex',
-        `[1:a][2:a]amix=inputs=2:duration=shortest,lowpass=f=380,volume=0.032,afade=t=in:st=0:d=0.6,afade=t=out:st=${Math.max(0, totalDur - 0.8).toFixed(2)}:d=0.8[bg];[0:a][bg]amix=inputs=2:duration=first:weights=1 0.45[out]`,
+        filterComplex,
         '-map',
         '[out]',
         '-c:a',
@@ -1503,6 +1601,256 @@ function drawHeroEmojiBadge(
   ctx.restore();
 }
 
+/**
+ * Draws precision L-bracket corner reticles & live subtle telemetry pulse so scenes feel continuously alive.
+ */
+function drawHudCornerTicks(
+  ctx: SKRSContext2D,
+  w: number,
+  h: number,
+  tGlobal: number,
+  scale: number,
+  theme: ThemePalette
+): void {
+  const m = 18 * scale;
+  const len = 14 * scale;
+  const pulse = 0.14 + 0.10 * Math.sin(tGlobal * 2.6);
+  ctx.save();
+  ctx.strokeStyle = theme.isLight ? 'rgba(15, 23, 42, 0.16)' : theme.primary;
+  ctx.globalAlpha = pulse;
+  ctx.lineWidth = 1.6 * scale;
+  // Bottom-left & bottom-right corners (top corners host audio bars + watermark)
+  ctx.beginPath();
+  ctx.moveTo(m, h - m - len);
+  ctx.lineTo(m, h - m);
+  ctx.lineTo(m + len, h - m);
+  ctx.moveTo(w - m - len, h - m);
+  ctx.lineTo(w - m, h - m);
+  ctx.lineTo(w - m, h - m - len);
+  ctx.stroke();
+
+  // Subtle ambient scanning highlight dot along left margin
+  const scanY = h * 0.25 + ((tGlobal * 38) % (h * 0.5));
+  ctx.fillStyle = theme.secondary;
+  ctx.globalAlpha = 0.28 + 0.18 * Math.sin(tGlobal * 4);
+  ctx.beginPath();
+  ctx.arc(m + 2 * scale, scanY, 2.2 * scale, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+/**
+ * Sweeps a subtle diagonal specular sheen across glass cards so static cards have continuous motion.
+ */
+function drawCardSheen(
+  ctx: SKRSContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  radius: number,
+  tGlobal: number,
+  theme: ThemePalette
+): void {
+  if (w <= 0 || h <= 0) return;
+  const sweep = ((tGlobal * 0.35) % 2.4) - 0.6;
+  const sx = x + sweep * w;
+  ctx.save();
+  roundRectPath(ctx, x, y, w, h, radius);
+  ctx.clip();
+  const g = ctx.createLinearGradient(sx - w * 0.25, y, sx + w * 0.25, y + h);
+  const peak = theme.isLight ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.09)';
+  g.addColorStop(0, 'rgba(255,255,255,0)');
+  g.addColorStop(0.5, peak);
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(x, y, w, h);
+  ctx.restore();
+}
+
+/**
+ * Shared kinetic typography renderer supporting word_pop, split_slide, type_reveal, and mega_callout.
+ * Returns total vertical height consumed.
+ */
+function drawKineticTitle(params: {
+  ctx: SKRSContext2D;
+  title: string;
+  x: number;
+  y: number;
+  maxW: number;
+  fontSize: number;
+  lineHeightMul: number;
+  align: 'left' | 'center';
+  p: number;
+  tGlobal: number;
+  scale: number;
+  theme: ThemePalette;
+  anim?: CodedTextAnim;
+  highlightWord?: string;
+  maxLines?: number;
+  baseColor?: string;
+}): number {
+  const {
+    ctx,
+    title,
+    x,
+    y,
+    maxW,
+    fontSize,
+    lineHeightMul,
+    align,
+    p,
+    tGlobal,
+    scale,
+    theme,
+    anim = 'word_pop',
+    highlightWord,
+    maxLines = 3,
+    baseColor,
+  } = params;
+
+  ctx.save();
+  ctx.font = font('bold', fontSize);
+  const lines = wrapText(ctx, title, maxW, maxLines);
+  const lineH = fontSize * lineHeightMul;
+  const textColor = baseColor || theme.text;
+  const hlLower = (highlightWord || '').trim().toLowerCase();
+
+  if (anim === 'type_reveal') {
+    const fullStr = lines.join('\n');
+    const totalChars = Math.max(1, fullStr.length);
+    const revealRatio = clamp01(p / 0.34);
+    const shownChars = Math.max(1, Math.round(revealRatio * totalChars));
+    let remaining = shownChars;
+
+    ctx.textBaseline = 'top';
+    ctx.textAlign = align;
+    lines.forEach((line, li) => {
+      if (remaining <= 0) return;
+      const slice = line.slice(0, remaining);
+      remaining -= line.length + 1;
+      const ly = y + li * lineH;
+      const isHighlighted = hlLower && line.toLowerCase().includes(hlLower);
+      ctx.fillStyle = isHighlighted ? theme.primary : textColor;
+      ctx.fillText(slice, x, ly);
+
+      if (revealRatio < 1 && remaining <= 0) {
+        const sw = ctx.measureText(slice).width;
+        const cx = align === 'center' ? x + sw / 2 + 4 * scale : x + sw + 4 * scale;
+        const blink = Math.sin(tGlobal * 14) > -0.2 ? 1 : 0.25;
+        ctx.save();
+        ctx.globalAlpha = blink;
+        ctx.fillStyle = theme.secondary;
+        ctx.fillRect(cx, ly + fontSize * 0.1, 3.2 * scale, fontSize * 0.85);
+        ctx.restore();
+      }
+    });
+    ctx.restore();
+    return lines.length * lineH;
+  }
+
+  if (anim === 'mega_callout') {
+    const enter = easeOutBack(clamp01((p - 0.01) / 0.18));
+    const scalePop = 1.07 - 0.07 * clamp01(enter);
+    ctx.globalAlpha = clamp01(enter * 1.3);
+    ctx.textBaseline = 'top';
+    ctx.textAlign = align;
+    const midY = y + (lines.length * lineH) / 2;
+    ctx.translate(x, midY);
+    ctx.scale(scalePop, scalePop);
+    ctx.translate(-x, -midY);
+
+    lines.forEach((line, li) => {
+      const ly = y + li * lineH;
+      const isHighlighted = hlLower && line.toLowerCase().includes(hlLower);
+      if (isHighlighted && align === 'center') {
+        const lw = ctx.measureText(line).width + 24 * scale;
+        ctx.fillStyle = theme.primary;
+        roundRectPath(ctx, x - lw / 2, ly - 3 * scale, lw, fontSize * 1.15, 10 * scale);
+        ctx.fill();
+        ctx.fillStyle = theme.pillText;
+      } else {
+        ctx.fillStyle = isHighlighted ? theme.primary : textColor;
+      }
+      ctx.fillText(line, x, ly);
+    });
+
+    // Subtle continuously breathing accent underline below the final line
+    const barW = Math.min(maxW * 0.55, Math.max(80 * scale, ctx.measureText(lines[lines.length - 1] || '').width * 0.6)) * easeOutCubic(clamp01(p / 0.22));
+    const bx = align === 'center' ? x - barW / 2 : x;
+    const uy = y + lines.length * lineH + 2 * scale;
+    const sweepPos = 0.5 + 0.45 * Math.sin(tGlobal * 2.4);
+    const g = ctx.createLinearGradient(bx, uy, bx + Math.max(1, barW), uy);
+    g.addColorStop(0, theme.primary);
+    g.addColorStop(sweepPos, theme.secondary);
+    g.addColorStop(1, theme.primary);
+    ctx.fillStyle = g;
+    roundRectPath(ctx, bx, uy, barW, 4 * scale, 2 * scale);
+    ctx.fill();
+
+    ctx.restore();
+    return lines.length * lineH + 8 * scale;
+  }
+
+  if (anim === 'split_slide') {
+    ctx.textBaseline = 'top';
+    ctx.textAlign = align;
+    lines.forEach((line, li) => {
+      const lp = easeOutCubic(clamp01((p - li * 0.05) / 0.16));
+      const dir = li % 2 === 0 ? -1 : 1;
+      const offsetX = (1 - lp) * dir * 28 * scale;
+      ctx.globalAlpha = lp;
+      const ly = y + li * lineH;
+      const isHighlighted = hlLower && line.toLowerCase().includes(hlLower);
+      ctx.fillStyle = isHighlighted ? theme.primary : textColor;
+      ctx.fillText(line, x + offsetX, ly);
+    });
+    ctx.restore();
+    return lines.length * lineH;
+  }
+
+  // Default: 'word_pop' — crisp sequential word entrance with spring bounce
+  const totalWords = Math.max(1, lines.join(' ').split(/\s+/).filter(Boolean).length);
+  let globalWordIdx = 0;
+  ctx.textBaseline = 'top';
+
+  lines.forEach((line, li) => {
+    const words = line.split(/\s+/).filter(Boolean);
+    const lineW = ctx.measureText(line).width;
+    let cursorX = align === 'center' ? x - lineW / 2 : x;
+    const ly = y + li * lineH;
+    const spaceW = ctx.measureText(' ').width;
+
+    words.forEach((word) => {
+      const wDelay = (globalWordIdx / Math.max(3, totalWords)) * 0.18;
+      const wp = easeOutBack(clamp01((p - wDelay) / 0.12));
+      const ww = ctx.measureText(word).width;
+      const isHlWord = hlLower && word.toLowerCase().includes(hlLower);
+
+      ctx.save();
+      ctx.globalAlpha = clamp01(wp * 1.4);
+      const liftY = (1 - clamp01(wp)) * 12 * scale;
+      const s = 0.86 + 0.14 * clamp01(wp);
+      const cx = cursorX + ww / 2;
+      const cy = ly + fontSize * 0.5 + liftY;
+      ctx.translate(cx, cy);
+      ctx.scale(s, s);
+      ctx.translate(-cx, -cy);
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = isHlWord ? theme.primary : textColor;
+      ctx.fillText(word, cursorX, ly + liftY);
+      ctx.restore();
+
+      cursorX += ww + spaceW;
+      globalWordIdx++;
+    });
+  });
+
+  ctx.restore();
+  return lines.length * lineH;
+}
+
 function drawSceneContent(
   ctx: SKRSContext2D,
   scene: CodedScene,
@@ -1574,17 +1922,25 @@ function drawSceneContent(
       curY += drawBadgePill(ctx, scene.badge, tx, curY, p, theme, scale, isLeft);
     }
 
-    const tp = easeOutCubic(clamp01((p - 0.02) / 0.12));
-    ctx.save();
-    ctx.globalAlpha = tp;
     const titleSize = Math.round((isPortrait ? 38 : 40) * scale);
-    ctx.font = font('bold', titleSize);
-    ctx.fillStyle = theme.text;
-    ctx.textAlign = isLeft ? 'left' : 'center';
-    ctx.textBaseline = 'top';
-    const lines = wrapText(ctx, scene.title, textMaxW, 3);
-    lines.forEach((l, i) => ctx.fillText(l, tx, curY + (1 - tp) * 14 * scale + i * titleSize * 1.18));
-    curY += lines.length * titleSize * 1.18 + 14 * scale;
+    ctx.save();
+    curY += drawKineticTitle({
+      ctx,
+      title: scene.title,
+      x: tx,
+      y: curY,
+      maxW: textMaxW,
+      fontSize: titleSize,
+      lineHeightMul: 1.18,
+      align: isLeft ? 'left' : 'center',
+      p,
+      tGlobal,
+      scale,
+      theme,
+      anim: scene.textAnim || 'word_pop',
+      highlightWord: scene.highlight,
+    });
+    curY += 12 * scale;
 
     if (scene.highlight) {
       ctx.font = font('bold', 16 * scale);
@@ -1682,19 +2038,25 @@ function drawSceneContent(
       curY += drawBadgePill(ctx, scene.badge, cx, curY, p, theme, scale, isLeft);
     }
 
-    const tp = easeOutCubic(clamp01((p - 0.02) / 0.12));
-    ctx.save();
-    ctx.globalAlpha = tp;
     const titleSize = Math.round((isPortrait ? 44 : 48) * scale);
-    ctx.font = font('bold', titleSize);
-    ctx.fillStyle = theme.text;
-    ctx.textAlign = isLeft ? 'left' : 'center';
-    ctx.textBaseline = 'top';
-    const lines = wrapText(ctx, scene.title, maxW, 3);
-    lines.forEach((line, i) => {
-      ctx.fillText(line, cx, curY + (1 - tp) * 16 * scale + i * titleSize * 1.18);
+    ctx.save();
+    curY += drawKineticTitle({
+      ctx,
+      title: scene.title,
+      x: cx,
+      y: curY,
+      maxW,
+      fontSize: titleSize,
+      lineHeightMul: 1.18,
+      align: isLeft ? 'left' : 'center',
+      p,
+      tGlobal,
+      scale,
+      theme,
+      anim: scene.textAnim || 'mega_callout',
+      highlightWord: scene.highlight,
     });
-    curY += lines.length * titleSize * 1.18 + 14 * scale;
+    curY += 10 * scale;
 
     const barW = Math.min(180 * scale, maxW * 0.45) * easeOutQuart(clamp01((p - 0.04) / 0.14));
     const bx = isLeft ? cx : w / 2 - barW / 2;
@@ -1796,13 +2158,23 @@ function drawSceneContent(
     }
 
     const titleSize = Math.round((isPortrait ? 32 : 34) * scale);
-    ctx.font = font('bold', titleSize);
-    ctx.fillStyle = theme.text;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
-    const titleLines = wrapText(ctx, scene.title, txtW, 3);
-    titleLines.forEach((l, i) => ctx.fillText(l, txtX, curY + i * titleSize * 1.2));
-    curY += titleLines.length * titleSize * 1.2 + 12 * scale;
+    curY += drawKineticTitle({
+      ctx,
+      title: scene.title,
+      x: txtX,
+      y: curY,
+      maxW: txtW,
+      fontSize: titleSize,
+      lineHeightMul: 1.2,
+      align: 'left',
+      p,
+      tGlobal,
+      scale,
+      theme,
+      anim: scene.textAnim || 'split_slide',
+      highlightWord: scene.highlight,
+    });
+    curY += 12 * scale;
 
     if (scene.highlight) {
       ctx.font = font('bold', 15 * scale);
@@ -2080,18 +2452,26 @@ function drawSceneContent(
   }
 
   ctx.save();
-  const tp = easeOutCubic(clamp01((p - 0.02) / 0.12));
-  ctx.globalAlpha = tp;
   const hSize = Math.round((scene.type === 'story_endcard' ? 40 : 32) * scale);
-  ctx.font = font('bold', hSize);
-  ctx.fillStyle = theme.text;
-  ctx.textAlign = scene.type === 'news_broadcast' ? 'left' : 'center';
-  ctx.textBaseline = 'top';
-  const hLines = wrapText(ctx, scene.title, maxW, 3);
-  hLines.forEach((l, i) => {
-    ctx.fillText(l, scene.type === 'news_broadcast' ? padX : w / 2, contentTopY + i * hSize * 1.2);
+  const hAlign = scene.type === 'news_broadcast' ? 'left' : 'center';
+  const hX = scene.type === 'news_broadcast' ? padX : w / 2;
+  contentTopY += drawKineticTitle({
+    ctx,
+    title: scene.title,
+    x: hX,
+    y: contentTopY,
+    maxW,
+    fontSize: hSize,
+    lineHeightMul: 1.2,
+    align: hAlign,
+    p,
+    tGlobal,
+    scale,
+    theme,
+    anim: scene.textAnim || 'word_pop',
+    highlightWord: scene.highlight,
   });
-  contentTopY += hLines.length * hSize * 1.2 + 16 * scale;
+  contentTopY += 14 * scale;
   ctx.restore();
 
   const availH = h * 0.80 - contentTopY;
@@ -2370,6 +2750,7 @@ function drawSceneContent(
       roundRectPath(ctx, padX, curY, maxW, boxH, 20 * scale);
       ctx.fill();
       ctx.stroke();
+      drawCardSheen(ctx, padX, curY, maxW, boxH, 20 * scale, tGlobal, theme);
 
       ctx.fillStyle = theme.text;
       ctx.textAlign = scene.type === 'news_broadcast' ? 'left' : 'center';
@@ -2464,12 +2845,15 @@ function drawOverlays(
   w: number,
   h: number,
   globalProgress: number,
+  sceneProgress: number,
   tGlobal: number,
   caption: string | undefined,
   hasAudio: boolean,
   theme: ThemePalette
 ): void {
   const scale = Math.min(w, h) / 720;
+
+  drawHudCornerTicks(ctx, w, h, tGlobal, scale, theme);
 
   ctx.fillStyle = theme.isLight ? 'rgba(15,23,42,0.10)' : 'rgba(255,255,255,0.14)';
   ctx.fillRect(0, 0, w, 4 * scale);
@@ -2504,16 +2888,18 @@ function drawOverlays(
     ctx.restore();
   }
 
+  // Dynamic Karaoke Word-by-Word Highlighted Subtitles
   if (caption && caption.trim()) {
     ctx.save();
     const maxW = w * 0.88;
     const subSize = Math.round(16 * scale);
     ctx.font = font('bold', subSize);
-    const lines = wrapText(ctx, caption, maxW - 38 * scale, 3);
+    const lines = wrapText(ctx, caption, maxW - 44 * scale, 3);
     if (lines.length > 0) {
-      const boxH = lines.length * subSize * 1.34 + 20 * scale;
+      const lineH = subSize * 1.38;
+      const boxH = lines.length * lineH + 20 * scale;
       const longestW = Math.max(...lines.map((l) => ctx.measureText(l).width));
-      const boxW = Math.min(maxW, longestW + 42 * scale);
+      const boxW = Math.min(maxW, longestW + 48 * scale);
       const bx = w / 2 - boxW / 2;
       const by = h - boxH - 22 * scale;
 
@@ -2524,11 +2910,46 @@ function drawOverlays(
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = theme.subtitleText;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'top';
-      lines.forEach((line, i) => {
-        ctx.fillText(line, w / 2, by + 11 * scale + i * subSize * 1.34);
+      const totalWords = Math.max(1, lines.join(' ').split(/\s+/).filter(Boolean).length);
+      const activeWordIdx = Math.min(
+        totalWords - 1,
+        Math.floor(clamp01(sceneProgress * 1.12) * totalWords)
+      );
+
+      let wCursor = 0;
+      const spaceW = ctx.measureText(' ').width;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+
+      lines.forEach((line, li) => {
+        const words = line.split(/\s+/).filter(Boolean);
+        const lineW = ctx.measureText(line).width;
+        let wx = w / 2 - lineW / 2;
+        const wy = by + 10 * scale + li * lineH + lineH * 0.46;
+
+        words.forEach((word) => {
+          const ww = ctx.measureText(word).width;
+          if (wCursor === activeWordIdx) {
+            ctx.fillStyle = theme.primary;
+            roundRectPath(
+              ctx,
+              wx - 5 * scale,
+              wy - subSize * 0.62,
+              ww + 10 * scale,
+              subSize * 1.24,
+              6 * scale
+            );
+            ctx.fill();
+            ctx.fillStyle = theme.pillText;
+          } else if (wCursor < activeWordIdx) {
+            ctx.fillStyle = theme.subtitleText;
+          } else {
+            ctx.fillStyle = 'rgba(226, 232, 240, 0.62)';
+          }
+          ctx.fillText(word, wx, wy);
+          wx += ww + spaceW;
+          wCursor++;
+        });
       });
     }
     ctx.restore();
@@ -2547,6 +2968,7 @@ export async function generateCodedMotionVideo(params: {
   factCount?: number;
   wantsEmoji?: boolean;
   wants3D?: boolean;
+  wantsSimple?: boolean;
   videoDir: string;
   onProgress?: (progress: number, stage: string) => void;
 }): Promise<{
@@ -2570,6 +2992,7 @@ export async function generateCodedMotionVideo(params: {
     factCount,
     wantsEmoji,
     wants3D,
+    wantsSimple,
     videoDir,
     onProgress,
   } = params;
@@ -2587,6 +3010,7 @@ export async function generateCodedMotionVideo(params: {
     factCount,
     wantsEmoji,
     wants3D,
+    wantsSimple,
   });
   const theme = THEMES[plan.theme] || THEMES['ocean-deep'];
 
@@ -2696,22 +3120,42 @@ export async function generateCodedMotionVideo(params: {
         bgImg
       );
 
-      // Apply scene transition transform (fade / slide-left / slide-up / zoom-in)
-      const transDur = Math.min(0.28, sceneDur * 0.14);
-      const enterT = easeOutCubic(clamp01(sceneElapsed / transDur));
-      const exitAlpha = clamp01((sceneDur - sceneElapsed) / transDur);
+      // Dual-Scene Cross-Transition (zero blank gap between scenes!)
+      const transDur = Math.min(0.32, sceneDur * 0.16);
+      const transRaw = clamp01(sceneElapsed / transDur);
+      const enterT = easeOutCubic(transRaw);
       const trans = active.scene.transition || 'fade';
 
+      if (active.idx > 0 && transRaw < 1) {
+        const prev = boundaries[active.idx - 1];
+        const prevBgImg = bgImages.get(prev.idx) || bgImages.get(0);
+        const outAlpha = clamp01(1 - enterT);
+        ctx.save();
+        ctx.globalAlpha = outAlpha;
+        if (trans === 'slide-left') {
+          ctx.translate(-enterT * outW * 0.18, 0);
+        } else if (trans === 'slide-up') {
+          ctx.translate(0, -enterT * outH * 0.12);
+        } else if (trans === 'zoom-in') {
+          const sOut = 1 + 0.06 * enterT;
+          ctx.translate(outW / 2, outH / 2);
+          ctx.scale(sOut, sOut);
+          ctx.translate(-outW / 2, -outH / 2);
+        }
+        drawSceneContent(ctx, prev.scene, outW, outH, 0.98, tSec, theme, prevBgImg);
+        ctx.restore();
+      }
+
       ctx.save();
-      ctx.globalAlpha = Math.min(enterT, exitAlpha);
-      if (trans === 'slide-left' && enterT < 1) {
-        ctx.translate((1 - enterT) * outW * 0.16, 0);
-      } else if (trans === 'slide-up' && enterT < 1) {
-        ctx.translate(0, (1 - enterT) * outH * 0.10);
-      } else if (trans === 'zoom-in' && enterT < 1) {
-        const s = 0.94 + 0.06 * enterT;
+      ctx.globalAlpha = active.idx === 0 ? 1 : enterT;
+      if (active.idx > 0 && trans === 'slide-left' && enterT < 1) {
+        ctx.translate((1 - enterT) * outW * 0.18, 0);
+      } else if (active.idx > 0 && trans === 'slide-up' && enterT < 1) {
+        ctx.translate(0, (1 - enterT) * outH * 0.12);
+      } else if (active.idx > 0 && trans === 'zoom-in' && enterT < 1) {
+        const sIn = 0.94 + 0.06 * enterT;
         ctx.translate(outW / 2, outH / 2);
-        ctx.scale(s, s);
+        ctx.scale(sIn, sIn);
         ctx.translate(-outW / 2, -outH / 2);
       }
 
@@ -2723,6 +3167,7 @@ export async function generateCodedMotionVideo(params: {
         outW,
         outH,
         frameIdx / Math.max(1, totalFrames - 1),
+        sceneProgress,
         tSec,
         active.scene.narration || active.scene.subtitle,
         hasAudio,

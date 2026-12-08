@@ -15,6 +15,7 @@ export interface ParsedVideoDirectives {
   factCount?: number;
   wantsEmoji?: boolean;
   wants3D?: boolean;
+  wantsSimple?: boolean;
 }
 
 const UZ_RU_VIDEO_MAP: Record<string, string> = {
@@ -179,6 +180,7 @@ export function parseVideoPromptDirectives(
   }
   const wantsEmoji = /(?:emoji|emodzi|emojilar|stiker|sticker|смайл|эмодзи)/i.test(rawInput);
   const wants3D = /(?:\b3d\b|three\.?js|3d\s*animat\w*|3d\s*obyekt\w*|3d\s*object\w*|3d\s*grafik\w*)/i.test(rawInput);
+  const wantsSimple = /(?:oddiy\s*bo['ʻ‘’]?lsin|juda\s*oddiy|sodda\s*bo['ʻ‘’]?lsin|ortiqcha\s*bezaksiz|\bsimple\b|\bminimalist\b|попроще|простой\s*стиль)/i.test(rawInput);
 
   // 9. Detect explicit mode hints (Coded Motion Graphics vs AI Cinema)
   const motionHintRegex = /(?:\b3d\b|three\.?js|kod\s*(?:li|da|orqali)?\s*animat\w*|code\s*animation|coded\s*video|motion\s*(?:graphics|code|video)|remotion|infografika|infographic|grafik|chart|diagramma|statistika|prezentatsiya|slayd|slide|explainer|taqdimot|fakt\w*|fact\w*|emoji\w*|animat[oi]+n\w*|reklama|promo|taqqosla\w*|\bvs\b|versus|quiz|savol[- ]?javob|motivatsi\w*|iqtibos|quote|yangilik\w*|breaking\s*news|news\s*video|анимация\s*кодом|инфографика|презентация|слайд|реклама|сравнение)/i;
@@ -209,6 +211,7 @@ export function parseVideoPromptDirectives(
     factCount,
     wantsEmoji,
     wants3D,
+    wantsSimple,
   };
 }
 

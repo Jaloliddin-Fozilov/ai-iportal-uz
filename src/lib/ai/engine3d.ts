@@ -10,7 +10,16 @@ export type Object3DKind =
   | 'crystal_cluster'
   | 'city_blocks'
   | 'rocket_craft'
-  | 'cube_matrix';
+  | 'cube_matrix'
+  | 'smartphone_3d'
+  | 'laptop_3d'
+  | 'coin_stack'
+  | 'trophy_cup'
+  | 'brain_neural'
+  | 'heart_pulse'
+  | 'hourglass_3d'
+  | 'coffee_cup'
+  | 'compass_star';
 
 export interface Palette3D {
   primary: string;
@@ -195,6 +204,11 @@ function getGeometries() {
     cone: new THREE.ConeGeometry(0.45, 0.9, 12),
     cylinder: new THREE.CylinderGeometry(0.45, 0.52, 1.35, 12),
     fin: new THREE.BoxGeometry(0.10, 0.55, 0.45),
+    coinDisc: new THREE.CylinderGeometry(1.05, 1.05, 0.22, 24),
+    cupCone: new THREE.CylinderGeometry(0.75, 0.42, 0.95, 16),
+    saucer: new THREE.CylinderGeometry(1.12, 0.72, 0.14, 20),
+    torusSmall: new THREE.TorusGeometry(0.55, 0.05, 8, 28),
+    dodeca: new THREE.DodecahedronGeometry(0.95, 0),
   };
   return geoCache;
 }
@@ -375,6 +389,115 @@ export function render3DSceneObject(
       const finMat = new THREE.Matrix4().multiplyMatrices(rootMat, finLocal);
       projectGeometryToDrawables(g.fin, finMat, centerX, centerY, fovScale, secRgb, accRgb, drawables);
     }
+  } else if (objectKind === 'smartphone_3d') {
+    const rootMat = buildTransform(0, Math.sin(timeSec * 2.2) * 0.08, 0, 0.18, Math.sin(timeSec * 0.85) * 0.55 - 0.25, -0.06, 1.0);
+    // Phone chassis + luminous screen + floating notification tiles
+    const bodyMat = new THREE.Matrix4().multiplyMatrices(rootMat, buildTransform(0, 0, 0, 0, 0, 0, 1.15, 2.15, 0.16));
+    const scrMat = new THREE.Matrix4().multiplyMatrices(rootMat, buildTransform(0, 0, 0.09, 0, 0, 0, 1.02, 1.98, 0.04));
+    const camBar = new THREE.Matrix4().multiplyMatrices(rootMat, buildTransform(-0.26, 0.76, -0.1, 0, 0, 0, 0.46, 0.34, 0.05));
+    const floatCard = new THREE.Matrix4().multiplyMatrices(rootMat, buildTransform(0.68, 0.35 + Math.sin(timeSec * 3) * 0.1, 0.38, 0, -0.2, 0, 0.78, 0.34, 0.06));
+    projectGeometryToDrawables(g.box, bodyMat, centerX, centerY, fovScale, [36, 44, 62], secRgb, drawables, { wireAlpha: 0.45 });
+    projectGeometryToDrawables(g.box, scrMat, centerX, centerY, fovScale, primRgb, accRgb, drawables, { fillAlpha: 0.92 });
+    projectGeometryToDrawables(g.box, camBar, centerX, centerY, fovScale, [20, 24, 34], primRgb, drawables);
+    projectGeometryToDrawables(g.box, floatCard, centerX, centerY, fovScale, secRgb, accRgb, drawables, { fillAlpha: 0.9 });
+  } else if (objectKind === 'laptop_3d') {
+    const rootMat = buildTransform(0, -0.1, 0, 0.42, Math.sin(timeSec * 0.7) * 0.48 - 0.35, 0, 0.95);
+    const baseMat = new THREE.Matrix4().multiplyMatrices(rootMat, buildTransform(0, -0.35, 0.35, 0, 0, 0, 2.2, 0.10, 1.45));
+    const lidMat = new THREE.Matrix4().multiplyMatrices(rootMat, buildTransform(0, 0.35, -0.45, -0.25, 0, 0, 2.2, 1.45, 0.08));
+    const scrMat = new THREE.Matrix4().multiplyMatrices(rootMat, buildTransform(0, 0.35, -0.40, -0.25, 0, 0, 2.0, 1.28, 0.04));
+    projectGeometryToDrawables(g.box, baseMat, centerX, centerY, fovScale, [70, 82, 102], secRgb, drawables);
+    projectGeometryToDrawables(g.box, lidMat, centerX, centerY, fovScale, [42, 50, 68], primRgb, drawables);
+    projectGeometryToDrawables(g.box, scrMat, centerX, centerY, fovScale, primRgb, accRgb, drawables, { fillAlpha: 0.95 });
+  } else if (objectKind === 'coin_stack') {
+    const spin = timeSec * 1.3;
+    const coinPositions: [number, number, number, number][] = [
+      [0, 0.15, 0, 1.05],
+      [-1.15, -0.55, 0.3, 0.55],
+      [1.15, 0.55, -0.3, 0.55],
+    ];
+    coinPositions.forEach(([cx, cy, cz, sc], idx) => {
+      const m = buildTransform(cx, cy + Math.sin(timeSec * 2.2 + idx) * 0.1, cz, Math.PI / 2 - 0.25, spin + idx, 0.2, sc);
+      projectGeometryToDrawables(g.coinDisc, m, centerX, centerY, fovScale, idx === 0 ? [245, 188, 42] : primRgb, accRgb, drawables, { wireAlpha: 0.35 });
+    });
+    const mRing = buildTransform(0, 0.15, 0, 1.15, 0.3, timeSec * 0.8, 0.98);
+    projectGeometryToDrawables(g.ringBig, mRing, centerX, centerY, fovScale, secRgb, accRgb, drawables);
+  } else if (objectKind === 'trophy_cup') {
+    const hover = Math.sin(timeSec * 2.2) * 0.08;
+    const rootMat = buildTransform(0, hover, 0, 0.22, timeSec * 0.85, 0, 0.95);
+    const baseM = new THREE.Matrix4().multiplyMatrices(rootMat, buildTransform(0, -1.0, 0, 0, 0, 0, 0.95, 0.32, 0.95));
+    const stemM = new THREE.Matrix4().multiplyMatrices(rootMat, buildTransform(0, -0.5, 0, 0, 0, 0, 0.32, 0.65, 0.32));
+    const cupM = new THREE.Matrix4().multiplyMatrices(rootMat, buildTransform(0, 0.3, 0, 0, 0, 0, 1.15, 1.05, 1.15));
+    const gemM = new THREE.Matrix4().multiplyMatrices(rootMat, buildTransform(0, 1.25 + hover, 0, timeSec, timeSec * 1.4, 0, 0.38));
+    projectGeometryToDrawables(g.box, baseM, centerX, centerY, fovScale, [52, 60, 82], secRgb, drawables);
+    projectGeometryToDrawables(g.cylinder, stemM, centerX, centerY, fovScale, [234, 179, 8], accRgb, drawables);
+    projectGeometryToDrawables(g.cupCone, cupM, centerX, centerY, fovScale, [245, 192, 42], accRgb, drawables, { wireAlpha: 0.3 });
+    projectGeometryToDrawables(g.octa, gemM, centerX, centerY, fovScale, primRgb, accRgb, drawables);
+  } else if (objectKind === 'brain_neural') {
+    const rotMat = buildTransform(0, 0, 0, 0.2, timeSec * 0.65, 0.1, 1.0);
+    projectGeometryToDrawables(g.dodeca, rotMat, centerX, centerY, fovScale, primRgb, secRgb, drawables, {
+      wireOnly: true,
+      wireAlpha: 0.45,
+      cullBackfaces: false,
+    });
+    const nodeCount = 14;
+    for (let i = 0; i < nodeCount; i++) {
+      const phi = Math.acos(1 - (2 * (i + 0.5)) / nodeCount);
+      const theta = Math.PI * (1 + Math.sqrt(5)) * i + timeSec * 0.6;
+      const rad = 1.08 + 0.16 * Math.sin(timeSec * 3 + i);
+      const v = new THREE.Vector3(
+        Math.sin(phi) * Math.cos(theta) * rad,
+        Math.cos(phi) * rad,
+        Math.sin(phi) * Math.sin(theta) * rad
+      ).applyMatrix4(rotMat);
+      const mNode = buildTransform(v.x, v.y, v.z, 0, 0, 0, 0.85);
+      projectGeometryToDrawables(g.moon, mNode, centerX, centerY, fovScale, i % 2 === 0 ? secRgb : accRgb, primRgb, drawables);
+    }
+  } else if (objectKind === 'heart_pulse') {
+    const beat = 1.0 + 0.14 * Math.pow(Math.max(0, Math.sin(timeSec * 4.2)), 4);
+    const rootMat = buildTransform(0, 0, 0, 0.15, timeSec * 0.75, 0, beat);
+    const leftLobe = new THREE.Matrix4().multiplyMatrices(rootMat, buildTransform(-0.48, 0.32, 0, 0, 0, 0, 0.62));
+    const rightLobe = new THREE.Matrix4().multiplyMatrices(rootMat, buildTransform(0.48, 0.32, 0, 0, 0, 0, 0.62));
+    const tipCone = new THREE.Matrix4().multiplyMatrices(rootMat, buildTransform(0, -0.45, 0, Math.PI, 0, 0, 1.85, 1.35, 1.25));
+    projectGeometryToDrawables(g.sphere, leftLobe, centerX, centerY, fovScale, [239, 68, 68], secRgb, drawables);
+    projectGeometryToDrawables(g.sphere, rightLobe, centerX, centerY, fovScale, [239, 68, 68], secRgb, drawables);
+    projectGeometryToDrawables(g.cone, tipCone, centerX, centerY, fovScale, [220, 38, 38], accRgb, drawables);
+    const pulseRing = buildTransform(0, 0, -0.3, 0.2, 0, timeSec, 1.0 + ((timeSec * 0.7) % 1) * 0.45);
+    projectGeometryToDrawables(g.ringBig, pulseRing, centerX, centerY, fovScale, secRgb, accRgb, drawables, {
+      wireOnly: true,
+      wireAlpha: 0.4,
+      cullBackfaces: false,
+    });
+  } else if (objectKind === 'hourglass_3d') {
+    const rootMat = buildTransform(0, 0, 0, 0.24, timeSec * 0.65, Math.sin(timeSec) * 0.08, 0.95);
+    const topCone = new THREE.Matrix4().multiplyMatrices(rootMat, buildTransform(0, 0.48, 0, Math.PI, 0, 0, 1.45, 1.05, 1.45));
+    const botCone = new THREE.Matrix4().multiplyMatrices(rootMat, buildTransform(0, -0.48, 0, 0, 0, 0, 1.45, 1.05, 1.45));
+    const capTop = new THREE.Matrix4().multiplyMatrices(rootMat, buildTransform(0, 1.02, 0, 0, 0, 0, 0.72, 0.65, 0.72));
+    const capBot = new THREE.Matrix4().multiplyMatrices(rootMat, buildTransform(0, -1.02, 0, 0, 0, 0, 0.72, 0.65, 0.72));
+    projectGeometryToDrawables(g.cone, topCone, centerX, centerY, fovScale, primRgb, accRgb, drawables, { fillAlpha: 0.62, wireAlpha: 0.55 });
+    projectGeometryToDrawables(g.cone, botCone, centerX, centerY, fovScale, secRgb, accRgb, drawables, { fillAlpha: 0.72, wireAlpha: 0.55 });
+    projectGeometryToDrawables(g.coinDisc, capTop, centerX, centerY, fovScale, [234, 179, 8], accRgb, drawables);
+    projectGeometryToDrawables(g.coinDisc, capBot, centerX, centerY, fovScale, [234, 179, 8], accRgb, drawables);
+  } else if (objectKind === 'coffee_cup') {
+    const rootMat = buildTransform(0, -0.1, 0, 0.34, timeSec * 0.65, 0, 1.0);
+    const saucerM = new THREE.Matrix4().multiplyMatrices(rootMat, buildTransform(0, -0.62, 0, 0, 0, 0, 1.05));
+    const cupM = new THREE.Matrix4().multiplyMatrices(rootMat, buildTransform(0, -0.05, 0, 0, 0, 0, 1.05));
+    const handleM = new THREE.Matrix4().multiplyMatrices(rootMat, buildTransform(0.75, -0.02, 0, 0, 0, -Math.PI / 2, 0.55));
+    projectGeometryToDrawables(g.saucer, saucerM, centerX, centerY, fovScale, [242, 236, 228], secRgb, drawables);
+    projectGeometryToDrawables(g.cupCone, cupM, centerX, centerY, fovScale, primRgb, accRgb, drawables);
+    projectGeometryToDrawables(g.torusSmall, handleM, centerX, centerY, fovScale, accRgb, primRgb, drawables);
+    for (let s = 0; s < 3; s++) {
+      const sy = 0.65 + ((timeSec * 0.7 + s * 0.33) % 1) * 0.85;
+      const sx = Math.sin(timeSec * 3 + s) * 0.18;
+      const steamM = buildTransform(sx, sy, 0, 0, timeSec + s, 0, 0.75);
+      projectGeometryToDrawables(g.moon, steamM, centerX, centerY, fovScale, accRgb, secRgb, drawables, { fillAlpha: 0.45 });
+    }
+  } else if (objectKind === 'compass_star') {
+    const ring1 = buildTransform(0, 0, 0, 0.35 + Math.sin(timeSec) * 0.2, timeSec * 0.75, 0, 0.95);
+    const ring2 = buildTransform(0, 0, 0, 1.25, timeSec * -0.9, 0.4, 0.76);
+    const needle = buildTransform(0, 0, 0, 0.25, timeSec * 1.4, Math.PI / 2, 0.45, 1.65, 0.45);
+    projectGeometryToDrawables(g.ringBig, ring1, centerX, centerY, fovScale, primRgb, accRgb, drawables);
+    projectGeometryToDrawables(g.ringBig, ring2, centerX, centerY, fovScale, secRgb, accRgb, drawables);
+    projectGeometryToDrawables(g.octa, needle, centerX, centerY, fovScale, accRgb, primRgb, drawables);
   } else {
     // cube_matrix
     const rootMat = buildTransform(0, 0, 0, timeSec * 0.4, timeSec * 0.65, 0.15, 0.92);
@@ -453,6 +576,11 @@ export function render3DSceneObject(
         ctx.lineWidth = item.lineWidth || 0.8;
         ctx.stroke();
       }
+    } else if (item.kind === 'dot') {
+      ctx.fillStyle = item.dFill || palette.accent;
+      ctx.beginPath();
+      ctx.arc(item.dx!, item.dy!, item.dr || 3, 0, Math.PI * 2);
+      ctx.fill();
     } else if (item.kind === 'emoji' && item.emoji) {
       ctx.save();
       ctx.globalAlpha = alpha * (item.eAlpha ?? 0.9);
