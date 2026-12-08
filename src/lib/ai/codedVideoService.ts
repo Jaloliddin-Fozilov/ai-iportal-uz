@@ -1825,8 +1825,13 @@ function drawKineticStatRing(
   ctx.arc(cx + Math.cos(orbAng) * (radius + 14 * scale), cy + Math.sin(orbAng) * (radius + 14 * scale), 4.5 * scale, 0, Math.PI * 2);
   ctx.fill();
 
+  let fs = Math.round(radius * 0.52);
+  ctx.font = font('bold', fs);
+  while (fs > 14 * scale && ctx.measureText(statValue).width > radius * 1.48) {
+    fs = Math.round(fs * 0.86);
+    ctx.font = font('bold', fs);
+  }
   ctx.fillStyle = theme.text;
-  ctx.font = font('bold', Math.round(radius * 0.56));
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(statValue, cx, cy);
@@ -2722,7 +2727,7 @@ function drawSceneContent(
           { label: 'Phase 2', value: 72, display: '72%' },
           { label: 'Phase 3', value: 94, display: '94%' },
         ];
-    const boxH = Math.min(availH * 0.88, 350 * scale);
+    const boxH = Math.min(availH * 0.90, 410 * scale);
     const boxY = contentTopY + Math.max(8 * scale, (availH - boxH) / 2);
 
     ctx.save();
@@ -2790,7 +2795,7 @@ function drawSceneContent(
       const is3DBars = scene.chartStyle === 'bars3d';
       const innerPadX = 34 * scale;
       const plotW = maxW - innerPadX * 2;
-      const plotH = boxH - 96 * scale;
+      const plotH = boxH - 114 * scale;
       const baselineY = boxY + 42 * scale + plotH;
       const barGap = (is3DBars ? 24 : 18) * scale;
       const bw = Math.min((is3DBars ? 66 : 78) * scale, (plotW - barGap * (bars.length - 1)) / bars.length);
@@ -2830,9 +2835,13 @@ function drawSceneContent(
         ctx.fillText(b.display || `${Math.round(b.value * rp)}`, bx + bw / 2 + (is3DBars ? 6 * scale : 0), by - (is3DBars ? 14 : 6) * scale);
 
         ctx.fillStyle = theme.mutedText;
-        ctx.font = font('bold', 14 * scale);
+        const lblSize = Math.round(12 * scale);
+        ctx.font = font('bold', lblSize);
         ctx.textBaseline = 'top';
-        ctx.fillText(b.label, bx + bw / 2, baselineY + 10 * scale);
+        const lblLines = wrapText(ctx, b.label, bw + barGap * 0.72, 2);
+        lblLines.forEach((ll, li) => {
+          ctx.fillText(ll, bx + bw / 2, baselineY + 10 * scale + li * lblSize * 1.28);
+        });
       });
     }
     ctx.restore();
@@ -2950,8 +2959,8 @@ function drawSceneContent(
         }
         ctx.restore();
       } else {
-        const displayStat = scene.statValue || scene.highlight || '✦';
-        drawKineticStatRing(ctx, displayStat.slice(0, 8), w / 2, curY + stageH / 2, stageH * 0.42, p, tGlobal, scale, theme);
+        const displayStat = scene.statValue || scene.emoji || '✨';
+        drawKineticStatRing(ctx, displayStat, w / 2, curY + stageH / 2, stageH * 0.42, p, tGlobal, scale, theme);
       }
       curY += stageH + 22 * scale;
     }
@@ -2975,12 +2984,42 @@ function drawSceneContent(
       curY += ph + 16 * scale;
     }
 
-    const bodyText = scene.bullets && scene.bullets.length > 0 ? scene.bullets.join('\n') : scene.subtitle || '';
-    if (bodyText) {
+    if (scene.bullets && scene.bullets.length > 0) {
+      const bGap = 12 * scale;
+      const rowH = 56 * scale;
+      const fSize = Math.round(19 * scale);
+      scene.bullets.slice(0, 3).forEach((bTxt, bIdx) => {
+        const bp = easeOutCubic(clamp01((p - 0.05 - bIdx * 0.07) / 0.16));
+        const ry = curY + bIdx * (rowH + bGap);
+        ctx.save();
+        ctx.globalAlpha = bp;
+        ctx.fillStyle = theme.cardBg;
+        ctx.strokeStyle = theme.cardBorder;
+        ctx.lineWidth = 1.8 * scale;
+        roundRectPath(ctx, padX, ry, maxW, rowH, 16 * scale);
+        ctx.fill();
+        ctx.stroke();
+        drawCardSheen(ctx, padX, ry, maxW, rowH, 16 * scale, tGlobal, theme);
+
+        ctx.fillStyle = bIdx % 2 === 0 ? theme.primary : theme.secondary;
+        ctx.beginPath();
+        ctx.arc(padX + 24 * scale, ry + rowH / 2, 5.5 * scale, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = theme.text;
+        ctx.font = font('bold', fSize);
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        const lines = wrapText(ctx, bTxt, maxW - 56 * scale, 1);
+        ctx.fillText(lines[0] || bTxt, padX + 42 * scale, ry + rowH / 2);
+        ctx.restore();
+      });
+      curY += scene.bullets.slice(0, 3).length * (rowH + bGap) + 6 * scale;
+    } else if (scene.subtitle) {
       const fSize = Math.round(21 * scale);
       ctx.font = font('normal', fSize);
-      const lines = wrapText(ctx, bodyText.replace(/\n/g, ' • '), maxW - 44 * scale, 4);
-      const boxH = Math.max(84 * scale, lines.length * fSize * 1.42 + 34 * scale);
+      const lines = wrapText(ctx, scene.subtitle, maxW - 44 * scale, 4);
+      const boxH = Math.max(96 * scale, lines.length * fSize * 1.42 + 40 * scale);
       const slideP = easeOutCubic(clamp01((p - 0.05) / 0.14));
 
       ctx.save();
@@ -2997,7 +3036,7 @@ function drawSceneContent(
       ctx.textAlign = scene.type === 'news_broadcast' ? 'left' : 'center';
       ctx.textBaseline = 'top';
       lines.forEach((l, i) => {
-        ctx.fillText(l, scene.type === 'news_broadcast' ? padX + 22 * scale : w / 2, curY + 18 * scale + i * fSize * 1.42);
+        ctx.fillText(l, scene.type === 'news_broadcast' ? padX + 22 * scale : w / 2, curY + 20 * scale + i * fSize * 1.42);
       });
       ctx.restore();
       curY += boxH + 14 * scale;
