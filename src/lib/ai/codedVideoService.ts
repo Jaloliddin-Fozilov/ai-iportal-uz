@@ -1035,11 +1035,15 @@ RULES:
               ? s.chartStyle
               : 'bars',
           bars: Array.isArray(s.bars)
-            ? s.bars.slice(0, 5).map((b: any) => ({
-                label: String(b?.label || 'Item').slice(0, 16),
-                value: Math.max(8, Math.min(100, Number(b?.value) || 50)),
-                display: typeof b?.display === 'string' ? b.display.slice(0, 12) : undefined,
-              }))
+            ? s.bars.slice(0, 5).map((b: any) => {
+                const v = Math.max(8, Math.min(100, Number(b?.value) || 50));
+                const rawDisp = typeof b?.display === 'string' ? b.display.trim().slice(0, 12) : '';
+                return {
+                  label: String(b?.label || 'Item').slice(0, 20),
+                  value: v,
+                  display: /\d/.test(rawDisp) ? rawDisp : `${Math.round(v)}%`,
+                };
+              })
             : undefined,
           bentoItems: Array.isArray(s.bentoItems)
             ? s.bentoItems.slice(0, 4).map((bi: any) => ({
@@ -1049,7 +1053,9 @@ RULES:
                 note: typeof bi?.note === 'string' ? bi.note.slice(0, 28) : undefined,
               }))
             : undefined,
-          steps: Array.isArray(s.steps) ? s.steps.slice(0, 4).map((x: any) => String(x).slice(0, 66)) : undefined,
+          steps: Array.isArray(s.steps)
+            ? s.steps.slice(0, 4).map((x: any) => String(x).replace(/^\s*(?:0?\d+[.)\-:]|\u2022)\s*/, '').slice(0, 66))
+            : undefined,
           codeLines: Array.isArray(s.codeLines) ? s.codeLines.slice(0, 5).map((x: any) => String(x).slice(0, 58)) : undefined,
           codeFilename: typeof s.codeFilename === 'string' ? s.codeFilename.slice(0, 24) : undefined,
           leftTitle: typeof s.leftTitle === 'string' ? s.leftTitle.slice(0, 24) : undefined,
@@ -2096,6 +2102,8 @@ function drawSceneContent(
       const subSize = Math.round(21 * scale);
       ctx.font = font('normal', subSize);
       ctx.fillStyle = theme.mutedText;
+      ctx.textAlign = isLeft ? 'left' : 'center';
+      ctx.textBaseline = 'top';
       const subLines = wrapText(ctx, scene.subtitle, maxW * 0.94, 3);
       subLines.forEach((l, i) => ctx.fillText(l, cx, curY + i * subSize * 1.36));
     }
