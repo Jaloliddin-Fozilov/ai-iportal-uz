@@ -12,10 +12,18 @@ import {
   drawPerspectiveFloor3D,
   type Object3DKind,
 } from './engine3d';
+import {
+  renderStudioDraftOrConstruct,
+  renderStudioArchReveal,
+  renderStudioDeviceShowcase,
+  inferStudioMarkFromTopic,
+  type StudioMarkKind,
+} from './studioMotionEngine';
 
-export type { Object3DKind };
+export type { Object3DKind, StudioMarkKind };
 
 export type CodedThemeId =
+  | 'studio-alabaster'
   | 'clean-minimal-light'
   | 'mint-studio-light'
   | 'editorial-noir'
@@ -32,6 +40,10 @@ export type CodedTransition = 'fade' | 'slide-left' | 'slide-up' | 'zoom-in';
 export type CodedTextAnim = 'word_pop' | 'split_slide' | 'type_reveal' | 'mega_callout';
 
 export type CodedSceneType =
+  | 'blueprint_draft'
+  | 'vector_construct'
+  | 'arch_reveal'
+  | 'device_showcase'
   | 'cinema_cover'
   | 'scene_3d'
   | 'split_showcase'
@@ -55,6 +67,9 @@ export interface CodedScene {
   emoji?: string;
   floatingEmojis?: string[];
   object3d?: Object3DKind;
+  markKind?: StudioMarkKind;
+  stageMode?: 'guides' | 'pen' | 'reflect' | 'reveal' | 'blueprint';
+  brandName?: string;
   bgWord?: string;
   title: string;
   highlight?: string;
@@ -117,6 +132,26 @@ interface ThemePalette {
 }
 
 const THEMES: Record<CodedThemeId, ThemePalette> = {
+  'studio-alabaster': {
+    isLight: true,
+    bg1: '#f4f1ea',
+    bg2: '#ece7dc',
+    bg3: '#dce6e8',
+    primary: '#1b4d54',
+    secondary: '#c58b8b',
+    accent: '#0f2e33',
+    text: '#142228',
+    mutedText: '#5c6f75',
+    cardBg: 'rgba(255, 255, 255, 0.96)',
+    cardBorder: 'rgba(20, 34, 40, 0.09)',
+    scrimTop: 'rgba(244, 241, 234, 0.88)',
+    scrimMid: 'rgba(236, 231, 220, 0.72)',
+    scrimBottom: 'rgba(220, 230, 232, 0.92)',
+    pillText: '#ffffff',
+    watermarkColor: 'rgba(20, 34, 40, 0.42)',
+    subtitleBg: 'rgba(20, 34, 40, 0.88)',
+    subtitleText: '#f4f1ea',
+  },
   'clean-minimal-light': {
     isLight: true,
     bg1: '#f8fafc',
@@ -873,47 +908,50 @@ export async function planCodedVideoScenes(params: {
     ? '6 to 8 diverse scenes'
     : '8 to 11 diverse scenes';
 
-  const systemPrompt = `Elite Film Director & Motion Graphics Designer (Apple Keynote / Stripe / Remotion studio style). Compose a visually breathtaking, deeply engaging JSON video blueprint tailored strictly to the user prompt.
+  const systemPrompt = `Elite Film Director & Motion Graphics Studio (After Effects / Apple Keynote / Remotion craft). Build a bespoke JSON video blueprint tailored strictly to the user prompt.
 
-LAYOUTS (never repeat back-to-back!):
-1. "scene_3d": Hero Three.js 3D sculpture showcase. Set "object3d": "globe_network"|"torus_knot"|"planet_saturn"|"atom_core"|"dna_helix"|"crystal_cluster"|"city_blocks"|"rocket_craft"|"cube_matrix"|"smartphone_3d"|"laptop_3d"|"coin_stack"|"trophy_cup"|"brain_neural"|"heart_pulse"|"hourglass_3d"|"coffee_cup"|"compass_star". Add "floatingEmojis":[4-6 emojis], "chips":[2 short tags], "badge","title","highlight","subtitle","textAnim".
-2. "cinema_cover": Full-bleed dramatic poster ("align":"left"|"center"|"bottom-left", "bgWord"?, "object3d"?, "statValue"?, "chips"?, "badge","title","subtitle","imagePrompt","textAnim").
-3. "split_showcase": 50/50 split (AI photo OR live "object3d" + "title","highlight","bullets":[2-3 short lines]).
-4. "versus_battle": Split A vs B ("leftTitle","leftEmoji","leftPoints","rightTitle","rightEmoji","rightPoints").
-5. "kinetic_quote": Bold statement ("title", "highlight", "subtitle"?).
-6. "quiz_reveal": Interactive trivia ("title", "options":[3], "correctIndex":0|1|2, "subtitle").
-7. "bento_grid": 3 KPI Bento mosaic ("bentoItems":[{"emoji"?,"label","value","note"?}]).
-8. "data_chart": ("chartStyle":"bars"|"bars3d"|"horizontal"|"donut", "bars":[{"label","value":10-100,"display":"e.g. 85%"}]).
-9. "process_flow": Connected visual steps ("steps":[3 concise steps]).
-10. "spotlight_card": 2-tier visual showcase ("badge","title","highlight"?,"statValue"?,"chips"?:[2 tags],"subtitle","emoji"?,"object3d"?,"imagePrompt").
-11. "news_broadcast": Breaking frame ("title","bullets","imagePrompt").
-12. "code_showcase": Live terminal ("codeFilename","codeLines":[4]).
-13. "story_endcard": Dramatic finale ("ctaStyle":"minimal"|"button"|"recap","title","subtitle","object3d"?,"chips"?).
+LAYOUTS (never repeat back-to-back unless advancing vector construction stages!):
+STUDIO CRAFT MOTION (Best for Brands, Logos, Apps, Design, Startups, Product Identity, Architecture!):
+1. "blueprint_draft": 3D tilted workspace artboard + shooting X/Y guides + active Tool Dock + color swatch rail + monospace coordinate HUD ("brandName", "markKind", "stageMode":"guides", "title":"GUIDES", "badge").
+2. "vector_construct": Live animated Pen path construction point-by-point with moving cursor + "px" tooltip + diagonal CAD hatch + symmetry "Reflect" axis! ("brandName", "markKind", "stageMode":"pen"|"reflect", "title":"PEN"|"REFLECT", "badge").
+3. "arch_reveal": Seamless zoom reveal of completed crisp vector mark over giant tonal watermark OR technical CAD wireframe spec grid! ("brandName", "markKind", "stageMode":"reveal"|"blueprint", "title", "subtitle").
+4. "device_showcase": Crisp iPhone Dynamic Island UI mockup ("9:41") zooming into the brand app icon & live interactive dashboard tile! ("brandName", "markKind", "title", "statValue").
 
+3D, PHOTO & INFOGRAPHIC MOTION:
+5. "scene_3d": Three.js 3D sculpture ("object3d": "globe_network"|"torus_knot"|"planet_saturn"|"atom_core"|"dna_helix"|"crystal_cluster"|"city_blocks"|"rocket_craft"|"cube_matrix"|"smartphone_3d"|"laptop_3d"|"coin_stack"|"trophy_cup"|"brain_neural"|"heart_pulse"|"hourglass_3d"|"coffee_cup"|"compass_star") + "floatingEmojis":[4-6], "chips":[2], "badge","title","highlight","subtitle","textAnim".
+6. "cinema_cover": Full-bleed photo poster ("align":"left"|"center"|"bottom-left", "bgWord"?, "object3d"?, "statValue"?, "chips"?, "badge","title","subtitle","imagePrompt","textAnim").
+7. "split_showcase": 50/50 split (AI photo OR live "object3d" + "title","highlight","bullets":[2-3]).
+8. "versus_battle": Split A vs B ("leftTitle","leftEmoji","leftPoints","rightTitle","rightEmoji","rightPoints").
+9. "kinetic_quote": Bold quote ("title","highlight","subtitle"?).
+10. "quiz_reveal": Trivia ("title","options":[3],"correctIndex":0|1|2,"subtitle").
+11. "bento_grid": 3 KPI cards ("bentoItems":[{"emoji"?,"label","value","note"?}]).
+12. "data_chart": ("chartStyle":"bars"|"bars3d"|"horizontal"|"donut","bars":[{"label","value":10-100,"display":"85%"}]).
+13. "process_flow": Connected steps ("steps":[3]).
+14. "spotlight_card": 2-tier visual showcase ("badge","title","highlight"?,"statValue"?,"chips"?:[2],"subtitle"|"bullets":[2-3],"object3d"?,"imagePrompt").
+15. "code_showcase": Live terminal ("codeFilename","codeLines":[4]).
+16. "story_endcard": Dramatic finale ("ctaStyle":"minimal"|"button"|"recap","title","subtitle","object3d"?).
+
+MARK KINDS ("markKind"): "diamond_monogram" | "coffee_mark" | "rocket_mark" | "shield_mark" | "prism_mark" | "spark_mark".
 TEXT ANIMS ("textAnim"): "word_pop" | "split_slide" | "type_reveal" | "mega_callout".
 
 CREATIVE DIRECTION RULES:
 1. ${
     wantsSimple
-      ? 'MINIMAL MODE: Clean spacious layout, theme "clean-minimal-light" or "editorial-noir", particleStyle "none"|"dots", floatingEmojis:[].'
-      : 'HIGH-RETENTION STORYTELLING: Even from short prompts, NEVER write generic brochure slogans or fake coupon codes ("Chegirma", "Buyurtma bering") unless explicitly asked! Craft a curiosity-driven hook, vivid sensory insight, concrete numbers ("statValue" like "94°C", "10 min", "+120%"), frosted UI "chips" (e.g. ["100% Arabica","Dopamin +40%"]), English "imagePrompt" for rich scenes, and varied "textAnim".'
+      ? 'MINIMAL MODE: Clean spacious layout, theme "clean-minimal-light" or "studio-alabaster", particleStyle "none", floatingEmojis:[].'
+      : 'DIRECTOR CHOREOGRAPHY: If user asks for brand/logo/identity/app/UI/design/architecture OR high-craft showcase: use the "studio-alabaster" theme and choreograph "blueprint_draft" -> "vector_construct" ("pen") -> "vector_construct" ("reflect") -> "arch_reveal" ("reveal") -> "device_showcase" -> "arch_reveal" ("blueprint")! Otherwise craft a rich high-retention multi-angle story mixing "scene_3d", "cinema_cover", "split_showcase", "data_chart" ("bars3d"), "device_showcase", "vector_construct" with concrete numbers ("statValue") and frosted "chips" (NO cliché discount coupons!).'
   }
 2. ${
     wantsSimple
       ? 'Keep 3D subtle.'
       : wants3D
-      ? '3D MANDATE: Feature "scene_3d" prominently with exact semantic "object3d", plus "bars3d" chart or "split_showcase" with "object3d", "particleStyle":"floor3d"|"stars", and 4-6 "floatingEmojis".'
-      : 'Include 1-2 semantic "scene_3d"/"object3d" showcases when relevant.'
-  }${wantsEmoji && !wantsSimple ? ' Rich "floatingEmojis" (4-6 contextual emojis).' : ''}
-3. LANGUAGE: All visible text strictly in **${langName}**! Keep "imagePrompt" in vivid photographic English.
-4. THEME: ${
-    wantsSimple
-      ? '"clean-minimal-light"|"mint-studio-light"|"editorial-noir"'
-      : 'PREFER rich vivid dark studio themes ("warm-terracotta"|"editorial-noir"|"royal-violet"|"cyber-emerald"|"ocean-deep"|"crimson-impact") matching prompt mood!'
-  }
+      ? '3D MANDATE: Include semantic "scene_3d" showcase + "object3d" + "bars3d" chart or "vector_construct" + "floatingEmojis".'
+      : 'Include semantic "scene_3d" or "vector_construct"/"device_showcase" showcases matching topic.'
+  }${wantsEmoji && !wantsSimple ? ' Rich "floatingEmojis".' : ''}
+3. LANGUAGE: All visible text in **${langName}** (keep Studio step titles sharp like "GUIDES", "PEN", "REFLECT" or localized short words, and "imagePrompt" in English).
+4. THEME: "studio-alabaster"|"warm-terracotta"|"editorial-noir"|"royal-violet"|"cyber-emerald"|"ocean-deep"|"crimson-impact"|"clean-minimal-light".
 5. TRANSITIONS: Vary "fade"|"slide-left"|"slide-up"|"zoom-in".
-6. COUNT: ${sceneTarget} totaling ~${targetSec}s. Narration: ${withAudio ? '10-15 expressive natural words/scene' : '4-8 words'}.
-7. RFC-8259 JSON ONLY (no unescaped " inside strings):
+6. COUNT: ${sceneTarget} totaling ~${targetSec}s. Narration: ${withAudio ? '9-14 crisp natural words/scene' : '4-8 words'}.
+7. RFC-8259 JSON ONLY:
 {"theme":"...","particleStyle":"none|stars|grid|waves|bokeh|dots|floor3d","language":"${lang}","voiceGender":"female","topicTitle":"...","scenes":[...]}`;
 
   const modelsToTry = ['iportal-ai', 'iportal-ai-fast'];
@@ -955,6 +993,10 @@ CREATIVE DIRECTION RULES:
       }
 
       const validTypes = new Set<CodedSceneType>([
+        'blueprint_draft',
+        'vector_construct',
+        'arch_reveal',
+        'device_showcase',
         'cinema_cover',
         'scene_3d',
         'split_showcase',
@@ -969,6 +1011,15 @@ CREATIVE DIRECTION RULES:
         'code_showcase',
         'story_endcard',
       ]);
+      const validMarks = new Set<StudioMarkKind>([
+        'diamond_monogram',
+        'coffee_mark',
+        'rocket_mark',
+        'shield_mark',
+        'prism_mark',
+        'spark_mark',
+      ]);
+      const validStageModes = new Set(['guides', 'pen', 'reflect', 'reveal', 'blueprint']);
       const validThemes = new Set<CodedThemeId>(Object.keys(THEMES) as CodedThemeId[]);
       const validParticles = new Set<CodedParticleStyle>(['none', 'stars', 'grid', 'waves', 'bokeh', 'dots', 'floor3d']);
       const validObjects3D = new Set<Object3DKind>([
@@ -1028,6 +1079,9 @@ CREATIVE DIRECTION RULES:
             ? s.floatingEmojis.slice(0, 6).map((e: any) => String(e).slice(0, 6)).filter(Boolean)
             : undefined,
           object3d: validObjects3D.has(s.object3d) ? (s.object3d as Object3DKind) : undefined,
+          markKind: validMarks.has(s.markKind) ? (s.markKind as StudioMarkKind) : inferStudioMarkFromTopic(prompt),
+          stageMode: validStageModes.has(s.stageMode) ? s.stageMode : undefined,
+          brandName: typeof s.brandName === 'string' && s.brandName.trim() ? s.brandName.trim().slice(0, 22) : cleanTopic,
           bgWord: typeof s.bgWord === 'string' ? s.bgWord.slice(0, 14) : undefined,
           title: resolvedTitle,
           highlight: typeof s.highlight === 'string' ? s.highlight.slice(0, 38) : undefined,
@@ -1086,8 +1140,15 @@ CREATIVE DIRECTION RULES:
         s.durationSec = Number(Math.max(3.5, s.durationSec * factor).toFixed(2));
       }
 
-      // Ensure rich creative 3D presence when not explicitly minimalist
-      if (!wantsSimple && scenes.length >= 2) {
+      // Ensure rich creative 3D or Studio Craft presence when not explicitly minimalist
+      const hasStudioCraft = scenes.some(
+        (s) =>
+          s.type === 'blueprint_draft' ||
+          s.type === 'vector_construct' ||
+          s.type === 'arch_reveal' ||
+          s.type === 'device_showcase'
+      );
+      if (!wantsSimple && scenes.length >= 2 && !hasStudioCraft) {
         const inferredObj = infer3DObjectFromTopic(prompt);
         const hasDedicated3D = scenes.some((s) => s.type === 'scene_3d');
         if (!hasDedicated3D && (wants3D || scenes.length >= 3)) {
@@ -1110,9 +1171,9 @@ CREATIVE DIRECTION RULES:
       let chosenTheme: CodedThemeId = validThemes.has(parsed.theme)
         ? parsed.theme
         : pickThemeFromPrompt(prompt);
-      if (!wantsSimple && !explicitLightReq && THEMES[chosenTheme]?.isLight) {
+      if (!wantsSimple && !explicitLightReq && chosenTheme !== 'studio-alabaster' && THEMES[chosenTheme]?.isLight) {
         chosenTheme = pickThemeFromPrompt(prompt);
-        if (THEMES[chosenTheme]?.isLight) {
+        if (THEMES[chosenTheme]?.isLight && chosenTheme !== 'studio-alabaster') {
           chosenTheme = 'warm-terracotta';
         }
       }
@@ -2040,8 +2101,54 @@ function drawSceneContent(
   p: number,
   tGlobal: number,
   theme: ThemePalette,
-  bgImage?: Image
+  bgImage?: Image,
+  stepIndex = 0,
+  totalSteps = 6,
+  topicTitle = 'STUDIO'
 ): void {
+  // High-Craft Architectural Motion Engine scenes (Studio Blueprint, Vector Construct, Arch Reveal, Device Showcase)
+  if (
+    scene.type === 'blueprint_draft' ||
+    scene.type === 'vector_construct' ||
+    scene.type === 'arch_reveal' ||
+    scene.type === 'device_showcase'
+  ) {
+    const studioPayload = {
+      brandName: scene.brandName || topicTitle || 'STUDIO',
+      badge: scene.badge,
+      title: scene.title,
+      subtitle: scene.subtitle,
+      highlight: scene.highlight,
+      statValue: scene.statValue,
+      stepIndex,
+      totalSteps,
+      markKind: scene.markKind,
+      stageMode:
+        scene.stageMode ||
+        (scene.type === 'blueprint_draft'
+          ? 'guides'
+          : scene.type === 'vector_construct'
+          ? 'pen'
+          : scene.type === 'arch_reveal'
+          ? 'reveal'
+          : undefined),
+      p,
+      tGlobal,
+      w,
+      h,
+      palette: theme,
+      fontFn: font,
+    };
+    if (scene.type === 'device_showcase') {
+      renderStudioDeviceShowcase(ctx, studioPayload);
+    } else if (scene.type === 'arch_reveal') {
+      renderStudioArchReveal(ctx, studioPayload);
+    } else {
+      renderStudioDraftOrConstruct(ctx, studioPayload);
+    }
+    return;
+  }
+
   const isPortrait = h > w;
   const scale = Math.min(w, h) / 720;
   const padX = Math.round(w * 0.075);
@@ -3419,8 +3526,14 @@ export async function generateCodedMotionVideo(params: {
       const sceneElapsed = tSec - active.start;
       const sceneDur = Math.max(0.5, active.end - active.start);
       const sceneProgress = clamp01(sceneElapsed / sceneDur);
+      const isStudioCraftScene =
+        active.scene.type === 'blueprint_draft' ||
+        active.scene.type === 'vector_construct' ||
+        active.scene.type === 'arch_reveal' ||
+        active.scene.type === 'device_showcase';
       const bgImg = bgImages.get(active.idx) || bgImages.get(0);
       const useFullPhotoBackdrop =
+        !isStudioCraftScene &&
         active.scene.type !== 'split_showcase' &&
         active.scene.type !== 'code_showcase' &&
         !theme.isLight;
@@ -3432,7 +3545,7 @@ export async function generateCodedMotionVideo(params: {
         tSec,
         sceneProgress,
         theme,
-        plan.particleStyle,
+        isStudioCraftScene ? 'none' : plan.particleStyle,
         useFullPhotoBackdrop,
         bgImg
       );
@@ -3459,7 +3572,7 @@ export async function generateCodedMotionVideo(params: {
           ctx.scale(sOut, sOut);
           ctx.translate(-outW / 2, -outH / 2);
         }
-        drawSceneContent(ctx, prev.scene, outW, outH, 0.98, tSec, theme, prevBgImg);
+        drawSceneContent(ctx, prev.scene, outW, outH, 0.98, tSec, theme, prevBgImg, prev.idx, plan.scenes.length, plan.topicTitle);
         ctx.restore();
       }
 
@@ -3476,7 +3589,7 @@ export async function generateCodedMotionVideo(params: {
         ctx.translate(-outW / 2, -outH / 2);
       }
 
-      drawSceneContent(ctx, active.scene, outW, outH, sceneProgress, tSec, theme, bgImg);
+      drawSceneContent(ctx, active.scene, outW, outH, sceneProgress, tSec, theme, bgImg, active.idx, plan.scenes.length, plan.topicTitle);
       ctx.restore();
 
       drawOverlays(
