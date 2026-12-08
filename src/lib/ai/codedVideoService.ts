@@ -811,6 +811,28 @@ function buildFallbackCodedPlan(
   };
 }
 
+function infer3DObjectFromTopic(prompt: string): Object3DKind {
+  const t = prompt.toLowerCase();
+  if (/(kofe|qahva|coffee|espresso|latte|kafe|choy|tea)/.test(t)) return 'coffee_cup';
+  if (/(smartfon|telefon|phone|mobile|ilova|android|ios)/.test(t)) return 'smartphone_3d';
+  if (/(kompyuter|noutbuk|laptop|kod|dastur|programming|software|it\b)/.test(t)) return 'laptop_3d';
+  if (/(pul|moliya|biznes|money|coin|kripto|daromad|bank|bozor)/.test(t)) return 'coin_stack';
+  if (/(kubok|yutuq|g'alaba|trophy|sport|chempion|mukofot)/.test(t)) return 'trophy_cup';
+  if (/(miya|aql|fikr|brain|neyron|ai\b|sun['ʻ‘’]?iy\s*intellekt|psixolog|ta['ʻ‘’]?lim)/.test(t)) return 'brain_neural';
+  if (/(yurak|sog['ʻ‘’]?liq|health|heart|tibbiyot|sport)/.test(t)) return 'heart_pulse';
+  if (/(vaqt|soat|tarix|kelajak|time|hourglass|muddat)/.test(t)) return 'hourglass_3d';
+  if (/(sayohat|yo['ʻ‘’]?l|kompas|travel|samarqand|buxoro|turizm)/.test(t)) return 'compass_star';
+  if (/(raketa|kosmos|startup|tezlik|rocket|launch)/.test(t)) return 'rocket_craft';
+  if (/(planet|saturn|koinot|yulduz|cosmos|universe|fazo)/.test(t)) return 'planet_saturn';
+  if (/(dna|gen|biologiya|fan|hujayra|medical)/.test(t)) return 'dna_helix';
+  if (/(atom|fizika|kimyo|energiya|kvant|nuclear)/.test(t)) return 'atom_core';
+  if (/(shahar|bino|qurilish|city|arxitektura|uy)/.test(t)) return 'city_blocks';
+  if (/(dunyo|jahon|internet|global|globe|tarmoq)/.test(t)) return 'globe_network';
+  if (/(olmos|hashamat|crystal|brend|luxury)/.test(t)) return 'crystal_cluster';
+  if (/(kub|blok|matrix|arxitektura|ma['ʻ‘’]?lumot)/.test(t)) return 'cube_matrix';
+  return 'torus_knot';
+}
+
 export async function planCodedVideoScenes(params: {
   prompt: string;
   requestedDurationSec: number;
@@ -849,75 +871,44 @@ export async function planCodedVideoScenes(params: {
     ? '6 to 8 diverse scenes'
     : '8 to 11 diverse scenes';
 
-  const systemPrompt = `You are an elite Creative Film Director, 3D Motion Artist & Remotion/Three.js Architect.
-Compose a **bespoke, creative Video Blueprint JSON** where the structure, color mood, transitions, 3D Three.js sculptures, 3D-orbiting emojis, kinetic typography, and scene layouts uniquely match the user's exact prompt.
+  const systemPrompt = `Elite Creative Director & 3D Motion Architect. Build a bespoke JSON video blueprint tailored strictly to the user prompt.
 
-=== AVAILABLE COMPOSABLE LAYOUTS (Mix and match creatively — NEVER repeat the same layout back-to-back!) ===
-1. "scene_3d": Real Three.js 3D showcase stage! Set "object3d" to one of 18 custom 3D models:
-   "globe_network" | "torus_knot" | "planet_saturn" | "atom_core" | "dna_helix" | "crystal_cluster" | "city_blocks" | "rocket_craft" | "cube_matrix" | "smartphone_3d" | "laptop_3d" | "coin_stack" | "trophy_cup" | "brain_neural" | "heart_pulse" | "hourglass_3d" | "coffee_cup" | "compass_star"
-   Plus "floatingEmojis": [4-6 Unicode emojis orbiting in 3D front/behind the sculpture!], "badge", "title", "highlight", "subtitle", "textAnim".
-2. "cinema_cover": Full-bleed atmospheric opening/chapter ("align": "left"|"center"|"bottom-left", optional "bgWord" watermark, optional "object3d" accent, "badge", "title", "subtitle", "imagePrompt", "textAnim").
-3. "split_showcase": 50/50 split layout (top/left framed AI photo OR live Three.js "object3d" viewport + content panel with "title", "highlight", "bullets": [2-3 short lines]).
-4. "versus_battle": Split A vs B showdown with pulsing VS orb! Requires "leftTitle", "leftEmoji", "leftPoints" (2-3 items), "rightTitle", "rightEmoji", "rightPoints" (2-3 items).
-5. "kinetic_quote": Dramatic editorial typography statement ("title", 1-3 words from title in "highlight", optional "subtitle" attribution).
-6. "quiz_reveal": Interactive trivia card ("title" question, "options": [3 short choices], "correctIndex": 0|1|2, "subtitle": answer explanation).
-7. "bento_grid": Modern 3-card Bento layout ("bentoItems": [{ "emoji"?, "label", "value", "note"? }]).
-8. "data_chart": Pick "chartStyle": ("bars" | "bars3d" | "horizontal" | "donut")! Note: "bars3d" draws glossy 3D isometric extruded bars! Requires "bars": [{ "label", "value" (10-100), "display"? }].
-9. "process_flow": Connected numbered roadmap ("steps": 3-4 concise steps).
-10. "spotlight_card": Focused insight glass card ("badge", "title", "highlight"?, "subtitle", "emoji"?).
-11. "news_broadcast": Breaking/report frame with corner LIVE tag, headline, "bullets", "imagePrompt".
-12. "code_showcase": Live typing syntax editor ("codeFilename", "codeLines": 4 short lines).
-13. "story_endcard": Closing card ("ctaStyle": "minimal" | "button" | "recap", "title", "subtitle", optional "object3d").
+LAYOUTS (never repeat back-to-back!):
+1. "scene_3d": Three.js 3D stage. Required "object3d": "globe_network"|"torus_knot"|"planet_saturn"|"atom_core"|"dna_helix"|"crystal_cluster"|"city_blocks"|"rocket_craft"|"cube_matrix"|"smartphone_3d"|"laptop_3d"|"coin_stack"|"trophy_cup"|"brain_neural"|"heart_pulse"|"hourglass_3d"|"coffee_cup"|"compass_star". Add "floatingEmojis":[4-6 emojis], "badge","title","highlight","subtitle","textAnim".
+2. "cinema_cover": Opener ("align":"left"|"center"|"bottom-left", "bgWord"?, "object3d"?, "badge","title","subtitle","imagePrompt","textAnim").
+3. "split_showcase": 50/50 split (AI photo OR "object3d" + "title","highlight","bullets":[2-3 short lines]).
+4. "versus_battle": Split A vs B ("leftTitle","leftEmoji","leftPoints","rightTitle","rightEmoji","rightPoints").
+5. "kinetic_quote": Editorial quote ("title", "highlight", "subtitle"?).
+6. "quiz_reveal": Trivia ("title", "options":[3], "correctIndex":0|1|2, "subtitle").
+7. "bento_grid": 3 metrics ("bentoItems":[{"emoji"?,"label","value","note"?}]).
+8. "data_chart": ("chartStyle":"bars"|"bars3d"|"horizontal"|"donut", "bars":[{"label","value":10-100,"display"?}]).
+9. "process_flow": Roadmap ("steps":[3-4]).
+10. "spotlight_card": Focused glass card ("badge","title","highlight"?,"subtitle","emoji"?,"object3d"?).
+11. "news_broadcast": Breaking frame ("title","bullets","imagePrompt").
+12. "code_showcase": Syntax editor ("codeFilename","codeLines":[4]).
+13. "story_endcard": Closing ("ctaStyle":"minimal"|"button"|"recap","title","subtitle","object3d"?).
 
-=== KINETIC TYPOGRAPHY ANIMATION ("textAnim") ===
-Set "textAnim" on scenes to vary text choreography:
-- "word_pop": energetic word-by-word spring pop (ideal for hooks, facts, 3D showcases)
-- "split_slide": opposing crisp line slides (ideal for tech, comparisons, showcases)
-- "type_reveal": clean typewriter cursor reveal (ideal for stats, terminal, quotes)
-- "mega_callout": bold scale settle + glowing sweep underline (ideal for cinema openers & climax)
+TEXT ANIMS ("textAnim"): "word_pop" | "split_slide" | "type_reveal" | "mega_callout".
 
-=== STRICT ART DIRECTION RULES ===
-1. AUTO-ENRICHMENT VS MINIMAL MODE:
-   ${
-     wantsSimple
-       ? '- USER EXPLICITLY REQUESTED SIMPLE / MINIMAL STYLE ("oddiy boʻlsin"): Keep layout clean, calm, spacious, use "clean-minimal-light" or "editorial-noir", minimal "particleStyle": "none" or "dots", restrained "floatingEmojis": [], and straightforward clear narration.'
-       : '- AUTO-ENRICHMENT ACTIVE (default): Even if the user gave a short, brief, or vague prompt (e.g., 3-6 words), DO NOT echo boring generic placeholders! Dramatically enrich the story with a captivating visual hook, concrete domain insights, specific realistic numbers/metrics, matching 3D sculpture ("object3d" from the 18 models!), expressive "floatingEmojis", varied "textAnim", and multi-angle storytelling (Hook -> Core Concept 3D -> Deep Insight/Metrics -> Actionable Step -> Memorable Closing)!'
-   }
-2. 3D & EMOJI DIRECTIVE:
-   ${
-     wantsSimple
-       ? '- Keep 3D accents subtle or omit if distracting from minimalism.'
-       : wants3D
-       ? '- USER EXPLICITLY REQUESTED 3D OBJECTS & 3D ANIMATIONS: Feature "scene_3d" prominently, add matching "object3d" (choose the exact semantic model, e.g. coffee_cup, rocket_craft, brain_neural, smartphone_3d, globe_network, trophy_cup, coin_stack, etc.) to "split_showcase"/"cinema_cover", use "particleStyle": "floor3d" or "stars", and prefer "bars3d" if showing charts!'
-       : '- Elevate visual richness! Include 1-2 matching "scene_3d" or "object3d" showcases whenever a matching sculpture fits the topic (coffee_cup, laptop_3d, smartphone_3d, coin_stack, trophy_cup, brain_neural, heart_pulse, hourglass_3d, compass_star, rocket_craft, globe_network, city_blocks, dna_helix, atom_core, crystal_cluster, planet_saturn, torus_knot, cube_matrix)!'
-   }
-   ${
-     wantsSimple
-       ? ''
-       : wantsEmoji
-       ? '- USER EXPLICITLY REQUESTED EMOJIS: Populate rich "floatingEmojis" (4-6 contextual emojis!) so they orbit dynamically in 3D space around 3D objects and float across scenes!'
-       : '- Populate 3-5 tasteful "floatingEmojis" on "scene_3d" and energetic cards; omit [] on serious luxury/poetic scenes.'
-   }
-3. STRUCTURE MATCHES PROMPT:
-   - Comparison ("X vs Y") -> "cinema_cover" + "versus_battle" + "data_chart" ("bars3d"|"horizontal") + "story_endcard".
-   - Product / Business / Lifestyle / Coffee / Finance -> "scene_3d" + "split_showcase" (with "object3d" or photo) + "bento_grid" + "data_chart" ("bars3d"|"donut") + "story_endcard".
-   - Space / Science / Future / Health / Mind -> "scene_3d" ("planet_saturn"|"atom_core"|"dna_helix"|"brain_neural"|"heart_pulse") + "split_showcase" + "process_flow" + "story_endcard".
-   - Motivation / Story / Time -> "cinema_cover" + "kinetic_quote" ("hourglass_3d"|"compass_star") + "split_showcase" + "story_endcard".
-   - Facts -> ONLY if N facts requested (${factCount ? `requested ${factCount}` : 'only if requested'}), mix "spotlight_card", "split_showcase", "scene_3d", and "data_chart".
-4. OUTPUT LANGUAGE: Write ALL visible text strictly in **${langName}**! ("imagePrompt" MUST stay crisp English.)
-5. THEME VARIETY: Pick the single best theme:
-   "clean-minimal-light", "mint-studio-light", "editorial-noir", "warm-terracotta", "crimson-impact", "cyber-emerald", "royal-violet", "ocean-deep".
-6. TRANSITIONS: Vary "transition" across scenes: "fade", "slide-left", "slide-up", "zoom-in".
-7. TARGET COUNT & DURATION: Produce ${sceneTarget} totaling ~${targetSec}s. Narration per scene: ${withAudio ? '10-16 crisp natural spoken words matching scene visuals' : 'short 4-8 word caption'}.
-8. JSON SAFETY: NEVER put double-quote characters (") inside string values! Return ONLY valid RFC-8259 JSON:
-{
-  "theme": "...",
-  "particleStyle": "none|stars|grid|waves|bokeh|dots|floor3d",
-  "language": "${lang}",
-  "voiceGender": "female",
-  "topicTitle": "...",
-  "scenes": [ ... ]
-}`;
+RULES:
+1. ${
+    wantsSimple
+      ? 'MINIMAL MODE: Clean spacious layout, theme "clean-minimal-light" or "editorial-noir", particleStyle "none"|"dots", floatingEmojis:[].'
+      : 'AUTO-ENRICHMENT: Expand short/brief prompts into rich multi-angle storytelling (Hook -> 3D Concept -> Insights/Metrics -> Steps -> Closing) with matching 3D "object3d", concrete metrics, and varied "textAnim".'
+  }
+2. ${
+    wantsSimple
+      ? 'Keep 3D accents subtle.'
+      : wants3D
+      ? '3D MANDATE: Must include at least 1-2 "scene_3d" scenes with semantic "object3d" + "bars3d" chart + "particleStyle":"floor3d"|"stars" + "floatingEmojis".'
+      : 'Include 1-2 semantic "scene_3d"/"object3d" showcases when relevant.'
+  }${wantsEmoji && !wantsSimple ? ' Rich "floatingEmojis" (4-6 contextual emojis).' : ''}
+3. LANGUAGE: All visible text in **${langName}**! Keep "imagePrompt" in concise English.
+4. THEME: "clean-minimal-light"|"mint-studio-light"|"editorial-noir"|"warm-terracotta"|"crimson-impact"|"cyber-emerald"|"royal-violet"|"ocean-deep".
+5. TRANSITIONS: Vary "fade"|"slide-left"|"slide-up"|"zoom-in".
+6. COUNT: ${sceneTarget} totaling ~${targetSec}s. Narration: ${withAudio ? '10-15 clear words/scene' : '4-8 words'}.
+7. RFC-8259 JSON ONLY (no unescaped " inside values):
+{"theme":"...","particleStyle":"none|stars|grid|waves|bokeh|dots|floor3d","language":"${lang}","voiceGender":"female","topicTitle":"...","scenes":[...]}`;
 
   const modelsToTry = ['iportal-ai', 'iportal-ai-fast'];
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -935,7 +926,7 @@ Set "textAnim" on scenes to vary text choreography:
           { role: 'user' as const, content: `Prompt: "${prompt}"\nLanguage: ${langName}\nDuration: ~${targetSec}s${extraHint}` },
         ],
         temperature: attempt === 0 ? 0.35 : 0.12,
-        max_tokens: 4800,
+        max_tokens: 2400,
         stream: false,
       };
 
@@ -1077,6 +1068,26 @@ Set "textAnim" on scenes to vary text choreography:
       const factor = targetSec / sumDur;
       for (const s of scenes) {
         s.durationSec = Number(Math.max(3.5, s.durationSec * factor).toFixed(2));
+      }
+
+      // Ensure rich creative 3D presence when not explicitly minimalist
+      if (!wantsSimple && scenes.length >= 2) {
+        const inferredObj = infer3DObjectFromTopic(prompt);
+        const hasDedicated3D = scenes.some((s) => s.type === 'scene_3d');
+        if (!hasDedicated3D && (wants3D || scenes.length >= 3)) {
+          const candidateIdx = scenes.findIndex(
+            (s, i) => i > 0 && (s.type === 'spotlight_card' || s.type === 'cinema_cover') && (!s.bullets || s.bullets.length === 0)
+          );
+          const promoteIdx = candidateIdx >= 0 ? candidateIdx : 1;
+          scenes[promoteIdx].type = 'scene_3d';
+          scenes[promoteIdx].object3d = scenes[promoteIdx].object3d || inferredObj;
+          if (!scenes[promoteIdx].floatingEmojis || scenes[promoteIdx].floatingEmojis!.length === 0) {
+            scenes[promoteIdx].floatingEmojis = ['✨', '🚀', '⚡', '💎'];
+          }
+        }
+        if (wants3D && scenes[0] && !scenes[0].object3d) {
+          scenes[0].object3d = inferredObj;
+        }
       }
 
       const chosenTheme: CodedThemeId = validThemes.has(parsed.theme)
@@ -1717,34 +1728,45 @@ function drawKineticTitle(params: {
   const hlLower = (highlightWord || '').trim().toLowerCase();
 
   if (anim === 'type_reveal') {
-    const fullStr = lines.join('\n');
-    const totalChars = Math.max(1, fullStr.length);
-    const revealRatio = clamp01(p / 0.34);
+    const lineLengths = lines.map((l) => l.length);
+    const totalChars = Math.max(1, lineLengths.reduce((a, b) => a + b, 0));
+    const revealRatio = clamp01(p / 0.36);
     const shownChars = Math.max(1, Math.round(revealRatio * totalChars));
     let remaining = shownChars;
 
     ctx.textBaseline = 'top';
-    ctx.textAlign = align;
+    ctx.textAlign = 'left';
+
+    let cursorLineIdx = -1;
+    let cursorXPos = 0;
+
     lines.forEach((line, li) => {
       if (remaining <= 0) return;
-      const slice = line.slice(0, remaining);
-      remaining -= line.length + 1;
+      const take = Math.min(line.length, remaining);
+      const slice = line.slice(0, take);
+      const fullW = ctx.measureText(line).width;
+      const startX = align === 'center' ? x - fullW / 2 : x;
       const ly = y + li * lineH;
       const isHighlighted = hlLower && line.toLowerCase().includes(hlLower);
       ctx.fillStyle = isHighlighted ? theme.primary : textColor;
-      ctx.fillText(slice, x, ly);
+      ctx.fillText(slice, startX, ly);
 
-      if (revealRatio < 1 && remaining <= 0) {
-        const sw = ctx.measureText(slice).width;
-        const cx = align === 'center' ? x + sw / 2 + 4 * scale : x + sw + 4 * scale;
-        const blink = Math.sin(tGlobal * 14) > -0.2 ? 1 : 0.25;
-        ctx.save();
-        ctx.globalAlpha = blink;
-        ctx.fillStyle = theme.secondary;
-        ctx.fillRect(cx, ly + fontSize * 0.1, 3.2 * scale, fontSize * 0.85);
-        ctx.restore();
+      if (take < line.length || remaining - take <= 0) {
+        cursorLineIdx = li;
+        cursorXPos = startX + ctx.measureText(slice).width + 3 * scale;
       }
+      remaining -= take;
     });
+
+    if (shownChars < totalChars && cursorLineIdx >= 0) {
+      const ly = y + cursorLineIdx * lineH;
+      const blink = Math.sin(tGlobal * 14) > -0.2 ? 1 : 0.25;
+      ctx.save();
+      ctx.globalAlpha = blink;
+      ctx.fillStyle = theme.secondary;
+      ctx.fillRect(cursorXPos, ly + fontSize * 0.08, 3.2 * scale, fontSize * 0.86);
+      ctx.restore();
+    }
     ctx.restore();
     return lines.length * lineH;
   }
@@ -2891,14 +2913,21 @@ function drawOverlays(
   // Dynamic Karaoke Word-by-Word Highlighted Subtitles
   if (caption && caption.trim()) {
     ctx.save();
-    const maxW = w * 0.88;
+    const maxW = w * 0.90;
     const subSize = Math.round(16 * scale);
     ctx.font = font('bold', subSize);
-    const lines = wrapText(ctx, caption, maxW - 44 * scale, 3);
+    const lines = wrapText(ctx, caption, maxW - 56 * scale, 3);
     if (lines.length > 0) {
-      const lineH = subSize * 1.38;
+      const lineH = subSize * 1.42;
       const boxH = lines.length * lineH + 20 * scale;
-      const longestW = Math.max(...lines.map((l) => ctx.measureText(l).width));
+      const spaceW = ctx.measureText(' ').width;
+      const gapW = spaceW + 5 * scale;
+      const calcLineW = (l: string) => {
+        const ws = l.split(/\s+/).filter(Boolean);
+        if (ws.length === 0) return 0;
+        return ws.reduce((s, wd) => s + ctx.measureText(wd).width, 0) + (ws.length - 1) * gapW;
+      };
+      const longestW = Math.max(...lines.map(calcLineW));
       const boxW = Math.min(maxW, longestW + 48 * scale);
       const bx = w / 2 - boxW / 2;
       const by = h - boxH - 22 * scale;
@@ -2917,13 +2946,12 @@ function drawOverlays(
       );
 
       let wCursor = 0;
-      const spaceW = ctx.measureText(' ').width;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
 
       lines.forEach((line, li) => {
         const words = line.split(/\s+/).filter(Boolean);
-        const lineW = ctx.measureText(line).width;
+        const lineW = calcLineW(line);
         let wx = w / 2 - lineW / 2;
         const wy = by + 10 * scale + li * lineH + lineH * 0.46;
 
@@ -2933,9 +2961,9 @@ function drawOverlays(
             ctx.fillStyle = theme.primary;
             roundRectPath(
               ctx,
-              wx - 5 * scale,
+              wx - 4 * scale,
               wy - subSize * 0.62,
-              ww + 10 * scale,
+              ww + 8 * scale,
               subSize * 1.24,
               6 * scale
             );
@@ -2947,7 +2975,7 @@ function drawOverlays(
             ctx.fillStyle = 'rgba(226, 232, 240, 0.62)';
           }
           ctx.fillText(word, wx, wy);
-          wx += ww + spaceW;
+          wx += ww + gapW;
           wCursor++;
         });
       });
