@@ -1,9 +1,9 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  serverExternalPackages: ['@napi-rs/canvas', 'msedge-tts', 'three'],
+  serverExternalPackages: ['@napi-rs/canvas', 'msedge-tts', 'three', 'playwright-core', 'gsap'],
   outputFileTracingExcludes: {
-    '/**/*': ['./gigaam_env/**/*', './data/**/*'],
+    '/**/*': ['./gigaam_env/**/*', './data/**/*', './.agents/**/*'],
   },
 };
 

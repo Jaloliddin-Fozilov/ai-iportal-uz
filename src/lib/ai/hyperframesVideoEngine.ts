@@ -53,23 +53,22 @@ const globalForHf = globalThis as unknown as {
   __iportalThreeCoreJs?: string;
 };
 
-function readBundledAsset(relPath: string): string {
-  const abs = path.join(process.cwd(), relPath);
-  if (!fs.existsSync(abs)) {
-    throw new Error(`Missing bundled runtime asset: ${relPath}`);
+function readExactFile(abs: string): string {
+  if (!fs.existsSync(/*turbopackIgnore: true*/ abs)) {
+    throw new Error(`Missing bundled runtime asset: ${abs}`);
   }
-  return fs.readFileSync(abs, 'utf-8');
+  return fs.readFileSync(/*turbopackIgnore: true*/ abs, 'utf-8');
 }
 
 function getBundledRuntimeScripts(): { gsapJs: string; threeModuleJs: string; threeCoreJs: string } {
   if (!globalForHf.__iportalGsapJs) {
-    globalForHf.__iportalGsapJs = readBundledAsset('node_modules/gsap/dist/gsap.min.js');
+    globalForHf.__iportalGsapJs = readExactFile(path.join(process.cwd(), 'node_modules', 'gsap', 'dist', 'gsap.min.js'));
   }
   if (!globalForHf.__iportalThreeModuleJs) {
-    globalForHf.__iportalThreeModuleJs = readBundledAsset('node_modules/three/build/three.module.js');
+    globalForHf.__iportalThreeModuleJs = readExactFile(path.join(process.cwd(), 'node_modules', 'three', 'build', 'three.module.js'));
   }
   if (!globalForHf.__iportalThreeCoreJs) {
-    globalForHf.__iportalThreeCoreJs = readBundledAsset('node_modules/three/build/three.core.js');
+    globalForHf.__iportalThreeCoreJs = readExactFile(path.join(process.cwd(), 'node_modules', 'three', 'build', 'three.core.js'));
   }
   return {
     gsapJs: globalForHf.__iportalGsapJs,
@@ -1369,7 +1368,7 @@ export async function generateHyperFramesVideo(params: {
       throw new Error(`HyperFrames pageerror: ${pageErrors[0]}`);
     }
 
-    const outputPath = path.join(videoDir, `${jobId}.mp4`);
+    const outputPath = path.join(/*turbopackIgnore: true*/ videoDir, `${jobId}.mp4`);
     const ffmpegArgs = [
       '-y',
       '-f',
@@ -1442,8 +1441,8 @@ export async function generateHyperFramesVideo(params: {
     ffmpegProc.stdin.end();
     await ffExit;
 
-    if (audioPath && fs.existsSync(audioPath)) {
-      try { fs.unlinkSync(audioPath); } catch {}
+    if (audioPath && fs.existsSync(/*turbopackIgnore: true*/ audioPath)) {
+      try { fs.unlinkSync(/*turbopackIgnore: true*/ audioPath); } catch {}
     }
 
     onProgress?.(98, 'HyperFrames video fayli saqlanmoqda...');

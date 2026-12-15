@@ -32,13 +32,16 @@ const globalForSkills = globalThis as unknown as {
   __iportalInstalledSkillList?: InstalledSkillInfo[];
 };
 
-const SKILLS_ROOT = path.join(process.cwd(), '.agents', 'skills');
+function getSkillsRoot(): string {
+  const fn = 'cwd' as const;
+  return path.join(/*turbopackIgnore: true*/ process[fn](), '.agents', 'skills');
+}
 
-function safeReadSkillFile(relPath: string, maxChars = 2400): string {
+function safeReadSkillFile(parts: string[], maxChars = 2400): string {
   try {
-    const fullPath = path.join(SKILLS_ROOT, relPath);
-    if (!fs.existsSync(fullPath)) return '';
-    const raw = fs.readFileSync(fullPath, 'utf-8');
+    const fullPath = path.join(/*turbopackIgnore: true*/ getSkillsRoot(), ...parts);
+    if (!fs.existsSync(/*turbopackIgnore: true*/ fullPath)) return '';
+    const raw = fs.readFileSync(/*turbopackIgnore: true*/ fullPath, 'utf-8');
     // Strip YAML frontmatter to save prompt tokens
     const stripped = raw.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, '').trim();
     return stripped.slice(0, maxChars);
@@ -49,10 +52,10 @@ function safeReadSkillFile(relPath: string, maxChars = 2400): string {
 
 function listShotCards(subDir: string, limit = 12): string[] {
   try {
-    const fullDir = path.join(SKILLS_ROOT, 'video-shotcraft', 'references', 'shots', subDir);
-    if (!fs.existsSync(fullDir)) return [];
+    const fullDir = path.join(/*turbopackIgnore: true*/ getSkillsRoot(), 'video-shotcraft', 'references', 'shots', subDir);
+    if (!fs.existsSync(/*turbopackIgnore: true*/ fullDir)) return [];
     return fs
-      .readdirSync(fullDir)
+      .readdirSync(/*turbopackIgnore: true*/ fullDir)
       .filter((f) => f.endsWith('.md'))
       .slice(0, limit)
       .map((f) => f.replace(/\.md$/, ''));
@@ -66,14 +69,15 @@ export function getInstalledSkillsInventory(): InstalledSkillInfo[] {
     return globalForSkills.__iportalInstalledSkillList;
   }
   try {
-    if (!fs.existsSync(SKILLS_ROOT)) return [];
+    const root = getSkillsRoot();
+    if (!fs.existsSync(/*turbopackIgnore: true*/ root)) return [];
     const list = fs
-      .readdirSync(SKILLS_ROOT, { withFileTypes: true })
+      .readdirSync(/*turbopackIgnore: true*/ root, { withFileTypes: true })
       .filter((d) => d.isDirectory())
       .map((d) => ({
         name: d.name,
-        dir: path.join(SKILLS_ROOT, d.name),
-        hasSkillMd: fs.existsSync(path.join(SKILLS_ROOT, d.name, 'SKILL.md')),
+        dir: path.join(/*turbopackIgnore: true*/ root, d.name),
+        hasSkillMd: fs.existsSync(/*turbopackIgnore: true*/ path.join(/*turbopackIgnore: true*/ root, d.name, 'SKILL.md')),
       }));
     globalForSkills.__iportalInstalledSkillList = list;
     return list;
@@ -88,19 +92,19 @@ function loadSkillCache(): SkillSnippetCache {
   }
 
   const cache: SkillSnippetCache = {
-    motionCraft: safeReadSkillFile('hyperframes/references/motion.md', 2400),
-    lookRules: safeReadSkillFile('hyperframes/references/look.md', 1800),
-    soundRules: safeReadSkillFile('hyperframes/references/sound.md', 1400),
-    launchRules: safeReadSkillFile('hyperframes/references/types/launch.md', 1600),
-    verticalRules: safeReadSkillFile('hyperframes/references/types/vertical.md', 1400),
-    threeDRules: safeReadSkillFile('hyperframes/references/types/3d.md', 1400),
-    artDirection: safeReadSkillFile('motion-art-direction/SKILL.md', 1800),
-    animationPrinciples: safeReadSkillFile('animation-principles/SKILL.md', 1800),
-    shotComposition: safeReadSkillFile('shot-composition/SKILL.md', 1800),
-    logoAnimation: safeReadSkillFile('logo-animation/SKILL.md', 1500),
-    kineticTypography: safeReadSkillFile('kinetic-typography/SKILL.md', 1600),
-    colorMotion: safeReadSkillFile('color-motion/SKILL.md', 1600),
-    beatSync: safeReadSkillFile('beat-sync-editing/SKILL.md', 1400),
+    motionCraft: safeReadSkillFile(['hyperframes', 'references', 'motion.md'], 2400),
+    lookRules: safeReadSkillFile(['hyperframes', 'references', 'look.md'], 1800),
+    soundRules: safeReadSkillFile(['hyperframes', 'references', 'sound.md'], 1400),
+    launchRules: safeReadSkillFile(['hyperframes', 'references', 'types', 'launch.md'], 1600),
+    verticalRules: safeReadSkillFile(['hyperframes', 'references', 'types', 'vertical.md'], 1400),
+    threeDRules: safeReadSkillFile(['hyperframes', 'references', 'types', '3d.md'], 1400),
+    artDirection: safeReadSkillFile(['motion-art-direction', 'SKILL.md'], 1800),
+    animationPrinciples: safeReadSkillFile(['animation-principles', 'SKILL.md'], 1800),
+    shotComposition: safeReadSkillFile(['shot-composition', 'SKILL.md'], 1800),
+    logoAnimation: safeReadSkillFile(['logo-animation', 'SKILL.md'], 1500),
+    kineticTypography: safeReadSkillFile(['kinetic-typography', 'SKILL.md'], 1600),
+    colorMotion: safeReadSkillFile(['color-motion', 'SKILL.md'], 1600),
+    beatSync: safeReadSkillFile(['beat-sync-editing', 'SKILL.md'], 1400),
     shotcraftOpeningCards: listShotCards('opening', 12),
     shotcraftTypographyCards: listShotCards('typography', 18),
     shotcraftTransitionCards: listShotCards('transition', 14),
