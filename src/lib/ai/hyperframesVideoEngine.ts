@@ -630,6 +630,7 @@ function buildHyperFramesDocument(params: {
       position: absolute;
       inset: 0;
       width: 100%;
+      height: 100%;
       max-width: 100%;
       overflow: hidden;
       padding: ${safeTop} ${safeSide} ${safeBottom} ${safeSide};
@@ -747,10 +748,12 @@ function buildHyperFramesDocument(params: {
     .hf-showcase-card {
       position: relative;
       width: 100%;
-      height: ${isVertical ? '68%' : '82%'};
+      min-height: ${Math.round((isVertical ? 640 : 460) * vScale)}px;
+      height: ${isVertical ? '760px' : '480px'};
+      flex-shrink: 0;
       border-radius: 28px;
       overflow: hidden;
-      border: 1.5px solid rgba(255, 255, 255, 0.14);
+      border: 1.5px solid rgba(255, 255, 255, 0.16);
       background: var(--ground-alt);
       box-shadow: 0 32px 72px rgba(0, 0, 0, 0.45);
       display: flex;
