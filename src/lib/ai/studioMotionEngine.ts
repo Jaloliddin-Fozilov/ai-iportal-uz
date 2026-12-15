@@ -1,4 +1,4 @@
-import type { SKRSContext2D } from '@napi-rs/canvas';
+import type { SKRSContext2D, Image } from '@napi-rs/canvas';
 
 export type StudioMarkKind =
   | 'diamond_monogram'
@@ -33,6 +33,7 @@ export interface StudioSceneInput {
   stepIndex: number;
   totalSteps: number;
   markKind?: StudioMarkKind;
+  userLogo?: Image;
   stageMode?: 'guides' | 'pen' | 'reflect' | 'reveal' | 'blueprint';
   p: number;
   tGlobal: number;
@@ -262,6 +263,26 @@ function drawCardWithShadow(
   roundRect(ctx, x, y, w, h, r);
   ctx.stroke();
   ctx.restore();
+}
+
+function drawContainedLogo(
+  ctx: SKRSContext2D,
+  img: Image,
+  cx: number,
+  cy: number,
+  maxSize: number,
+  alpha = 1
+): { drawW: number; drawH: number } {
+  const iw = Math.max(1, img.width || 1);
+  const ih = Math.max(1, img.height || 1);
+  const ratio = Math.min(maxSize / iw, maxSize / ih);
+  const drawW = iw * ratio;
+  const drawH = ih * ratio;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.drawImage(img, cx - drawW / 2, cy - drawH / 2, drawW, drawH);
+  ctx.restore();
+  return { drawW, drawH };
 }
 
 /**
@@ -685,13 +706,112 @@ export function renderStudioDraftOrConstruct(ctx: SKRSContext2D, input: StudioSc
   }
   ctx.restore();
 
-  // Vector construction path + CAD hatching + symmetry reflection
+  // Subtle ghosted reference when user uploaded their own custom logo/asset
+  if (input.userLogo && mode === 'guides') {
+    const fadeLogo = easeOutCubic(clamp01((p - 0.15) / 0.45));
+    drawContainedLogo(ctx, input.userLogo, artCx, artCy, markSize * 1.95, fadeLogo * 0.18);
+  }
+
+  // Vector construction path OR Custom Uploaded Logo Construction Trace + Hatching + Symmetry Reflection
   const pts = spec.leftHalf;
   let curTipX = artCx + pts[0][0] * markSize;
   let curTipY = artCy + pts[0][1] * markSize;
   let activeSegs = 0;
 
-  if (mode !== 'guides') {
+  if (mode !== 'guides' && input.userLogo) {
+    const logoBoxSize = markSize * 2.05;
+    const drawProg = mode === 'pen' ? easeOutCubic(clamp01(p / 0.78)) : 1;
+    const halfB = logoBoxSize / 2;
+
+    if (mode === 'pen') {
+      // Reveal uploaded logo smoothly top-to-bottom + CAD diagonal hatch overlay in blueprint zone
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(artCx - halfB, artCy - halfB, logoBoxSize, logoBoxSize * drawProg);
+      ctx.clip();
+      drawContainedLogo(ctx, input.userLogo, artCx, artCy, logoBoxSize, 0.96);
+
+      // Subtle architectural hatch scanline along active construction edge
+      const bandY = artCy - halfB + logoBoxSize * drawProg;
+      ctx.strokeStyle = palette.isLight ? 'rgba(27, 77, 84, 0.25)' : `${palette.accent}55`;
+      ctx.lineWidth = 1.2 * scale;
+      for (let hx = -halfB; hx < halfB + 40; hx += 12 * scale) {
+        ctx.beginPath();
+        ctx.moveTo(artCx + hx, bandY - 26 * scale);
+        ctx.lineTo(artCx + hx + 26 * scale, bandY);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Trace clean bounding vector frame & anchor corners around custom logo
+      const corners: [number, number][] = [
+        [artCx - halfB, artCy - halfB],
+        [artCx + halfB, artCy - halfB],
+        [artCx + halfB, artCy + halfB],
+        [artCx - halfB, artCy + halfB],
+      ];
+      ctx.save();
+      ctx.strokeStyle = palette.text;
+      ctx.lineWidth = 2.0 * scale;
+      const segs = 4;
+      const ep = drawProg * segs;
+      const act = Math.floor(ep);
+      const part = ep - act;
+      ctx.beginPath();
+      for (let i = 0; i <= Math.min(act, segs - 1); i++) {
+        const [x1, y1] = corners[i];
+        const [x2, y2] = corners[(i + 1) % 4];
+        if (i === 0) ctx.moveTo(x1, y1);
+        if (i < act) {
+          ctx.lineTo(x2, y2);
+        } else {
+          curTipX = x1 + (x2 - x1) * part;
+          curTipY = y1 + (y2 - y1) * part;
+          ctx.lineTo(curTipX, curTipY);
+        }
+      }
+      ctx.stroke();
+      corners.slice(0, Math.min(4, act + 1)).forEach(([px, py]) => {
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = palette.text;
+        ctx.lineWidth = 1.6 * scale;
+        ctx.fillRect(px - 3.6 * scale, py - 3.6 * scale, 7.2 * scale, 7.2 * scale);
+        ctx.strokeRect(px - 3.6 * scale, py - 3.6 * scale, 7.2 * scale, 7.2 * scale);
+      });
+      ctx.restore();
+      activeSegs = Math.min(pts.length - 1, Math.round(drawProg * pts.length));
+    } else {
+      // Reflect phase: Left half locked + mirror reveal wiping smoothly to full logo
+      const refP = easeOutCubic(clamp01((p - 0.12) / 0.58));
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(artCx - halfB, artCy - halfB, halfB, logoBoxSize);
+      ctx.clip();
+      drawContainedLogo(ctx, input.userLogo, artCx, artCy, logoBoxSize, 1);
+      ctx.restore();
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(artCx, artCy - halfB, halfB * refP, logoBoxSize);
+      ctx.clip();
+      drawContainedLogo(ctx, input.userLogo, artCx, artCy, logoBoxSize, refP);
+      ctx.restore();
+
+      ctx.save();
+      ctx.strokeStyle = palette.secondary;
+      ctx.lineWidth = 1.8 * scale;
+      ctx.setLineDash([6 * scale, 5 * scale]);
+      ctx.beginPath();
+      ctx.moveTo(artCx, artY - 40 * scale);
+      ctx.lineTo(artCx, artY + artH + 40 * scale);
+      ctx.stroke();
+      ctx.restore();
+
+      curTipX = artCx + halfB * refP * 0.45;
+      curTipY = artCy - halfB * 0.25;
+      activeSegs = pts.length - 1;
+    }
+  } else if (mode !== 'guides') {
     const drawProg = mode === 'pen' ? easeOutCubic(clamp01(p / 0.72)) : 1;
     const totalSegs = pts.length - 1;
     const exactProgress = drawProg * totalSegs;
@@ -889,7 +1009,11 @@ export function renderStudioArchReveal(ctx: SKRSContext2D, input: StudioSceneInp
   if (!showBlueprintLines) {
     ctx.save();
     ctx.globalAlpha = 0.12 + 0.04 * Math.sin(tGlobal * 1.4);
-    drawMarkFilled(ctx, spec, w * 0.42, h * 0.52, Math.min(w, h) * 0.95, palette.secondary);
+    if (input.userLogo) {
+      drawContainedLogo(ctx, input.userLogo, w * 0.44, h * 0.50, Math.min(w, h) * 0.85, 1);
+    } else {
+      drawMarkFilled(ctx, spec, w * 0.42, h * 0.52, Math.min(w, h) * 0.95, palette.secondary);
+    }
     ctx.restore();
 
     // Subtle concentric rings
@@ -903,7 +1027,11 @@ export function renderStudioArchReveal(ctx: SKRSContext2D, input: StudioSceneInp
     });
     ctx.restore();
 
-    drawMarkFilled(ctx, spec, w / 2, h / 2, markSize, palette.primary);
+    if (input.userLogo) {
+      drawContainedLogo(ctx, input.userLogo, w / 2, h / 2, markSize * 2.15, 1);
+    } else {
+      drawMarkFilled(ctx, spec, w / 2, h / 2, markSize, palette.primary);
+    }
   } else {
     // Technical CAD wireframe blueprint overlay with corner telemetry!
     ctx.save();
@@ -931,11 +1059,31 @@ export function renderStudioArchReveal(ctx: SKRSContext2D, input: StudioSceneInp
     });
     ctx.restore();
 
-    // Tinted CAD hatched polygon + crisp wireframe outline + node handles
-    ctx.save();
-    const fillCol = palette.isLight ? 'rgba(27, 77, 84, 0.12)' : `${palette.primary}22`;
-    drawMarkFilled(ctx, spec, w / 2, h / 2, markSize, fillCol, palette.text, 2.2 * scale, true);
-    ctx.restore();
+    // Tinted CAD hatched polygon + crisp wireframe outline + node handles OR User Custom Asset
+    if (input.userLogo) {
+      const boxS = markSize * 2.05;
+      drawContainedLogo(ctx, input.userLogo, w / 2, h / 2, boxS, 0.96);
+      ctx.save();
+      ctx.strokeStyle = palette.text;
+      ctx.lineWidth = 1.8 * scale;
+      ctx.strokeRect(w / 2 - boxS / 2, h / 2 - boxS / 2, boxS, boxS);
+      [
+        [w / 2 - boxS / 2, h / 2 - boxS / 2],
+        [w / 2 + boxS / 2, h / 2 - boxS / 2],
+        [w / 2 + boxS / 2, h / 2 + boxS / 2],
+        [w / 2 - boxS / 2, h / 2 + boxS / 2],
+      ].forEach(([px, py]) => {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(px - 3.5 * scale, py - 3.5 * scale, 7 * scale, 7 * scale);
+        ctx.strokeRect(px - 3.5 * scale, py - 3.5 * scale, 7 * scale, 7 * scale);
+      });
+      ctx.restore();
+    } else {
+      ctx.save();
+      const fillCol = palette.isLight ? 'rgba(27, 77, 84, 0.12)' : `${palette.primary}22`;
+      drawMarkFilled(ctx, spec, w / 2, h / 2, markSize, fillCol, palette.text, 2.2 * scale, true);
+      ctx.restore();
+    }
 
     // Four clean corner CAD captions
     ctx.save();
@@ -1039,14 +1187,18 @@ export function renderStudioDeviceShowcase(ctx: SKRSContext2D, input: StudioScen
   ctx.fill();
   ctx.restore();
 
-  drawMarkFilled(
-    ctx,
-    spec,
-    ix + iconSize / 2,
-    iy + iconSize / 2,
-    iconSize * 0.34,
-    palette.isLight ? palette.primary : '#1b4d54'
-  );
+  if (input.userLogo) {
+    drawContainedLogo(ctx, input.userLogo, ix + iconSize / 2, iy + iconSize / 2, iconSize * 0.72, 1);
+  } else {
+    drawMarkFilled(
+      ctx,
+      spec,
+      ix + iconSize / 2,
+      iy + iconSize / 2,
+      iconSize * 0.34,
+      palette.isLight ? palette.primary : '#1b4d54'
+    );
+  }
 
   ctx.fillStyle = '#ffffff';
   ctx.font = fontFn('normal', Math.round(22 * scale), false);

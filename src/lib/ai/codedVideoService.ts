@@ -879,6 +879,7 @@ export async function planCodedVideoScenes(params: {
   wantsEmoji?: boolean;
   wants3D?: boolean;
   wantsSimple?: boolean;
+  hasUserImage?: boolean;
 }): Promise<CodedVideoPlan> {
   const {
     prompt,
@@ -889,6 +890,7 @@ export async function planCodedVideoScenes(params: {
     wantsEmoji,
     wants3D,
     wantsSimple,
+    hasUserImage,
   } = params;
   const lang = targetLanguage || detectLanguageSimple(prompt);
   const langName = lang === 'en' ? 'English' : lang === 'ru' ? 'Russian' : 'Uzbek (clean Latin script: oʻ, gʻ)';
@@ -936,7 +938,9 @@ TEXT ANIMS ("textAnim"): "word_pop" | "split_slide" | "type_reveal" | "mega_call
 
 CREATIVE DIRECTION RULES:
 1. ${
-    wantsSimple
+    hasUserImage
+      ? 'CUSTOM USER LOGO/IMAGE ATTACHED! Follow the user prompt strictly to build the whole video around THEIR uploaded image/logo: if brand/logo/design/UI/app/chizma -> MUST use "studio-alabaster" (or requested theme) with "blueprint_draft" -> "vector_construct" ("pen") -> "vector_construct" ("reflect") -> "arch_reveal" -> "device_showcase"! If product/photo/story -> showcase their image inside "cinema_cover", "split_showcase", "spotlight_card", "device_showcase" paired with "bento_grid"/"data_chart"/"scene_3d" matching their prompt!'
+      : wantsSimple
       ? 'MINIMAL MODE: Clean spacious layout, theme "clean-minimal-light" or "studio-alabaster", particleStyle "none", floatingEmojis:[].'
       : 'DIRECTOR CHOREOGRAPHY: If user asks for brand/logo/identity/app/UI/design/architecture OR high-craft showcase: use the "studio-alabaster" theme and choreograph "blueprint_draft" -> "vector_construct" ("pen") -> "vector_construct" ("reflect") -> "arch_reveal" ("reveal") -> "device_showcase" -> "arch_reveal" ("blueprint")! Otherwise craft a rich high-retention multi-angle story mixing "scene_3d", "cinema_cover", "split_showcase", "data_chart" ("bars3d"), "device_showcase", "vector_construct" with concrete numbers ("statValue") and frosted "chips" (NO cliché discount coupons!).'
   }
@@ -1140,14 +1144,30 @@ CREATIVE DIRECTION RULES:
         s.durationSec = Number(Math.max(3.5, s.durationSec * factor).toFixed(2));
       }
 
-      // Ensure rich creative 3D or Studio Craft presence when not explicitly minimalist
-      const hasStudioCraft = scenes.some(
+      // Ensure rich creative 3D or Studio Craft presence (and honor uploaded user logo/image cleanly)
+      const wantsBrandOrLogoCraft =
+        /(?:brend|brand|logo|logotip|chizma|vektor|maket|ilova|app\b|interfeys|dizayn|design|identity)/i.test(prompt);
+      let hasStudioCraft = scenes.some(
         (s) =>
           s.type === 'blueprint_draft' ||
           s.type === 'vector_construct' ||
           s.type === 'arch_reveal' ||
           s.type === 'device_showcase'
       );
+      if (hasUserImage && wantsBrandOrLogoCraft && !hasStudioCraft && scenes.length >= 3) {
+        scenes[0].type = 'blueprint_draft';
+        scenes[0].stageMode = 'guides';
+        scenes[1].type = 'vector_construct';
+        scenes[1].stageMode = 'pen';
+        if (scenes.length >= 4) {
+          scenes[2].type = 'arch_reveal';
+          scenes[2].stageMode = 'reveal';
+          scenes[scenes.length - 1].type = 'device_showcase';
+        } else {
+          scenes[scenes.length - 1].type = 'device_showcase';
+        }
+        hasStudioCraft = true;
+      }
       if (!wantsSimple && scenes.length >= 2 && !hasStudioCraft) {
         const inferredObj = infer3DObjectFromTopic(prompt);
         const hasDedicated3D = scenes.some((s) => s.type === 'scene_3d');
@@ -2104,7 +2124,8 @@ function drawSceneContent(
   bgImage?: Image,
   stepIndex = 0,
   totalSteps = 6,
-  topicTitle = 'STUDIO'
+  topicTitle = 'STUDIO',
+  userLogo?: Image
 ): void {
   // High-Craft Architectural Motion Engine scenes (Studio Blueprint, Vector Construct, Arch Reveal, Device Showcase)
   if (
@@ -2123,6 +2144,7 @@ function drawSceneContent(
       stepIndex,
       totalSteps,
       markKind: scene.markKind,
+      userLogo,
       stageMode:
         scene.stageMode ||
         (scene.type === 'blueprint_draft'
@@ -3380,6 +3402,31 @@ function drawOverlays(
   }
 }
 
+async function loadUserUploadedImage(
+  imageUrl?: string,
+  imageDataUrl?: string
+): Promise<Image | undefined> {
+  try {
+    if (imageDataUrl && imageDataUrl.startsWith('data:image/')) {
+      const m = imageDataUrl.match(/^data:image\/[^;]+;base64,([\s\S]+)$/);
+      if (m?.[1]) {
+        const buf = Buffer.from(m[1], 'base64');
+        return await loadImage(buf);
+      }
+    }
+    if (imageUrl && /^https?:\/\//i.test(imageUrl)) {
+      const res = await fetch(imageUrl, { signal: AbortSignal.timeout(10000) });
+      if (res.ok) {
+        const buf = Buffer.from(await res.arrayBuffer());
+        return await loadImage(buf);
+      }
+    }
+  } catch (err: any) {
+    console.warn('[CodedVideo] Failed to load user uploaded logo/image cleanly:', err?.message);
+  }
+  return undefined;
+}
+
 export async function generateCodedMotionVideo(params: {
   jobId: string;
   prompt: string;
@@ -3393,6 +3440,8 @@ export async function generateCodedMotionVideo(params: {
   wantsEmoji?: boolean;
   wants3D?: boolean;
   wantsSimple?: boolean;
+  imageUrl?: string;
+  imageDataUrl?: string;
   videoDir: string;
   onProgress?: (progress: number, stage: string) => void;
 }): Promise<{
@@ -3417,6 +3466,8 @@ export async function generateCodedMotionVideo(params: {
     wantsEmoji,
     wants3D,
     wantsSimple,
+    imageUrl,
+    imageDataUrl,
     videoDir,
     onProgress,
   } = params;
@@ -3424,6 +3475,8 @@ export async function generateCodedMotionVideo(params: {
   const outW = width % 2 === 0 ? width : width - 1;
   const outH = height % 2 === 0 ? height : height - 1;
   const fps = 24;
+
+  const userLogo = await loadUserUploadedImage(imageUrl, imageDataUrl);
 
   onProgress?.(22, 'Iportal Animation 3D va ijodiy ssenariyni tuzmoqda...');
   const plan = await planCodedVideoScenes({
@@ -3435,6 +3488,7 @@ export async function generateCodedMotionVideo(params: {
     wantsEmoji,
     wants3D,
     wantsSimple,
+    hasUserImage: Boolean(userLogo),
   });
   const theme = THEMES[plan.theme] || THEMES['ocean-deep'];
 
@@ -3531,9 +3585,10 @@ export async function generateCodedMotionVideo(params: {
         active.scene.type === 'vector_construct' ||
         active.scene.type === 'arch_reveal' ||
         active.scene.type === 'device_showcase';
-      const bgImg = bgImages.get(active.idx) || bgImages.get(0);
+      const bgImg = userLogo || bgImages.get(active.idx) || bgImages.get(0);
       const useFullPhotoBackdrop =
         !isStudioCraftScene &&
+        !userLogo &&
         active.scene.type !== 'split_showcase' &&
         active.scene.type !== 'code_showcase' &&
         !theme.isLight;
@@ -3558,7 +3613,7 @@ export async function generateCodedMotionVideo(params: {
 
       if (active.idx > 0 && transRaw < 1) {
         const prev = boundaries[active.idx - 1];
-        const prevBgImg = bgImages.get(prev.idx) || bgImages.get(0);
+        const prevBgImg = userLogo || bgImages.get(prev.idx) || bgImages.get(0);
         const outAlpha = clamp01(1 - enterT);
         ctx.save();
         ctx.globalAlpha = outAlpha;
@@ -3572,7 +3627,7 @@ export async function generateCodedMotionVideo(params: {
           ctx.scale(sOut, sOut);
           ctx.translate(-outW / 2, -outH / 2);
         }
-        drawSceneContent(ctx, prev.scene, outW, outH, 0.98, tSec, theme, prevBgImg, prev.idx, plan.scenes.length, plan.topicTitle);
+        drawSceneContent(ctx, prev.scene, outW, outH, 0.98, tSec, theme, prevBgImg, prev.idx, plan.scenes.length, plan.topicTitle, userLogo);
         ctx.restore();
       }
 
@@ -3589,7 +3644,7 @@ export async function generateCodedMotionVideo(params: {
         ctx.translate(-outW / 2, -outH / 2);
       }
 
-      drawSceneContent(ctx, active.scene, outW, outH, sceneProgress, tSec, theme, bgImg, active.idx, plan.scenes.length, plan.topicTitle);
+      drawSceneContent(ctx, active.scene, outW, outH, sceneProgress, tSec, theme, bgImg, active.idx, plan.scenes.length, plan.topicTitle, userLogo);
       ctx.restore();
 
       drawOverlays(

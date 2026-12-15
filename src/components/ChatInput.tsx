@@ -406,14 +406,20 @@ export const ChatInput: React.FC<ChatInputProps> = ({
         )}
 
         <div className="flex items-start gap-1.5 sm:gap-2">
-          {/* Paperclip / Attach File Button */}
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="p-2 rounded-full bg-slate-100 hover:bg-slate-200/80 text-slate-600 hover:text-slate-900 transition-colors shrink-0 mt-0.5 cursor-pointer group"
-            title="Fayl, rasm yoki hujjat biriktirish"
+            className={`p-2 rounded-full transition-colors shrink-0 mt-0.5 cursor-pointer group flex items-center gap-1 ${
+              isVideoMode && !attachments.some(a => a.type === 'image')
+                ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200'
+                : 'bg-slate-100 hover:bg-slate-200/80 text-slate-600 hover:text-slate-900'
+            }`}
+            title={isVideoMode ? "Logo yoki rasm yuklash" : "Fayl, rasm yoki hujjat biriktirish"}
           >
             <Paperclip className="w-4 h-4 group-hover:rotate-45 transition-transform" />
+            {isVideoMode && (
+              <span className="hidden sm:inline text-[11px] font-semibold pr-1">Logo / Rasm</span>
+            )}
           </button>
 
           {/* Voice Input (Microphone) Button */}
@@ -450,9 +456,9 @@ export const ChatInput: React.FC<ChatInputProps> = ({
             placeholder={
               isVideoMode
                 ? attachments.some(a => a.type === 'image')
-                  ? 'Rasmni qanday jonlantirish kerakligini yozing (masalan: "8 soniyalik sekin kamera harakati, ovozsiz")...'
+                  ? 'Yuklangan logo yoki rasm asosida qanday video yasashni yozing (masalan: "Shu logotipim uchun brend animatsiya qilib ber")...'
                   : videoMode === 'motion-code'
-                    ? 'Iportal Animation (4s–120s): masalan "30 soniyalik IT startaplar statistikasi, grafik va ovozli taqdimot"...'
+                    ? 'Iportal Animation (4s–120s): logo/rasm yuklang yoki yozing — masalan "Brend logotipim va ilova maketi uchun kreativ video"...'
                     : 'Video sahnasini yozing — davomiylik, ovoz va o‘lcham promptdan aniqlanadi (masalan: "8s Samarqand tongi" yoki "30s IT bozori animatsiyasi")...'
                 : isImageMode
                   ? attachments.length > 0 
