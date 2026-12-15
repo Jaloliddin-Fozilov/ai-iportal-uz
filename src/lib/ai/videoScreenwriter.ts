@@ -303,6 +303,26 @@ function buildCohesiveFallbackScreenplay(
   };
 }
 
+function parseRelaxedScreenplayJson(raw: string): Record<string, unknown> | null {
+  const cleaned = raw
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(/```(?:json)?|```/gi, '')
+    .trim();
+  const sIdx = cleaned.indexOf('{');
+  const eIdx = cleaned.lastIndexOf('}');
+  if (sIdx < 0 || eIdx <= sIdx) return null;
+  let slice = cleaned.slice(sIdx, eIdx + 1);
+  try {
+    return JSON.parse(slice) as Record<string, unknown>;
+  } catch {
+    slice = slice
+      .replace(/,\s*([}\]])/g, '$1')
+      .replace(/[“”]/g, '"')
+      .replace(/[\x00-\x1F]+/g, ' ');
+    return JSON.parse(slice) as Record<string, unknown>;
+  }
+}
+
 /**
  * Dedicated Creative Screenwriter & Story Architect:
  * Writes a coherent, domain-accurate narrative script BEFORE any HTML/CSS rendering,
@@ -355,7 +375,7 @@ MANDATORY STORYTELLING QUALITY RULES:
 
 ACTIVE STUDIO CRAFT SKILLS: ${skills.appliedSkills.join(', ')}
 
-Return STRICT RFC-8259 JSON ONLY:
+Return STRICT VALID JSON ONLY (no markdown, no comments):
 {
   "title": "Short clean title (<=36 chars)",
   "voiceGender": "female" | "male",
@@ -386,27 +406,19 @@ Has Uploaded User Logo/Photo: ${hasUserImage} (role: ${intent.userImageRole})`;
   const models = ['iportal-ai', 'iportal-ai-fast'];
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const payload = {
+      const res = await masterRouter.executeChat({
         model: models[attempt % models.length],
         messages: [
-          { role: 'system' as const, content: systemPrompt },
-          { role: 'user' as const, content: userMsg },
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userMsg },
         ],
         temperature: attempt === 0 ? 0.35 : 0.15,
-        max_tokens: 1500,
+        max_tokens: 2600,
         stream: false,
-      };
-      const res = await masterRouter.executeChat(
-        attempt === 0 ? { ...payload, response_format: { type: 'json_object' } } : payload
-      );
+      });
       const raw = res?.response?.choices?.[0]?.message?.content?.trim() || '';
-      const cleaned = raw.replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/```(?:json)?|```/gi, '').trim();
-      const sIdx = cleaned.indexOf('{');
-      const eIdx = cleaned.lastIndexOf('}');
-      if (sIdx < 0 || eIdx <= sIdx) continue;
-
-      const parsed = JSON.parse(cleaned.slice(sIdx, eIdx + 1));
-      if (!Array.isArray(parsed?.beats) || parsed.beats.length < 2) continue;
+      const parsed = parseRelaxedScreenplayJson(raw);
+      if (!parsed || !Array.isArray(parsed?.beats) || parsed.beats.length < 2) continue;
 
       const rawBeats = parsed.beats.slice(0, 6);
       const defaultDur = Number(Math.max(2.8, Math.min(6.5, targetSec / rawBeats.length)).toFixed(2));
@@ -540,7 +552,9 @@ Has Uploaded User Logo/Photo: ${hasUserImage} (role: ${intent.userImageRole})`;
         title: sanitizeCopy(parsed.title, fallback.title, 40),
         language: intent.language,
         voiceGender: parsed.voiceGender === 'male' ? 'male' : 'female',
-        hero3dKind: VALID_3D.has(parsed.hero3dKind) ? parsed.hero3dKind : fallback.hero3dKind,
+        hero3dKind: VALID_3D.has(parsed.hero3dKind as Hyper3DKind)
+          ? (parsed.hero3dKind as Hyper3DKind)
+          : fallback.hero3dKind,
         palette,
         narrativeSummary: sanitizeCopy(parsed.narrativeSummary, fallback.narrativeSummary, 160),
         beats,

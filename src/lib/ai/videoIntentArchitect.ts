@@ -329,9 +329,8 @@ ${skillShortlistBlock}`;
           { role: 'user', content: userMsg },
         ],
         temperature: 0.2,
-        max_tokens: 900,
+        max_tokens: 1800,
         stream: false,
-        response_format: { type: 'json_object' },
       });
 
       const raw = res?.response?.choices?.[0]?.message?.content?.trim() || '';
