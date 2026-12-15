@@ -392,10 +392,11 @@ HTML/CSS DESIGN SYSTEM YOU CAN USE INSIDE EACH BEAT'S "html" STRING:
   .hf-display (hero title), .hf-title (section headline), .hf-sub, .hf-pill, .hf-badge, .hf-cta-pill,
   .hf-bento (grid), .hf-bento-item, .hf-kpi, .hf-logo-frame, .hf-logo-lg, .hf-user-logo, .hf-quote-box.
 - CRITICAL ANTI-SLOP RULES:
+  * 3D Transparency & Cards: Use .hf-showcase-card ONLY when the beat ALSO sets "photoPrompt" and <img src="{{PHOTO_...}}"/>! On hook/quote/bento/endcard beats use .hf-center-stack or .hf-bento over the open transparent 3D WebGL stage (no opaque empty box blocking Frame 0 or endcard!).
   * Contrast & Legibility: If using a photo background, ALWAYS wrap dark scrim (.hf-card-scrim or dark gradient) behind text!
   * Typography: Keep display titles crisp (2–5 impactful words per beat), all visible text in **${langName}**.
-  * Beat Variety: Do NOT make every beat look like the same card! Vary layouts across hook, visual proof, kinetic quote/slot-roller, bento stats, and endcard!
-  * Layout Guard: Never wrap plain headline/button beats in giant dark boxes or offscreen/absolute coordinates. Keep everything centered inside .hf-center-stack, .hf-bento, or .hf-showcase-card!
+  * Beat Variety: Do NOT make every beat look like the same card! Vary layouts dynamically per the selected skills (map route SVG, isometric/diagram cards, countdown rings, glass panels, bento stats, kinetic quote, endcard)!
+  * Layout Guard: Keep everything cleanly centered inside .hf-center-stack, .hf-bento, or .hf-showcase-card!
   * Palette Rule: Default strictly to theme "${intent.themeId}" palette ${JSON.stringify(fallback.palette)} unless prompt explicitly requests another color!
 
 RETURN STRICT VALID RFC-8259 JSON ONLY:
@@ -424,9 +425,10 @@ RETURN STRICT VALID RFC-8259 JSON ONLY:
 Prompt: "${prompt}"
 Brand: "${intent.brandName}"
 Goal: "${intent.goalCategory}" | Tone: "${intent.tone}" | Direction: "${intent.visualDirection}"
+Chosen Skills: ${skills.appliedSkills.join(', ')}${intent.creativeSkillDirection ? ` | Treatment: ${intent.creativeSkillDirection}` : ''}
 Has User Uploaded Logo/Image: ${hasUserImage} (role: ${intent.userImageRole})
 Target Aspect: ${isVertical ? '9:16 Vertical (720x1280)' : width === height ? '1:1 Square' : '16:9 Landscape'}
-3D Stage Preference: ${intent.directives.wants3D ? 'HIGH (sculptural WebGL hero stage)' : 'Subtle sculptural accent or rings'}`;
+3D Stage Preference: ${skills.useCinematicThreeJS ? 'HIGH (sculptural WebGL hero stage)' : 'Subtle sculptural accent or rings'}`;
 
   const models = ['iportal-ai', 'iportal-ai-fast'];
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -438,7 +440,7 @@ Target Aspect: ${isVertical ? '9:16 Vertical (720x1280)' : width === height ? '1
           { role: 'user', content: userMsg },
         ],
         temperature: attempt === 0 ? 0.42 : 0.18,
-        max_tokens: 3400,
+        max_tokens: 2200,
         stream: false,
         response_format: { type: 'json_object' },
       });

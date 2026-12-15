@@ -11,6 +11,11 @@ import type {
   Object3DKind,
   StudioMarkKind,
 } from './codedVideoService';
+import {
+  formatCatalogShortlistForAI,
+  shortlistCatalogForPrompt,
+  validateCatalogIds,
+} from './videoSkillCatalog';
 
 export type VideoGoalCategory =
   | 'commercial_ad'
@@ -47,6 +52,8 @@ export interface VideoConsumerIntent {
   visualDirection: string;
   useEmojis: boolean;
   minimalStyle: boolean;
+  selectedSkillIds?: string[];
+  creativeSkillDirection?: string;
   directives: ParsedVideoDirectives;
 }
 
@@ -202,6 +209,15 @@ function buildFallbackIntent(
     visualDirection: 'Cinematic studio atmosphere matching user prompt',
     useEmojis: Boolean(directives.wantsEmoji || (asksCommercial && !isSimple)),
     minimalStyle: isSimple,
+    selectedSkillIds: shortlistCatalogForPrompt({
+      prompt: directives.cleanedPrompt,
+      hasUserImage,
+      aspectRatio: directives.aspectRatio || requestedAspect,
+      durationSec: directives.duration || (directives.factCount ? Math.min(60, directives.factCount * 5 + 8) : 18),
+      limit: 6,
+    })
+      .slice(0, 5)
+      .map((s) => s.id),
     directives,
   };
 }
@@ -245,37 +261,40 @@ export async function analyzeVideoIntentWithAI(params: {
         .join('\n')
     : '';
 
-  const systemPrompt = `You are a Senior Creative Producer. Analyze the consumer's raw request and map their exact real-world goal onto our video studio capabilities.
+  const skillCandidates = shortlistCatalogForPrompt({
+    prompt: directives.cleanedPrompt,
+    hasUserImage,
+    aspectRatio: directives.aspectRatio || requestedAspectRatio,
+    durationSec: requestedDuration || directives.duration || fallback.durationSec,
+    limit: 24,
+  });
+  const skillShortlistBlock = formatCatalogShortlistForAI(skillCandidates);
+
+  const systemPrompt = `You are a Senior Creative Video Producer & Skill Director. Analyze the user's request AND choose the 4-6 best EXACT skill IDs from the provided Skill Catalog for our unified "Iportal Animation" pipeline.
 
 CATEGORIES ("goalCategory"):
-- "commercial_ad": Shop/bakery/food/cafe/retail/service promotional commercial reel! (Needs appetizing/warm domain visuals + persuasive highlights + clear store/brand finale).
-- "brand_identity_draft": ONLY when user explicitly asks for logo CAD blueprint sketching, vector construction, symmetry reflection, or phone app icon design ("chizma", "vektor", "simmetriya", "telefon maketi").
-- "explainer_facts": Educational facts, tips, trivia, how-to steps.
-- "product_ui_showcase": SaaS/software/app/AI product launch with UI mockup, KPI Bento & charts.
-- "comparison_vs": Comparing X vs Y or benchmarks.
-- "cinematic_story": Emotional narrative, atmosphere, travel, poetry.
+- "commercial_ad": Shop/bakery/food/cafe/product commercial reel (warm/appetizing visuals + clear CTA).
+- "brand_identity_draft": ONLY explicit CAD vector construction / symmetry wireframe logo sketching ("chizma", "vektor", "simmetriya").
+- "explainer_facts": Educational explainer, facts, steps, diagrams, isometric or map story.
+- "product_ui_showcase": App/SaaS/AI launch with glassmorphism UI cards, KPI counters & 3D showcase.
+- "comparison_vs": Benchmarking X vs Y or before/after slider.
+- "cinematic_story": Emotional narrative, 3D cinema, travel, architecture, history.
 - "news_report": News report / announcement.
 
-UPLOADED IMAGE ROLE ("userImageRole", currently hasUserImage=${hasUserImage}):
-- If hasUserImage=false -> "none".
-- If hasUserImage=true:
-  * User asks for a SHOP/PRODUCT/SERVICE AD/COMMERCIAL using their logo (e.g., bakery ad, cafe promo, store commercial with uploaded logo) -> "brand_logo_hero" + "commercial_ad"! (Do NOT use CAD pen/blueprint wireframes for a bakery/food ad!)
-  * User explicitly asks to trace/construct logo vectors, guidelines, or iPhone app icon -> "logo_cad_construction" + "brand_identity_draft".
-  * User attached a real product/person/place photo to showcase across scenes -> "product_photo_feature".
-  * User ONLY asked for simple slow natural photo-to-video motion -> "cinema_first_frame" + engineRecommendation "ai-cinema".
+UPLOADED IMAGE ("userImageRole", hasUserImage=${hasUserImage}):
+- false -> "none".
+- true: brand ad with logo -> "brand_logo_hero" + "commercial_ad"; explicit CAD wireframe request -> "logo_cad_construction" + "brand_identity_draft"; real product photo -> "product_photo_feature"; slow subtle photo motion -> "cinema_first_frame" + engineRecommendation "ai-cinema".
 
-AVAILABLE THEMES:
-"warm-terracotta" (MANDATORY warm golden-brown for bread, bakery, "non", "patir", cafe, coffee, restaurant, warm food), "editorial-noir" (luxury, premium brand), "studio-alabaster" (architectural CAD / clean vector brand craft ONLY), "crimson-impact" (bold promo, sport, urgent ad), "cyber-emerald" (AI, code, fintech), "royal-violet" (creative, futuristic, music), "ocean-deep" (corporate, travel, clarity), "clean-minimal-light", "mint-studio-light".
+THEMES ("themeId"):
+"warm-terracotta" (MANDATORY warm golden-brown for bread/bakery/"non"/"patir"/cafe/coffee/food), "editorial-noir" (luxury), "studio-alabaster" (CAD light blueprint), "crimson-impact" (urgent promo/sport), "cyber-emerald" (AI/code/tech), "royal-violet" (creative/futuristic/music), "ocean-deep" (travel/maps/clarity), "clean-minimal-light", "mint-studio-light".
 
-AVAILABLE LAYOUTS:
+LAYOUTS ("recommendedLayouts"):
 "cinema_cover", "split_showcase", "bento_grid", "data_chart", "spotlight_card", "process_flow", "scene_3d", "versus_battle", "kinetic_quote", "quiz_reveal", "code_showcase", "news_broadcast", "story_endcard", "blueprint_draft", "vector_construct", "arch_reveal", "device_showcase".
 
 Return STRICT JSON ONLY:
 {
   "goalCategory": "...",
   "engineRecommendation": "motion-code" | "ai-cinema",
-  // "motion-code" = Iportal Animation (routes dynamically through HyperFrames, Three.js Cinematic, ShotCraft & CAD Studio skills!).
-  // "ai-cinema" = Pure realistic photo-to-video motion without overlays.
   "language": "uz" | "ru" | "en",
   "durationSec": 18,
   "tone": "warm_artisan" | "energetic" | "luxury" | "tech_sleek" | "architectural" | "playful" | "dramatic",
@@ -283,19 +302,22 @@ Return STRICT JSON ONLY:
   "particleStyle": "bokeh" | "stars" | "grid" | "waves" | "dots" | "floor3d" | "none",
   "userImageRole": "...",
   "recommendedLayouts": ["cinema_cover", "split_showcase", "bento_grid", "spotlight_card", "story_endcard"],
+  "selectedSkillIds": ["exact-id-1", "exact-id-2", "exact-id-3", "exact-id-4"],
+  "creativeSkillDirection": "1 crisp sentence naming the exact visual treatment (e.g. orbit-ring opening + glass cards + ACES 3D lighting)",
   "object3dHint": "coffee_cup" | "torus_knot" | "rocket_craft" | "coin_stack" | "smartphone_3d" | "laptop_3d" | "trophy_cup" | "brain_neural" | "heart_pulse" | "hourglass_3d" | "compass_star" | "globe_network" | "city_blocks" | "crystal_cluster" | null,
   "markKindHint": "diamond_monogram" | "coffee_mark" | "rocket_mark" | "shield_mark" | "prism_mark" | "spark_mark",
-  "brandName": "Extracted short brand/store name (2-22 chars)",
-  "keyMessage": "1 crisp core selling/story proposition in target language",
-  "visualDirection": "Vivid English visual description for bakery/product/scene AI photography!",
+  "brandName": "Short brand/store/topic name (2-22 chars)",
+  "keyMessage": "1 crisp proposition in target language",
+  "visualDirection": "Vivid English photography & scene description",
   "useEmojis": true | false,
   "minimalStyle": false
 }`;
 
   const userMsg = `Raw User Prompt: "${prompt}"
 Attached User Image/Logo: ${hasUserImage}
-Requested Mode UI: ${requestedMode}
-${recentContext ? `Recent Chat Context:\n${recentContext}` : ''}`;
+Aspect: ${directives.aspectRatio || requestedAspectRatio}, UI Mode: ${requestedMode}
+${recentContext ? `Chat Context:\n${recentContext}\n` : ''}SKILL CATALOG SHORTLIST (choose 4-6 exact IDs matching this prompt!):
+${skillShortlistBlock}`;
 
   const modelsToTry = ['iportal-ai', 'iportal-ai-fast'];
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -307,7 +329,7 @@ ${recentContext ? `Recent Chat Context:\n${recentContext}` : ''}`;
           { role: 'user', content: userMsg },
         ],
         temperature: 0.2,
-        max_tokens: 800,
+        max_tokens: 900,
         stream: false,
         response_format: { type: 'json_object' },
       });
@@ -400,6 +422,15 @@ ${recentContext ? `Recent Chat Context:\n${recentContext}` : ''}`;
           : fallback.visualDirection,
         useEmojis: Boolean(directives.wantsEmoji || parsed.useEmojis),
         minimalStyle,
+        selectedSkillIds: (() => {
+          const picked = validateCatalogIds(parsed.selectedSkillIds);
+          if (picked.length >= 2) return picked.slice(0, 6);
+          return fallback.selectedSkillIds;
+        })(),
+        creativeSkillDirection:
+          typeof parsed.creativeSkillDirection === 'string' && parsed.creativeSkillDirection.trim()
+            ? parsed.creativeSkillDirection.trim().slice(0, 180)
+            : undefined,
         directives,
       };
     } catch (err: any) {

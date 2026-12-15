@@ -737,7 +737,7 @@ async function executeVideoJob(job: VideoJob, params: VideoGenerationParams): Pr
         }
       }
 
-      job.stage = `Iportal Animation (${animDur}s, ${animW}×${animH}) ishga tushmoqda...`;
+      job.stage = `Iportal Animation (${selectedSkills.appliedSkills.slice(0, 3).join(' · ') || `${animDur}s`}) ishga tushmoqda...`;
       job.progress = 20;
       job.updatedAt = Date.now();
       saveJobsToDisk();
@@ -770,7 +770,9 @@ async function executeVideoJob(job: VideoJob, params: VideoGenerationParams): Pr
       job.status = 'completed';
       job.progress = 100;
       job.stage = 'Tayyor!';
-      job.engine = codedRes.engine;
+      job.engine = selectedSkills.appliedSkills.length
+        ? `Iportal Animation (${selectedSkills.appliedSkills.slice(0, 4).join(' + ')})`
+        : codedRes.engine;
       job.hasAudio = codedRes.hasAudio;
       job.duration = codedRes.duration;
       job.width = codedRes.width;
