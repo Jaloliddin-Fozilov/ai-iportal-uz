@@ -112,6 +112,9 @@ export abstract class BaseProvider {
       top_p: request.top_p ?? 0.9,
       stream: isStream,
       ...(request.response_format ? { response_format: request.response_format } : {}),
+      ...(request.reasoning_effort && targetModel.includes('gpt-oss')
+        ? { reasoning_effort: request.reasoning_effort }
+        : {}),
     };
 
     const headers: Record<string, string> = {

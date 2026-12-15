@@ -28,6 +28,7 @@ export interface ChatCompletionRequest {
   presence_penalty?: number;
   stop?: string | string[];
   response_format?: { type: 'json_object' | 'text' };
+  reasoning_effort?: 'low' | 'medium' | 'high';
 }
 
 export interface ChatCompletionChunkChoice {

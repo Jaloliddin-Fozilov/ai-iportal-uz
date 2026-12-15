@@ -464,6 +464,7 @@ Has Uploaded User Logo/Photo: ${hasUserImage} (role: ${intent.userImageRole})`;
         temperature: attempt === 0 ? 0.35 : 0.15,
         max_tokens: 2600,
         stream: false,
+        reasoning_effort: 'low',
       });
       const raw = res?.response?.choices?.[0]?.message?.content?.trim() || '';
       const parsed = parseRelaxedScreenplayJson(raw);
@@ -686,6 +687,7 @@ Return STRICT JSON ONLY:
       temperature: 0.15,
       max_tokens: 1500,
       stream: false,
+      reasoning_effort: 'low',
     });
 
     const raw = res?.response?.choices?.[0]?.message?.content?.trim() || '';
