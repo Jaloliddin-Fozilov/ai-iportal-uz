@@ -274,7 +274,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
   };
 
   return (
-    <div className="w-full max-w-4xl mx-auto px-3 sm:px-6 pb-4">
+    <div className="w-full max-w-4xl mx-auto px-2.5 sm:px-6 pb-2.5 sm:pb-4 shrink-0">
       {/* Hidden File Input */}
       <input
         type="file"
@@ -318,7 +318,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
         onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
         onDragLeave={() => setIsDragging(false)}
         onDrop={handleDrop}
-        className={`relative rounded-3xl bg-white border-2 transition-all p-2.5 sm:p-3 shadow-lg ${
+        className={`relative rounded-2xl sm:rounded-3xl bg-white border-2 transition-all p-2 sm:p-3 shadow-lg ${
           isDragging 
             ? 'border-emerald-500 bg-emerald-50/40 ring-4 ring-emerald-500/20' 
             : 'border-[#bfeade] mint-input-glow'
@@ -468,14 +468,14 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                     ? 'Ask anything about the attached file(s) or image(s)...'
                     : 'Ask anything, upload files/images, analyze code, or write essays (Enter to send)...'
             }
-            className="w-full bg-transparent text-slate-900 placeholder-slate-400 py-1.5 focus:outline-none resize-none text-xs sm:text-sm leading-relaxed max-h-40 overflow-y-auto"
+            className="w-full bg-transparent text-slate-900 placeholder-slate-400 py-1.5 focus:outline-none resize-none text-[15px] sm:text-sm leading-relaxed max-h-40 overflow-y-auto"
           />
         </div>
 
         {/* Bottom Toolbar inside input */}
-        <div className="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+        <div className="mt-2 pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
           {/* Left tools: Model Selector pill & prompt button */}
-          <div className="flex items-center gap-1.5 flex-wrap">
+          <div className="flex items-center gap-1.5 min-w-0">
             <ModelSelector
               selectedModelId={selectedModel}
               onSelectModel={onSelectModel}
@@ -485,7 +485,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
             <button
               type="button"
               onClick={() => setShowSystemSettings(!showSystemSettings)}
-              className={`p-1.5 rounded-full transition-colors cursor-pointer ${
+              className={`p-1.5 rounded-full transition-colors cursor-pointer shrink-0 ${
                 showSystemSettings || systemPrompt.trim()
                   ? 'bg-emerald-100 text-emerald-700'
                   : 'text-slate-400 hover:text-slate-700 hover:bg-slate-100'
@@ -494,58 +494,59 @@ export const ChatInput: React.FC<ChatInputProps> = ({
             >
               <Wand2 className="w-3.5 h-3.5" />
             </button>
+          </div>
 
-            {isVideoMode && onChangeVideoAspectRatio && (
-              <div className="flex items-center gap-1.5 flex-wrap">
-                {onChangeVideoMode && (
-                  <div className="flex items-center gap-0.5 bg-slate-100/90 border border-slate-200 rounded-full p-0.5 text-[10px] font-bold">
-                    {(
-                      [
-                        { id: 'auto', label: 'Avto', title: 'Promptga qarab Iportal Cinema yoki Iportal Animation ni tanlaydi' },
-                        { id: 'ai-cinema', label: 'Iportal Cinema', title: 'Iportal Cinema — kinematografik AI video (2–10s)' },
-                        { id: 'motion-code', label: 'Iportal Animation', title: 'Iportal Animation — cheksiz grafik va ovozli animatsiya (4–120s)' },
-                      ] as const
-                    ).map((m) => (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onClick={() => onChangeVideoMode(m.id)}
-                        className={`px-2 py-0.5 rounded-full transition-all cursor-pointer ${
-                          videoMode === m.id
-                            ? 'bg-emerald-600 text-white shadow-2xs'
-                            : 'text-slate-600 hover:bg-slate-200/70'
-                        }`}
-                        title={m.title}
-                      >
-                        {m.label}
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                <div className="flex items-center gap-1 bg-indigo-50/80 border border-indigo-200/80 rounded-full p-0.5 text-[10px] font-bold">
-                  {(['16:9', '9:16', '1:1'] as const).map((ratio) => (
+          {isVideoMode && onChangeVideoAspectRatio && (
+            <div className="order-last sm:order-none w-full sm:w-auto flex items-center gap-1.5 flex-wrap pt-0.5 sm:pt-0">
+              {onChangeVideoMode && (
+                <div className="flex items-center gap-0.5 bg-slate-100/90 border border-slate-200 rounded-full p-0.5 text-[10px] font-bold max-w-full overflow-x-auto">
+                  {(
+                    [
+                      { id: 'auto', label: 'Avto', shortLabel: 'Avto', title: 'Promptga qarab Iportal Cinema yoki Iportal Animation ni tanlaydi' },
+                      { id: 'ai-cinema', label: 'Iportal Cinema', shortLabel: 'Cinema', title: 'Iportal Cinema — kinematografik AI video (2–10s)' },
+                      { id: 'motion-code', label: 'Iportal Animation', shortLabel: 'Animation', title: 'Iportal Animation — cheksiz grafik va ovozli animatsiya (4–120s)' },
+                    ] as const
+                  ).map((m) => (
                     <button
-                      key={ratio}
+                      key={m.id}
                       type="button"
-                      onClick={() => onChangeVideoAspectRatio(ratio)}
-                      className={`px-2 py-0.5 rounded-full transition-all cursor-pointer ${
-                        videoAspectRatio === ratio
-                          ? 'bg-indigo-600 text-white shadow-2xs'
-                          : 'text-indigo-700 hover:bg-indigo-100'
+                      onClick={() => onChangeVideoMode(m.id)}
+                      className={`px-2 py-0.5 rounded-full transition-all cursor-pointer whitespace-nowrap ${
+                        videoMode === m.id
+                          ? 'bg-emerald-600 text-white shadow-2xs'
+                          : 'text-slate-600 hover:bg-slate-200/70'
                       }`}
-                      title={`Video format ${ratio}`}
+                      title={m.title}
                     >
-                      {ratio}
+                      <span className="sm:hidden">{m.shortLabel}</span>
+                      <span className="hidden sm:inline">{m.label}</span>
                     </button>
                   ))}
                 </div>
+              )}
+
+              <div className="flex items-center gap-1 bg-indigo-50/80 border border-indigo-200/80 rounded-full p-0.5 text-[10px] font-bold">
+                {(['16:9', '9:16', '1:1'] as const).map((ratio) => (
+                  <button
+                    key={ratio}
+                    type="button"
+                    onClick={() => onChangeVideoAspectRatio(ratio)}
+                    className={`px-2 py-0.5 rounded-full transition-all cursor-pointer ${
+                      videoAspectRatio === ratio
+                        ? 'bg-indigo-600 text-white shadow-2xs'
+                        : 'text-indigo-700 hover:bg-indigo-100'
+                    }`}
+                    title={`Video format ${ratio}`}
+                  >
+                    {ratio}
+                  </button>
+                ))}
               </div>
-            )}
-          </div>
+            </div>
+          )}
 
           {/* Right send / stop button */}
-          <div>
+          <div className="ml-auto shrink-0">
             {isStreaming ? (
               <button
                 type="button"

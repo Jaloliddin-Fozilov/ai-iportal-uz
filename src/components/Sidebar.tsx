@@ -89,7 +89,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {/* Sidebar container */}
       <aside
-        className={`fixed md:static inset-y-0 left-0 z-50 w-64 md:w-72 bg-[#f6f9f8] border-r border-[#e3ede8] flex flex-col transition-transform duration-300 ease-in-out select-none ${
+        className={`fixed md:static inset-y-0 left-0 z-50 h-[100dvh] md:h-auto w-[82vw] max-w-[300px] md:w-72 bg-[#f6f9f8] border-r border-[#e3ede8] flex flex-col transition-transform duration-300 ease-in-out select-none ${
           isOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
         }`}
       >

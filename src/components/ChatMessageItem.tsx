@@ -48,7 +48,7 @@ const VideoRenderer: React.FC<{
   onDownload: (src: string, ext?: string) => void;
 }> = ({ src, title, onDownload }) => {
   return (
-    <div className="my-3 rounded-2xl overflow-hidden border border-indigo-500/30 bg-[#090d16] shadow-2xl max-w-xl relative">
+    <div className="my-2.5 sm:my-3 rounded-2xl overflow-hidden border border-indigo-500/30 bg-[#090d16] shadow-2xl w-full max-w-full sm:max-w-xl relative">
       <div className="relative bg-black flex items-center justify-center">
         <video
           src={src}
@@ -56,10 +56,10 @@ const VideoRenderer: React.FC<{
           playsInline
           loop
           preload="metadata"
-          className="w-full max-h-[28rem] object-contain bg-black"
+          className="w-full max-h-[60dvh] sm:max-h-[28rem] object-contain bg-black"
         />
       </div>
-      <div className="p-2.5 bg-slate-900 border-t border-slate-800/80 flex items-center justify-between gap-2 text-xs text-white">
+      <div className="p-2.5 bg-slate-900 border-t border-slate-800/80 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 text-xs text-white">
         <div className="flex items-center gap-2 min-w-0">
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-500/20 text-indigo-300 border border-indigo-400/30 text-[10px] font-bold shrink-0">
             <Video className="w-3 h-3" />
@@ -374,16 +374,16 @@ export const ChatMessageItem: React.FC<ChatMessageProps> = ({
           : 'bg-[#fafcfb] border-y border-[#eaf2ee]'
       }`}
     >
-      <div className="max-w-4xl mx-auto px-4 md:px-6 flex gap-3.5 md:gap-4.5">
+      <div className="max-w-4xl mx-auto px-3 sm:px-4 md:px-6 flex gap-2.5 sm:gap-3.5 md:gap-4.5">
         {/* Avatar */}
         <div className="shrink-0 pt-0.5">
           {isUser ? (
-            <div className="w-8 h-8 rounded-full bg-slate-800 flex items-center justify-center text-white text-xs font-semibold shadow-sm">
-              <User className="w-4 h-4 text-slate-200" />
+            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-slate-800 flex items-center justify-center text-white text-xs font-semibold shadow-sm">
+              <User className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-200" />
             </div>
           ) : (
-            <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-[#00d68f] to-[#059669] flex items-center justify-center text-white shadow-md shadow-emerald-500/20">
-              <Sparkles className="w-4 h-4 text-white" />
+            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-gradient-to-tr from-[#00d68f] to-[#059669] flex items-center justify-center text-white shadow-md shadow-emerald-500/20">
+              <Sparkles className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-white" />
             </div>
           )}
         </div>
@@ -405,7 +405,7 @@ export const ChatMessageItem: React.FC<ChatMessageProps> = ({
             </div>
 
             {/* Quick Actions (Copy / Audio / Retry) */}
-            <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+            <div className="flex items-center gap-1 opacity-75 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
               {!isUser && (
                 <button
                   type="button"
@@ -473,7 +473,7 @@ export const ChatMessageItem: React.FC<ChatMessageProps> = ({
 
           {/* Main Message Text / Markdown */}
           {isUser ? (
-            <div className="space-y-2 inline-block max-w-3xl">
+            <div className="space-y-2 block sm:inline-block w-full max-w-full sm:max-w-3xl break-words">
               {/* Render Attached Files / Images in User Message */}
               {attachments && attachments.length > 0 && (
                 <div className="flex flex-wrap gap-2 mb-1.5">
@@ -512,7 +512,7 @@ export const ChatMessageItem: React.FC<ChatMessageProps> = ({
             </div>
           ) : isVideoGenerating ? (
             /* High-Fidelity Animated Video Generation Skeleton */
-            <div className="my-2 max-w-lg w-full rounded-3xl bg-[#0b101d] border border-indigo-500/30 shadow-2xl p-6 sm:p-8 relative overflow-hidden flex flex-col items-center justify-center text-center space-y-4">
+            <div className="my-2 max-w-full sm:max-w-lg w-full rounded-2xl sm:rounded-3xl bg-[#0b101d] border border-indigo-500/30 shadow-2xl p-5 sm:p-8 relative overflow-hidden flex flex-col items-center justify-center text-center space-y-4">
               <div className="absolute -top-12 -left-12 w-32 h-32 bg-indigo-500/20 rounded-full blur-2xl pointer-events-none" />
               <div className="absolute -bottom-12 -right-12 w-32 h-32 bg-cyan-500/15 rounded-full blur-2xl pointer-events-none" />
 
@@ -541,7 +541,7 @@ export const ChatMessageItem: React.FC<ChatMessageProps> = ({
             </div>
           ) : isImageGenerating ? (
             /* High-Fidelity Animated Image Generation Skeleton */
-            <div className="my-2 max-w-lg w-full rounded-3xl bg-[#0b101d] border border-emerald-500/25 shadow-2xl p-6 sm:p-8 relative overflow-hidden flex flex-col items-center justify-center text-center space-y-4">
+            <div className="my-2 max-w-full sm:max-w-lg w-full rounded-2xl sm:rounded-3xl bg-[#0b101d] border border-emerald-500/25 shadow-2xl p-5 sm:p-8 relative overflow-hidden flex flex-col items-center justify-center text-center space-y-4">
               {/* Background ambient glow */}
               <div className="absolute -top-12 -left-12 w-32 h-32 bg-[#00d68f]/15 rounded-full blur-2xl pointer-events-none" />
               <div className="absolute -bottom-12 -right-12 w-32 h-32 bg-purple-500/15 rounded-full blur-2xl pointer-events-none" />

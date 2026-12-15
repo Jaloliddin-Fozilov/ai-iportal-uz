@@ -61,6 +61,10 @@ export const ChatInterface: React.FC = () => {
   const [authToken, setAuthToken] = useState<string>('');
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const messagesContainerRef = useRef<HTMLDivElement>(null);
+  const shouldAutoScrollRef = useRef(true);
+  const prevSessionIdRef = useRef<string | null>(null);
+  const prevMsgCountRef = useRef<number>(0);
 
   // Initial load from localStorage
   useEffect(() => {
@@ -147,12 +151,49 @@ export const ChatInterface: React.FC = () => {
     setCurrentUser(null);
   };
 
-  // Scroll to bottom on message change
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [sessions, activeSessionId, isStreaming]);
-
   const activeSession = sessions.find(s => s.id === activeSessionId) || sessions[0];
+
+  // Track user scroll position so background status polling NEVER hijacks manual reading/scrolling
+  const handleMessagesScroll = () => {
+    const el = messagesContainerRef.current;
+    if (!el) return;
+    const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    shouldAutoScrollRef.current = distFromBottom < 120;
+  };
+
+  // Smart auto-scroll: follow new messages or session switches, stay passive when user scrolled up
+  useEffect(() => {
+    const el = messagesContainerRef.current;
+    if (!el) return;
+
+    const currentSessionKey = activeSession?.id || null;
+    const msgCount = activeSession?.messages.length || 0;
+    const switchedSession = prevSessionIdRef.current !== currentSessionKey;
+    const addedMessage = msgCount > prevMsgCountRef.current;
+
+    prevSessionIdRef.current = currentSessionKey;
+    prevMsgCountRef.current = msgCount;
+
+    if (switchedSession) {
+      shouldAutoScrollRef.current = true;
+      requestAnimationFrame(() => {
+        if (messagesContainerRef.current) {
+          messagesContainerRef.current.scrollTop = messagesContainerRef.current.scrollHeight;
+        }
+      });
+      return;
+    }
+
+    if (addedMessage) {
+      shouldAutoScrollRef.current = true;
+      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+      return;
+    }
+
+    if (shouldAutoScrollRef.current) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [sessions, activeSessionId, activeSession?.id, activeSession?.messages.length]);
 
   const handleNewChat = () => {
     const fresh = createNewSession();
@@ -266,8 +307,11 @@ export const ChatInterface: React.FC = () => {
           throw new Error(statusData.error || 'Video generatsiyasida xatolik yuz berdi.');
         }
         if (target && statusData.stage) {
-          target.content = `🎬 Generating: ${statusData.stage}`;
-          setSessions((prev) => [...prev]);
+          const nextContent = `🎬 Generating: ${statusData.stage}`;
+          if (target.content !== nextContent) {
+            target.content = nextContent;
+            setSessions((prev) => [...prev]);
+          }
         }
       }
 
@@ -717,9 +761,9 @@ export const ChatInterface: React.FC = () => {
   ];
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-[#edf3f0] text-slate-900 font-sans p-2 sm:p-3 md:p-4">
+    <div className="flex h-[100dvh] w-full overflow-hidden bg-[#edf3f0] text-slate-900 font-sans p-0 sm:p-3 md:p-4">
       {/* Outer Rounded Application Frame (Sorin Style) */}
-      <div className="flex-1 flex overflow-hidden rounded-3xl bg-white border border-[#dce8e2] shadow-2xl shadow-emerald-900/5">
+      <div className="flex-1 flex overflow-hidden rounded-none sm:rounded-3xl bg-white border-0 sm:border border-[#dce8e2] shadow-2xl shadow-emerald-900/5 min-w-0">
         {/* Left Sidebar */}
         <Sidebar
           isOpen={sidebarOpen}
@@ -741,28 +785,27 @@ export const ChatInterface: React.FC = () => {
         {/* Main Canvas Area */}
         <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden bg-white">
           {/* Top Navbar */}
-          <header className="h-16 border-b border-[#edf3f0] px-4 sm:px-6 flex items-center justify-between z-10 shrink-0 bg-white/90 backdrop-blur-md">
+          <header className="h-14 sm:h-16 border-b border-[#edf3f0] px-3 sm:px-6 flex items-center justify-between z-10 shrink-0 bg-white/95 backdrop-blur-md gap-2">
             {/* Left: Brand Logo & Mobile Toggle */}
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2 sm:gap-3 min-w-0">
               <button
                 onClick={() => setSidebarOpen(true)}
-                className="md:hidden p-2 text-slate-600 hover:text-slate-900 rounded-xl hover:bg-slate-100 transition-colors cursor-pointer"
+                className="md:hidden p-2 text-slate-600 hover:text-slate-900 rounded-xl hover:bg-slate-100 transition-colors cursor-pointer shrink-0"
+                aria-label="Menyuni ochish"
               >
                 <Menu className="w-5 h-5" />
               </button>
 
-              <div className="flex items-center gap-2.5">
+              <div className="flex items-center gap-2 min-w-0">
                 <AIOrb size="sm" />
-                <div className="hidden sm:block">
-                  <span className="font-extrabold text-base text-slate-900 tracking-tight">
-                    iportal-ai
-                  </span>
-                </div>
+                <span className="font-extrabold text-sm sm:text-base text-slate-900 tracking-tight truncate">
+                  iportal-ai
+                </span>
               </div>
             </div>
 
             {/* Right Controls: Clean Profile & Navigation */}
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
               <Link
                 href="/docs"
                 className="hidden sm:flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#f3f7f5] hover:bg-[#e7f0ec] text-slate-700 text-xs font-bold transition-colors cursor-pointer border border-[#e2ece6]"
@@ -773,16 +816,17 @@ export const ChatInterface: React.FC = () => {
 
               <Link
                 href="/dashboard"
-                className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#f3f7f5] hover:bg-[#e7f0ec] text-slate-700 text-xs font-bold transition-colors cursor-pointer border border-[#e2ece6]"
+                className="flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-full bg-[#f3f7f5] hover:bg-[#e7f0ec] text-slate-700 text-[11px] sm:text-xs font-bold transition-colors cursor-pointer border border-[#e2ece6]"
               >
-                <BarChart3 className="w-3.5 h-3.5 text-purple-600" />
-                <span>Developer & Billing</span>
+                <BarChart3 className="w-3.5 h-3.5 text-purple-600 shrink-0" />
+                <span className="sm:hidden">Billing</span>
+                <span className="hidden sm:inline">Developer & Billing</span>
               </Link>
 
               {currentUser ? (
                 <Link 
                   href="/dashboard"
-                  className="flex items-center gap-2 pl-1 cursor-pointer group"
+                  className="flex items-center gap-2 pl-0.5 sm:pl-1 cursor-pointer group"
                   title="Dasturchi Profiliga O'tish"
                 >
                   <div className="w-8 h-8 rounded-full bg-slate-800 group-hover:bg-slate-700 text-white flex items-center justify-center text-xs font-bold shadow-xs transition-colors">
@@ -795,19 +839,24 @@ export const ChatInterface: React.FC = () => {
               ) : (
                 <button
                   onClick={() => setAuthModalOpen(true)}
-                  className="flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow-sm transition-all cursor-pointer"
+                  className="flex items-center gap-1.5 px-3 sm:px-4 py-1.5 rounded-full bg-slate-900 hover:bg-slate-800 text-white text-[11px] sm:text-xs font-bold shadow-sm transition-all cursor-pointer"
                 >
-                  <User className="w-3.5 h-3.5" />
-                  <span>Kirish / Ro'yxatdan O'tish</span>
+                  <User className="w-3.5 h-3.5 shrink-0" />
+                  <span className="sm:hidden">Kirish</span>
+                  <span className="hidden sm:inline">Kirish / Ro'yxatdan O'tish</span>
                 </button>
               )}
             </div>
           </header>
 
           {/* Main Messages List / Sorin Hero Screen */}
-          <div className="flex-1 overflow-y-auto overflow-x-hidden relative flex flex-col justify-between">
+          <div
+            ref={messagesContainerRef}
+            onScroll={handleMessagesScroll}
+            className="flex-1 overflow-y-auto overflow-x-hidden overscroll-contain relative flex flex-col justify-between"
+          >
             {activeSession && activeSession.messages.length > 0 ? (
-              <div className="pb-8">
+              <div className="pb-4 sm:pb-8">
                 {activeSession.messages.map((msg, index) => (
                   <ChatMessageItem
                     key={msg.id || index}
@@ -829,15 +878,15 @@ export const ChatInterface: React.FC = () => {
               </div>
             ) : (
               /* Hero Screen */
-              <div className="flex-1 flex flex-col items-center justify-center px-4 py-8 md:py-12 max-w-4xl mx-auto w-full text-center space-y-6">
+              <div className="flex-1 flex flex-col items-center justify-center px-3 sm:px-4 py-4 sm:py-8 md:py-12 max-w-4xl mx-auto w-full text-center space-y-4 sm:space-y-6">
                 {/* 3D Holographic AI Wave Orb */}
-                <div className="relative my-3">
+                <div className="relative my-1 sm:my-3">
                   <AIOrb size="lg" />
                 </div>
 
                 {/* Headline */}
                 <div className="space-y-2">
-                  <h1 className="text-2xl sm:text-3xl md:text-4xl font-extrabold text-slate-900 tracking-tight">
+                  <h1 className="text-xl sm:text-3xl md:text-4xl font-extrabold text-slate-900 tracking-tight px-2">
                     Hey, I'm{' '}
                     <span className="text-[#00d68f]">
                       iportal
@@ -847,7 +896,7 @@ export const ChatInterface: React.FC = () => {
                 </div>
 
                 {/* Dynamic Category Suggestion Pills with Re-roll button */}
-                <div className="flex flex-wrap items-center justify-center gap-2 pt-2 max-w-2xl">
+                <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 pt-1 sm:pt-2 max-w-2xl">
                   {quickCategories.map((cat, idx) => (
                     <button
                       key={idx}
@@ -917,9 +966,11 @@ export const ChatInterface: React.FC = () => {
                 </div>
               </div>
             )}
+          </div>
 
-            {/* If messages exist, keep input at the bottom */}
-            {activeSession && activeSession.messages.length > 0 && (
+          {/* Sticky Bottom Chat Input when conversation has messages */}
+          {activeSession && activeSession.messages.length > 0 && (
+            <div className="shrink-0 bg-gradient-to-t from-white via-white to-white/95 pt-1.5 border-t border-slate-100/80 z-10">
               <ChatInput
                 onSendMessage={handleSendMessage}
                 onStop={handleStopGeneration}
@@ -933,8 +984,8 @@ export const ChatInterface: React.FC = () => {
                 videoMode={videoMode}
                 onChangeVideoMode={setVideoMode}
               />
-            )}
-          </div>
+            </div>
+          )}
         </div>
       </div>
 
