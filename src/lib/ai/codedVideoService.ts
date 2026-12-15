@@ -970,7 +970,7 @@ CREATIVE DIRECTION RULES:
       ? '3D MANDATE: Include semantic "scene_3d" showcase + "object3d" + "bars3d" chart or "vector_construct" + "floatingEmojis".'
       : 'Include semantic "scene_3d" or "vector_construct"/"device_showcase" showcases matching topic.'
   }${wantsEmoji && !wantsSimple ? ' Rich "floatingEmojis".' : ''}
-3. LANGUAGE: All visible text in **${langName}** (keep Studio step titles sharp like "GUIDES", "PEN", "REFLECT" or localized short words, and "imagePrompt" in English).
+3. LANGUAGE: All visible text strictly in **${langName}** (natural pure vocabulary — e.g. crisp Uzbek like "Yangi", NOT Turkish "Tazelik"; NEVER mention internal theme names like "Terracotta"/"Noir"/"Violet" in copy; keep "imagePrompt" in vivid English photography terms).
 4. THEME: "studio-alabaster"|"warm-terracotta"|"editorial-noir"|"royal-violet"|"cyber-emerald"|"ocean-deep"|"crimson-impact"|"clean-minimal-light".
 5. TRANSITIONS: Vary "fade"|"slide-left"|"slide-up"|"zoom-in".
 6. COUNT: ${sceneTarget} totaling ~${targetSec}s. Narration: ${withAudio ? '9-14 crisp natural words/scene' : '4-8 words'}.
@@ -3220,14 +3220,15 @@ function drawSceneContent(
           drawCornerLogoStamp(ctx, userLogo, fx + fw - 14 * scale, curY + 14 * scale, 62 * scale, scale, theme);
         }
         if (scene.statValue) {
+          ctx.font = font('bold', 16 * scale);
+          const sw = Math.min(fw * 0.56, Math.max(96 * scale, ctx.measureText(scene.statValue).width + 28 * scale));
           ctx.fillStyle = theme.primary;
-          roundRectPath(ctx, fx + 14 * scale, curY + 14 * scale, 108 * scale, 36 * scale, 18 * scale);
+          roundRectPath(ctx, fx + 14 * scale, curY + 14 * scale, sw, 36 * scale, 18 * scale);
           ctx.fill();
           ctx.fillStyle = theme.pillText;
-          ctx.font = font('bold', 17 * scale);
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
-          ctx.fillText(scene.statValue, fx + 68 * scale, curY + 32 * scale);
+          ctx.fillText(scene.statValue, fx + 14 * scale + sw / 2, curY + 32 * scale);
         }
         ctx.restore();
       } else if (userLogo) {
