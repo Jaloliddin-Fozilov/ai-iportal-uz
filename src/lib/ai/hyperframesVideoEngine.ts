@@ -150,7 +150,9 @@ function sanitizeHtmlFragment(rawHtml: string, tokenMap: Record<string, string |
     }
   }
 
-  // Strip any external http/https src attributes leftover on images so Chromium stays offline-hermetic
+  // Strip any unmapped placeholder tokens or external http/https src attributes leftover on images so Chromium stays offline-hermetic
+  html = html.replace(/<img[^>]*\{\{(?:PHOTO|USER_LOGO)[^}]*\}\}[^>]*>/gi, '');
+  html = html.replace(/\{\{(?:PHOTO_\d+|USER_LOGO)\}\}/gi, '');
   html = html.replace(/<img([^>]*)\ssrc\s*=\s*["']https?:\/\/[^"']*["']([^>]*)>/gi, '<div$1$2 style="display:none"></div>');
   return html;
 }
@@ -392,9 +394,10 @@ HTML/CSS DESIGN SYSTEM YOU CAN USE INSIDE EACH BEAT'S "html" STRING:
   .hf-display (hero title), .hf-title (section headline), .hf-sub, .hf-pill, .hf-badge, .hf-cta-pill,
   .hf-bento (grid), .hf-bento-item, .hf-kpi, .hf-logo-frame, .hf-logo-lg, .hf-user-logo, .hf-quote-box.
 - CRITICAL ANTI-SLOP RULES:
-  * 3D Transparency & Cards: Use .hf-showcase-card ONLY when the beat ALSO sets "photoPrompt" and <img src="{{PHOTO_...}}"/>! On hook/quote/bento/endcard beats use .hf-center-stack or .hf-bento over the open transparent 3D WebGL stage (no opaque empty box blocking Frame 0 or endcard!).
+  * Compact Output Budget: Keep each beat's "html" clean & concise (<= 340 chars using built-in .hf-* classes + data-hf="..." attributes; omit "customCss" unless genuinely needed).
+  * 3D Transparency & Cards: Use .hf-showcase-card ONLY when the beat ALSO sets "photoPrompt" and <img src="{{PHOTO_...}}"/>! On hook/quote/bento/endcard beats use .hf-center-stack or .hf-bento over the open transparent 3D WebGL stage.
   * Contrast & Legibility: If using a photo background, ALWAYS wrap dark scrim (.hf-card-scrim or dark gradient) behind text!
-  * Typography: Keep display titles crisp (2–5 impactful words per beat), all visible text in **${langName}**.
+  * Typography: Keep display titles crisp (2–5 impactful words per beat), all visible text in **${langName}**. Inside 3-column .hf-bento cards keep headings concise (<= 16 chars per card) so words never wrap awkwardly.
   * Beat Variety: Do NOT make every beat look like the same card! Vary layouts dynamically per the selected skills (map route SVG, isometric/diagram cards, countdown rings, glass panels, bento stats, kinetic quote, endcard)!
   * Layout Guard: Keep everything cleanly centered inside .hf-center-stack, .hf-bento, or .hf-showcase-card!
   * Palette Rule: Default strictly to theme "${intent.themeId}" palette ${JSON.stringify(fallback.palette)} unless prompt explicitly requests another color!
@@ -433,17 +436,21 @@ Target Aspect: ${isVertical ? '9:16 Vertical (720x1280)' : width === height ? '1
   const models = ['iportal-ai', 'iportal-ai-fast'];
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const res = await masterRouter.executeChat({
+      const chatPayload = {
         model: models[attempt % models.length],
         messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userMsg },
+          { role: 'system' as const, content: systemPrompt },
+          { role: 'user' as const, content: userMsg },
         ],
         temperature: attempt === 0 ? 0.42 : 0.18,
-        max_tokens: 2200,
+        max_tokens: 2800,
         stream: false,
-        response_format: { type: 'json_object' },
-      });
+      };
+      const res = await masterRouter.executeChat(
+        attempt === 0
+          ? { ...chatPayload, response_format: { type: 'json_object' } }
+          : chatPayload
+      );
 
       const raw = res?.response?.choices?.[0]?.message?.content?.trim() || '';
       const cleaned = raw.replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/```(?:json)?|```/gi, '').trim();
@@ -750,18 +757,27 @@ function buildHyperFramesDocument(params: {
     .hf-showcase-card {
       position: relative;
       width: 100%;
-      min-height: ${Math.round((isVertical ? 640 : 460) * vScale)}px;
-      height: ${isVertical ? '760px' : '480px'};
+      min-height: ${Math.round((isVertical ? 540 : 400) * vScale)}px;
+      height: auto;
+      max-height: ${isVertical ? '780px' : '500px'};
       flex-shrink: 0;
       border-radius: 28px;
       overflow: hidden;
       border: 1.5px solid rgba(255, 255, 255, 0.16);
-      background: var(--ground-alt);
-      box-shadow: 0 32px 72px rgba(0, 0, 0, 0.45);
+      background: rgba(10, 16, 30, 0.38);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      box-shadow: 0 32px 72px rgba(0, 0, 0, 0.36);
       display: flex;
       flex-direction: column;
-      justify-content: flex-end;
+      justify-content: center;
       padding: ${Math.round(34 * vScale)}px;
+      text-align: center;
+    }
+    .hf-showcase-card:has(> img.hf-photo-cover) {
+      height: ${isVertical ? '760px' : '480px'};
+      background: var(--ground-alt);
+      justify-content: flex-end;
       text-align: left;
     }
     .hf-photo-cover {
@@ -807,6 +823,16 @@ function buildHyperFramesDocument(params: {
       font-size: ${Math.round((isVertical ? 24 : 26) * vScale)}px;
       color: var(--ink);
       line-height: 1.25;
+    }
+    .hf-bento-item .hf-title,
+    .hf-bento-item h2,
+    .hf-bento-item h3 {
+      font-size: ${Math.round((isVertical ? 30 : 28) * vScale)}px;
+      line-height: 1.18;
+      letter-spacing: -0.02em;
+      word-break: normal;
+      overflow-wrap: break-word;
+      hyphens: none;
     }
     .hf-kpi {
       font-size: ${Math.round((isVertical ? 34 : 42) * vScale)}px;
