@@ -9,7 +9,11 @@ import {
   type AudioSceneTiming,
 } from './codedVideoService';
 import type { VideoConsumerIntent } from './videoIntentArchitect';
-import { writeVideoScreenplayWithAI, type ScreenplayBeat } from './videoScreenwriter';
+import {
+  writeVideoScreenplayWithAI,
+  type CinematicLook,
+  type ScreenplayBeat,
+} from './videoScreenwriter';
 import { selectVideoSkillsContext } from './videoSkillsLoader';
 import type { VideoAspectRatio } from './videoService';
 
@@ -21,6 +25,7 @@ export interface HyperBeat {
   role: 'hook' | 'problem' | 'reveal' | 'proof' | 'payoff' | 'endcard';
   durationSec: number;
   transition: HyperTransition;
+  cameraMove?: 'push-in' | 'orbit-right' | 'pull-back' | 'settle';
   groundHex?: string;
   narration: string;
   caption?: string;
@@ -33,6 +38,7 @@ export interface HyperCompositionPlan {
   language: 'uz' | 'ru' | 'en';
   voiceGender: 'female' | 'male';
   hero3dKind: Hyper3DKind;
+  cinematicLook?: CinematicLook;
   palette: {
     ground: string;
     groundAlt: string;
@@ -510,6 +516,7 @@ async function planHyperFramesComposition(params: {
       role: sb.role,
       durationSec: sb.durationSec,
       transition: sb.transition,
+      cameraMove: sb.cameraMove,
       narration: sb.narration,
       photoPrompt: photoToken ? sb.photoPrompt : undefined,
       html: compileScreenplayBeatHtml(sb, photoToken, hasUserImage, isVertical),
@@ -521,6 +528,7 @@ async function planHyperFramesComposition(params: {
     language: screenplay.language,
     voiceGender: screenplay.voiceGender,
     hero3dKind: screenplay.hero3dKind,
+    cinematicLook: screenplay.cinematicLook,
     palette: screenplay.palette,
     beats,
   };
@@ -565,6 +573,7 @@ function buildHyperFramesDocument(params: {
       start,
       duration: dur,
       transition: beat.transition,
+      cameraMove: beat.cameraMove || 'push-in',
       groundHex: beat.groundHex || (idx % 2 === 0 ? plan.palette.ground : plan.palette.groundAlt),
       words,
     };
@@ -620,6 +629,19 @@ function buildHyperFramesDocument(params: {
       overflow: hidden;
       background-color: var(--ground);
       isolation: isolate;
+      filter: contrast(1.05) saturate(1.09);
+    }
+    #hf-flare {
+      position: absolute;
+      left: -10%;
+      right: -10%;
+      top: ${isVertical ? '36%' : '42%'};
+      height: ${Math.round(3 * vScale)}px;
+      z-index: 3;
+      pointer-events: none;
+      opacity: 0.34;
+      background: linear-gradient(90deg, transparent 5%, var(--accent-soft) 28%, rgba(255, 224, 178, 0.72) 50%, var(--accent-soft) 72%, transparent 95%);
+      filter: blur(${Math.round(6 * vScale)}px);
     }
     #hf-bg-mesh {
       position: absolute;
@@ -1033,6 +1055,7 @@ function buildHyperFramesDocument(params: {
   <div id="hf-root" data-composition-id="main" data-width="${width}" data-height="${height}" data-duration="${totalDuration}">
     <div id="hf-bg-mesh"></div>
     <canvas id="hf-3d"></canvas>
+    <div id="hf-flare"></div>
     ${beatsMarkup}
     <div id="hf-brand-watermark">ai.iportal.uz</div>
     <div id="hf-captions"><div id="hf-caption-pill"></div></div>
@@ -1044,13 +1067,14 @@ function buildHyperFramesDocument(params: {
     import * as THREE from 'three';
 
     const HERO_3D_KIND = ${JSON.stringify(plan.hero3dKind)};
+    const CINEMATIC_LOOK = ${JSON.stringify(plan.cinematicLook || 'golden-hour-cinema')};
     const USE_WEBGL_3D = ${JSON.stringify(wantsWebGL3D)};
     const ACCENT_HEX = ${JSON.stringify(plan.palette.accent)};
     const TOTAL_DURATION = ${totalDuration};
     const BEATS = ${JSON.stringify(timelineMeta)};
 
-    // Deterministic 3D / Orbital Stage powered by threejs-cinematic-scenes skill defaults
-    // (ACESFilmic tone mapping, 13deg golden-hour warm sun key behind hero + cool shadow rim + FogExp2)
+    // Deterministic 3D Cinema Stage powered by Michael Heina's threejs-cinematic-scenes craft
+    // (ACESFilmic tone mapping, 13deg golden-hour sun behind hero, cool shadow rim, orbital beacons & beat camera choreography)
     let render3D = null;
     try {
       const canvas = document.getElementById('hf-3d');
@@ -1061,39 +1085,42 @@ function buildHyperFramesDocument(params: {
         renderer.setSize(w3d, h3d, false);
         renderer.setPixelRatio(1);
         renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        renderer.toneMappingExposure = 1.18;
+        renderer.toneMappingExposure = CINEMATIC_LOOK === 'warm-artisan-atelier' ? 1.24 : 1.16;
 
         const scene = new THREE.Scene();
-        scene.fog = new THREE.FogExp2(new THREE.Color(${JSON.stringify(plan.palette.ground)}), 0.055);
+        scene.fog = new THREE.FogExp2(new THREE.Color(${JSON.stringify(plan.palette.ground)}), 0.052);
         const isVert3D = ${height} > ${width};
         const baseDist = isVert3D ? 8.8 : 6.4;
         const camera = new THREE.PerspectiveCamera(34, ${width} / ${height}, 0.1, 100);
         camera.position.set(0, 0.25, baseDist);
 
-        // 13-degree golden hour sun behind hero + cool sky shadow rim (from threejs-cinematic-scenes)
-        const sunKey = new THREE.DirectionalLight(0xffc278, 2.5);
-        sunKey.position.set(3.2, 1.4, -4.2);
+        // 13-degree golden hour sun behind hero + cool sky shadow rim (from sky-clouds-atmosphere.md & hero-materials.md)
+        const sunColor = CINEMATIC_LOOK === 'deep-space-telemetry' ? 0xffe0b2 : 0xffc278;
+        const sunKey = new THREE.DirectionalLight(sunColor, 2.65);
+        sunKey.position.set(3.4, 1.35, -4.4);
         scene.add(sunKey);
 
-        const coolRim = new THREE.DirectionalLight(0x99abbf, 1.65);
+        const coolRim = new THREE.DirectionalLight(0x99abbf, 1.75);
         coolRim.position.set(-4.5, 3.0, 4.0);
         scene.add(coolRim);
 
-        const accentLight = new THREE.PointLight(new THREE.Color(ACCENT_HEX), 2.4, 18);
+        const accentLight = new THREE.PointLight(new THREE.Color(ACCENT_HEX), 2.5, 18, 1.6);
         accentLight.position.set(0, -1.2, 3.2);
         scene.add(accentLight);
 
-        const amb = new THREE.AmbientLight(0xdbeafe, 0.32);
+        const amb = new THREE.AmbientLight(0xdbeafe, 0.34);
         scene.add(amb);
 
         const heroGroup = new THREE.Group();
         scene.add(heroGroup);
 
-        // Soft-knee metalness/roughness to avoid blown glints (threejs-cinematic-scenes hero-materials.md)
-        const mat = new THREE.MeshStandardMaterial({
+        // Soft-knee satin metallic material (hero-materials.md: roughness ~0.54, metalness ~0.58)
+        const mat = new THREE.MeshPhysicalMaterial({
           color: new THREE.Color(ACCENT_HEX),
           roughness: 0.54,
-          metalness: 0.56,
+          metalness: 0.58,
+          clearcoat: 0.35,
+          clearcoatRoughness: 0.42,
         });
         const wireMat = new THREE.MeshBasicMaterial({
           color: new THREE.Color(ACCENT_HEX),
@@ -1101,35 +1128,102 @@ function buildHyperFramesDocument(params: {
           transparent: true,
           opacity: 0.28,
         });
+        const beaconMat = new THREE.MeshBasicMaterial({
+          color: new THREE.Color(0xfff3d6),
+          transparent: true,
+          opacity: 0.85,
+        });
+
+        const outerOrbit = new THREE.Group();
+        heroGroup.add(outerOrbit);
 
         if (HERO_3D_KIND === 'torus_knot') {
-          heroGroup.add(new THREE.Mesh(new THREE.TorusKnotGeometry(1.15, 0.32, 64, 16), mat));
+          heroGroup.add(new THREE.Mesh(new THREE.TorusKnotGeometry(1.1, 0.3, 64, 16), mat));
+          outerOrbit.add(new THREE.Mesh(new THREE.TorusGeometry(2.05, 0.025, 10, 64), wireMat));
         } else if (HERO_3D_KIND === 'crystal') {
-          heroGroup.add(new THREE.Mesh(new THREE.IcosahedronGeometry(1.45, 0), mat));
-          heroGroup.add(new THREE.Mesh(new THREE.IcosahedronGeometry(1.78, 1), wireMat));
+          heroGroup.add(new THREE.Mesh(new THREE.IcosahedronGeometry(1.38, 0), mat));
+          outerOrbit.add(new THREE.Mesh(new THREE.IcosahedronGeometry(1.85, 1), wireMat));
         } else if (HERO_3D_KIND === 'globe') {
-          heroGroup.add(new THREE.Mesh(new THREE.IcosahedronGeometry(1.55, 2), wireMat));
-          heroGroup.add(new THREE.Mesh(new THREE.SphereGeometry(0.95, 20, 20), mat));
+          heroGroup.add(new THREE.Mesh(new THREE.IcosahedronGeometry(1.58, 2), wireMat));
+          heroGroup.add(new THREE.Mesh(new THREE.SphereGeometry(0.95, 24, 24), mat));
+          const eq = new THREE.Mesh(new THREE.TorusGeometry(1.92, 0.02, 8, 64), wireMat);
+          eq.rotation.x = Math.PI * 0.42;
+          outerOrbit.add(eq);
         } else if (HERO_3D_KIND === 'prism') {
-          heroGroup.add(new THREE.Mesh(new THREE.OctahedronGeometry(1.45, 0), mat));
+          heroGroup.add(new THREE.Mesh(new THREE.OctahedronGeometry(1.38, 0), mat));
+          const halo = new THREE.Mesh(new THREE.TorusGeometry(1.98, 0.025, 10, 64), wireMat);
+          halo.rotation.x = Math.PI * 0.36;
+          outerOrbit.add(halo);
         } else {
           for (let r = 0; r < 3; r++) {
-            const ring = new THREE.Mesh(new THREE.TorusGeometry(1.15 + r * 0.42, 0.035, 12, 48), r % 2 === 0 ? mat : wireMat);
+            const ring = new THREE.Mesh(new THREE.TorusGeometry(1.1 + r * 0.42, 0.035, 12, 48), r % 2 === 0 ? mat : wireMat);
             ring.rotation.x = r * 0.65;
             ring.rotation.y = r * 0.42;
             heroGroup.add(ring);
           }
         }
 
+        // Emissive slow-breathing beacon spheres around outer orbital ring (hero-materials.md)
+        const beacons = [];
+        for (let b = 0; b < 3; b++) {
+          const dot = new THREE.Mesh(new THREE.SphereGeometry(0.065, 10, 10), beaconMat);
+          dot.userData = { angle: (b * Math.PI * 2) / 3, radius: 1.98 };
+          outerOrbit.add(dot);
+          beacons.push(dot);
+        }
+
+        // Parallax atmospheric starfield / golden motes
+        const moteCount = 75;
+        const motePos = new Float32Array(moteCount * 3);
+        for (let m = 0; m < moteCount; m++) {
+          motePos[m * 3] = Math.sin(m * 17.3) * 5.2;
+          motePos[m * 3 + 1] = Math.cos(m * 29.7) * 4.4;
+          motePos[m * 3 + 2] = Math.sin(m * 43.1) * 3.8 - 1.2;
+        }
+        const moteGeo = new THREE.BufferGeometry();
+        moteGeo.setAttribute('position', new THREE.BufferAttribute(motePos, 3));
+        const motes = new THREE.Points(
+          moteGeo,
+          new THREE.PointsMaterial({ color: new THREE.Color(ACCENT_HEX), size: 0.055, transparent: true, opacity: 0.45 })
+        );
+        scene.add(motes);
+
         render3D = (t) => {
-          heroGroup.rotation.y = t * 0.32;
-          heroGroup.rotation.x = Math.sin(t * 0.38) * 0.18;
-          heroGroup.position.y = Math.sin(t * 0.65) * 0.12;
-          // Filmic slow dolly push + operator micro-sway
-          camera.position.z = baseDist - (t / Math.max(1, TOTAL_DURATION)) * 0.95;
-          camera.position.x = Math.sin(t * 0.42) * 0.08;
+          let activeBeat = BEATS[0];
+          for (let i = 0; i < BEATS.length; i++) {
+            if (t >= BEATS[i].start) activeBeat = BEATS[i];
+          }
+          const beatLocal = activeBeat ? Math.max(0, Math.min(1, (t - activeBeat.start) / Math.max(0.5, activeBeat.duration))) : 0;
+          const move = activeBeat ? activeBeat.cameraMove : 'push-in';
+
+          heroGroup.rotation.y = t * 0.28;
+          heroGroup.rotation.x = Math.sin(t * 0.35) * 0.16;
+          heroGroup.position.y = Math.sin(t * 0.6) * 0.1;
+          outerOrbit.rotation.z = -t * 0.22;
+          motes.rotation.y = t * 0.035;
+
+          beacons.forEach((dot, bi) => {
+            const a = dot.userData.angle + t * 0.45;
+            dot.position.set(Math.cos(a) * dot.userData.radius, Math.sin(a * 0.7 + bi) * 0.35, Math.sin(a) * dot.userData.radius);
+            const s = 0.72 + 0.48 * Math.sin(t * 2.1 + bi * 1.7);
+            dot.scale.setScalar(s);
+          });
+
+          // Beat-directed cinema camera moves
+          let camX = Math.sin(t * 0.35) * 0.14;
+          let camY = 0.22;
+          let camZ = baseDist - (t / Math.max(1, TOTAL_DURATION)) * 0.7;
+          if (move === 'orbit-right') {
+            camX += (beatLocal - 0.5) * 0.95;
+            camY += 0.18;
+          } else if (move === 'pull-back') {
+            camZ += beatLocal * 0.85;
+          } else if (move === 'push-in') {
+            camZ -= beatLocal * 0.55;
+          }
+          camera.position.set(camX, camY, camZ);
           camera.lookAt(0, 0, 0);
-          accentLight.position.x = Math.cos(t * 0.55) * 3.4;
+          accentLight.position.x = Math.cos(t * 0.5) * 3.4;
           renderer.render(scene, camera);
         };
       } else if (HERO_3D_KIND !== 'none') {

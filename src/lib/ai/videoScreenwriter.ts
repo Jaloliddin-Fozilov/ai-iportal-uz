@@ -43,6 +43,7 @@ export interface ScreenplayBeat {
   headline: string;
   subline: string;
   narration: string;
+  cameraMove?: 'push-in' | 'orbit-right' | 'pull-back' | 'settle';
   photoPrompt?: string;
   showUserLogo?: boolean;
   stops?: RouteStopItem[];
@@ -62,11 +63,18 @@ export interface ScreenplayBeat {
   quoteHighlight?: string;
 }
 
+export type CinematicLook =
+  | 'golden-hour-cinema'
+  | 'deep-space-telemetry'
+  | 'warm-artisan-atelier'
+  | 'editorial-documentary';
+
 export interface VideoScreenplay {
   title: string;
   language: 'uz' | 'ru' | 'en';
   voiceGender: 'female' | 'male';
   hero3dKind: Hyper3DKind;
+  cinematicLook: CinematicLook;
   palette: {
     ground: string;
     groundAlt: string;
@@ -95,7 +103,8 @@ const VALID_ARCHETYPES = new Set<ScreenplayBeatArchetype>([
 const VALID_TRANSITIONS = new Set<HyperTransition>(['iris', 'whip', 'blur-swap', 'colour-flood']);
 const VALID_3D = new Set<Hyper3DKind>(['none', 'torus_knot', 'crystal', 'globe', 'rings', 'prism']);
 
-const BANNED_GENERIC_SLOP_RE = /^(?:brand\s*studio|uztrain|ai\s*platforma|studio\s*craft|kelajakka\s*qo['‘’]?shiling|yuklab\s*oling|endi\s*boshlang)$/i;
+const BANNED_GENERIC_SLOP_RE =
+  /^(?:brand\s*studio|uztrain|ai\s*platforma?|studio\s*craft|kelajakka\s*qo['‘’]?shiling|yuklab\s*oling|endi\s*boshlang|natijani\s*belgilovchi\s*uch\s*ustun|uch\s*qatlamli\s*aqlli\s*tizim)$/i;
 
 function truncateWordsCleanly(text: string, maxLen: number): string {
   if (text.length <= maxLen) return text;
@@ -162,6 +171,7 @@ function buildCohesiveFallbackScreenplay(
       language: 'en',
       voiceGender: 'female',
       hero3dKind,
+      cinematicLook: isIsoOrTech ? 'deep-space-telemetry' : isMap ? 'golden-hour-cinema' : 'editorial-documentary',
       palette,
       narrativeSummary: `Cohesive 4-act visual story about ${subject}`,
       beats: [
@@ -244,6 +254,14 @@ function buildCohesiveFallbackScreenplay(
     language: 'uz',
     voiceGender: 'female',
     hero3dKind,
+    cinematicLook:
+      intent.tone === 'warm_artisan'
+        ? 'warm-artisan-atelier'
+        : isIsoOrTech
+        ? 'deep-space-telemetry'
+        : isMap
+        ? 'golden-hour-cinema'
+        : 'editorial-documentary',
     palette,
     narrativeSummary: `${subject} haqida mantiqiy bog‘langan 4 qismli hikoya`,
     beats: [
@@ -384,46 +402,45 @@ export async function writeVideoScreenplayWithAI(params: {
   const systemPrompt = `You are a Principal Documentary & Commercial Screenwriter.
 Write ONE cohesive, meaningful ${beatCount}-beat video script (~${targetSec}s total) directly serving the user prompt. NO HTML, NO CSS! Only meaningful storytelling, real domain facts, and structured visual data.
 
-MANDATORY STORYTELLING QUALITY RULES:
-1. COHESIVE FLOW: Narration across Beat 0 -> Beat ${beatCount - 1} must read like ONE connected speech by an intelligent narrator ("Avvalo...", "Shundan so‘ng...", "Natijada..."). Never repeat the same phrase twice!
-2. ZERO FAKE SLOP:
-   - NEVER invent fake names like "Brand Studio", "UzTrain", "AI Platforma" unless the user gave that exact name! Use real geographic/topic titles or the user's stated brand (${intent.brandName}).
-   - NEVER output an out-of-place CTA like "Yuklab oling" or "Buyurtma bering" on an educational/travel/history prompt! Match the ending naturally to the prompt (e.g. invitation to explore history for travel; store welcome for bakery/shop).
-   - EVERY "metrics" item in bento_metrics MUST have ALL THREE fields filled clearly: "value" (short, e.g. "250 km/s"), "label" (2-3 words explaining WHAT the number is, e.g. "Maksimal tezlik"), and "note" (3-6 word helpful context). NEVER naked unlabeled numbers!
+MANDATORY STORYTELLING & LOGICAL COHERENCE RULES:
+1. STRICT CAUSAL STRUCTURE (NEVER put "Avvalo..." on Beat 0!):
+   - Beat 0 (HOOK): Strong engaging premise or core question from the prompt. Screen headline & subline MUST express the EXACT SAME concrete idea as spoken narration.
+   - Beat 1 (SETUP / MECHANISM): Starts smoothly ("Avvalo...", "Jarayon...", or concrete stop #1). Explains HOW it works or what the real stops/layers are — matching the on-screen stops/steps 1-to-1!
+   - Beat 2 (PROOF / IMPACT): Logical continuation ("Natijada...", "Shu tufayli..."). Every bento card has real meaningful metrics ("value", "label", "note") that prove Beat 1.
+   - Beat ${beatCount - 1} (RESOLUTION): Complete logical conclusion fitting the exact prompt (never a mismatched "Yuklab oling" app CTA on non-app prompts!).
+2. GRAMMAR & LOGICAL CLARITY:
+   - EVERY "narration" MUST be a COMPLETE grammatical sentence with a finite verb! NEVER drop the verb (bad: "Shundan so‘ng platforma yuqori aniqlik va tezlikni").
+   - Pure natural Uzbek Latin (use oʻ, gʻ; NEVER sci-fi translation noise like "yulduz tarmog‘i", NEVER Turkish "durak"/"tazelik", NEVER fake names "AIPlatform"/"Brand Studio"/"UzTrain"!).
+   - EVERY visual "headline" + "subline" MUST directly reinforce that beat's narration so viewer eye and ear stay 100% synchronized!
 3. FACTUAL ACCURACY:
-   - For geographic routes (e.g. Tashkent to Samarkand), ONLY list stops genuinely on that route (e.g. Toshkent -> Guliston/Jizzax -> Samarqand / Registon — NEVER irrelevant cities like Xiva!).
-   - For bakery/food/shop commercials (${intent.goalCategory === 'commercial_ad' ? 'CURRENT PROMPT IS A COMMERCIAL!' : 'commercial ads'}), describe appetizing real sensations, ingredients, hospitality, and showcase uploaded logo (${hasUserImage}).
-4. VISUAL ARCHETYPES (vary across beats — never repeat identical card layout twice!):
-   - "hero_3d_title": Opening hook over luminous 3D stage (headline 2-5 words + kicker + 1 crisp subline).
-   - "map_route_flow": Animated SVG route linking 3 real stops! Requires "stops": [{"name","tag","fact"}] (3 items).
-   - "isometric_stack": 2.5D stacked tech/concept blocks! Requires "steps": [{"step","title","detail"}] (3 items).
-   - "timeline_steps": Numbered 01->02->03 sequence! Requires "steps": [{"step","title","detail"}] (3 items).
-   - "bento_metrics": 3 glass stat/benefit cards! Requires "metrics": [{"value","label","note"}] (3 items).
-   - "countdown_hook": Radial timer gauge + urgency message! Requires "countdown": {"number","unit","label"}.
-   - "comparison_split": Side-by-side contrast! Requires "comparison": {"leftTitle","leftPoints":[2],"rightTitle","rightPoints":[2]}.
-   - "photo_story_card": Real full-bleed photography! Requires vivid English "photoPrompt" + crisp "headline" + "subline".
-   - "kinetic_quote": Bold memorable insight + "quoteHighlight" (1-2 key words).
-   - "brand_logo_outro": Strong final Beat closing lockup ("showUserLogo": ${hasUserImage}).
+   - Geographic routes: ONLY real stops genuinely on the route (Tashkent -> Jizzax -> Samarkand, NEVER irrelevant Khiva!).
+   - Commercials (${intent.goalCategory === 'commercial_ad' ? 'CURRENT PROMPT IS A COMMERCIAL!' : 'ads'}): appetizing concrete details & hospitality, showcasing uploaded logo (${hasUserImage}).
+4. VISUAL ARCHETYPES & CINEMA CAMERA (vary across beats — never repeat identical card layout twice!):
+   - "hero_3d_title", "map_route_flow" ("stops":[3]), "isometric_stack" ("steps":[3]), "timeline_steps" ("steps":[3]), "bento_metrics" ("metrics":[3]), "countdown_hook" ("countdown"), "comparison_split" ("comparison"), "photo_story_card" ("photoPrompt"), "kinetic_quote" ("quoteHighlight"), "brand_logo_outro" ("showUserLogo").
+   - Set "cinematicLook": "golden-hour-cinema" (travel/architecture/hero), "deep-space-telemetry" (AI/tech/space/3D), "warm-artisan-atelier" (bakery/food/craft), or "editorial-documentary" (explainer/facts).
+   - Set each beat's "cameraMove": "push-in" | "orbit-right" | "pull-back" | "settle".
 
 ACTIVE STUDIO CRAFT SKILLS: ${skills.appliedSkills.join(', ')}
 
-Return STRICT VALID JSON ONLY (no markdown, no comments, and NEVER put unescaped double quotes inside string values — use «» or single apostrophes instead):
+Return STRICT VALID JSON ONLY (no markdown, no comments, NEVER put unescaped double quotes inside string values — use «» or apostrophes):
 {
   "title": "Short clean title (<=36 chars)",
   "voiceGender": "female" | "male",
   "hero3dKind": "globe" | "prism" | "crystal" | "torus_knot" | "rings" | "none",
-  "narrativeSummary": "1 sentence explaining the whole story arc",
+  "cinematicLook": "golden-hour-cinema" | "deep-space-telemetry" | "warm-artisan-atelier" | "editorial-documentary",
+  "narrativeSummary": "1 sentence explaining the causal story arc",
   "beats": [
     {
       "id": "b0",
       "role": "hook",
       "archetype": "hero_3d_title",
+      "cameraMove": "push-in",
       "durationSec": 3.2,
       "transition": "colour-flood",
       "kicker": "1-3 WORDS",
       "headline": "2-5 meaningful words in ${langName}",
-      "subline": "1 short clarifying line",
-      "narration": "Crisp natural spoken sentence (6-9 words in ${langName})",
+      "subline": "1 short line aligned with narration",
+      "narration": "Complete grammatical sentence with verb (6-10 words in ${langName})",
       "showUserLogo": ${hasUserImage}
     }
   ]
@@ -562,10 +579,17 @@ Has Uploaded User Logo/Photo: ${hasUserImage} (role: ${intent.userImageRole})`;
             ? `${intent.visualDirection}, crisp cinematic photography`
             : undefined;
 
+        const VALID_MOVES = new Set(['push-in', 'orbit-right', 'pull-back', 'settle']);
+        const defaultMove =
+          idx === 0 ? 'push-in' : idx === rawBeats.length - 1 ? 'settle' : idx % 2 === 1 ? 'orbit-right' : 'pull-back';
+
         return {
           id: `beat-${idx}`,
           role: typeof b?.role === 'string' ? (b.role as ScreenplayBeat['role']) : fbBeat.role,
           archetype: arch,
+          cameraMove: VALID_MOVES.has(String(b?.cameraMove))
+            ? (b.cameraMove as ScreenplayBeat['cameraMove'])
+            : defaultMove,
           durationSec: dur,
           transition: trans,
           kicker,
@@ -583,17 +607,28 @@ Has Uploaded User Logo/Photo: ${hasUserImage} (role: ${intent.userImageRole})`;
         };
       });
 
-      return {
+      const VALID_LOOKS = new Set<CinematicLook>([
+        'golden-hour-cinema',
+        'deep-space-telemetry',
+        'warm-artisan-atelier',
+        'editorial-documentary',
+      ]);
+      const draft: VideoScreenplay = {
         title: sanitizeCopy(parsed.title, fallback.title, 40),
         language: intent.language,
         voiceGender: parsed.voiceGender === 'male' ? 'male' : 'female',
         hero3dKind: VALID_3D.has(parsed.hero3dKind as Hyper3DKind)
           ? (parsed.hero3dKind as Hyper3DKind)
           : fallback.hero3dKind,
+        cinematicLook: VALID_LOOKS.has(parsed.cinematicLook as CinematicLook)
+          ? (parsed.cinematicLook as CinematicLook)
+          : fallback.cinematicLook,
         palette,
         narrativeSummary: sanitizeCopy(parsed.narrativeSummary, fallback.narrativeSummary, 160),
         beats,
       };
+
+      return await polishScreenplayCopyWithAI(draft, prompt, langName);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       console.warn(`[Screenwriter] Attempt ${attempt + 1} failed:`, msg);
@@ -601,4 +636,78 @@ Has Uploaded User Logo/Photo: ${hasUserImage} (role: ${intent.userImageRole})`;
   }
 
   return fallback;
+}
+
+/**
+ * Editorial Chief Critic Pass:
+ * Audits drafted beats for logical coherence, complete grammatical sentences with finite verbs,
+ * 1-to-1 visual-vs-voiceover alignment, and pure natural language before rendering starts.
+ */
+async function polishScreenplayCopyWithAI(
+  draft: VideoScreenplay,
+  userPrompt: string,
+  langName: string
+): Promise<VideoScreenplay> {
+  try {
+    const compactBeats = draft.beats.map((b, i) => ({
+      i,
+      role: b.role,
+      archetype: b.archetype,
+      kicker: b.kicker,
+      headline: b.headline,
+      subline: b.subline,
+      narration: b.narration,
+      visualItems:
+        b.stops?.map((s) => `${s.name}: ${s.fact}`) ||
+        b.steps?.map((s) => `${s.title}: ${s.detail}`) ||
+        b.metrics?.map((m) => `${m.label} (${m.value}): ${m.note}`) ||
+        [],
+    }));
+
+    const criticSystem = `You are a Chief Editorial Copywriter reviewing a video script in ${langName}.
+Fix EVERY beat so the video reads like an award-winning documentary or commercial:
+1. LOGICAL SPINE: Beat 0 (hook, NO "Avvalo...") -> Beat 1 (how/steps) -> Beat 2 (proven value) -> Final Beat (clean conclusion).
+2. SCREEN ↔ VOICE MATCH: Each beat's "headline" + "subline" MUST express the exact same core point as its "narration" and "visualItems".
+3. COMPLETE GRAMMAR: Every "narration" MUST be a complete natural sentence ending with a proper verb (6-10 words). Fix incomplete fragments or awkward translations ("yulduz tarmog'i", "modelga o'rgatiladi" -> "model o'qitiladi", "durak" -> "bekat").
+4. ZERO FAKE CLICHES: Remove invented generic names ("AIPlatform", "Brand Studio", "UzTrain") or template headings ("Natijani belgilovchi uch ustun") unless explicitly in user prompt.
+
+Return STRICT JSON ONLY:
+{"beats":[{"i":0,"kicker":"...","headline":"...","subline":"...","narration":"..."}]}`;
+
+    const res = await masterRouter.executeChat({
+      model: 'iportal-ai',
+      messages: [
+        { role: 'system', content: criticSystem },
+        {
+          role: 'user',
+          content: `User Prompt: "${userPrompt}"\nDraft Beats:\n${JSON.stringify(compactBeats)}`,
+        },
+      ],
+      temperature: 0.15,
+      max_tokens: 1500,
+      stream: false,
+    });
+
+    const raw = res?.response?.choices?.[0]?.message?.content?.trim() || '';
+    const parsed = parseRelaxedScreenplayJson(raw);
+    if (!parsed || !Array.isArray(parsed.beats)) return draft;
+
+    const patched = draft.beats.map((orig, idx) => {
+      const fix = (parsed.beats as Array<Record<string, unknown>>).find((f) => Number(f?.i) === idx);
+      if (!fix) return orig;
+      return {
+        ...orig,
+        kicker: sanitizeCopy(fix.kicker, orig.kicker, 28),
+        headline: sanitizeCopy(fix.headline, orig.headline, 64),
+        subline: sanitizeCopy(fix.subline, orig.subline, 110),
+        narration: sanitizeCopy(fix.narration, orig.narration, 210),
+      };
+    });
+
+    return { ...draft, beats: patched };
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.warn('[Screenwriter Critic] Skipped polish pass cleanly:', msg);
+    return draft;
+  }
 }
