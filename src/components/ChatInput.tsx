@@ -414,11 +414,11 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                 ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200'
                 : 'bg-slate-100 hover:bg-slate-200/80 text-slate-600 hover:text-slate-900'
             }`}
-            title={isVideoMode ? "Logo yoki rasm yuklash" : "Fayl, rasm yoki hujjat biriktirish"}
+            title={isVideoMode ? "Rasm, video yoki namuna fayl yuklash (Ctrl+V)" : "Fayl, rasm yoki hujjat biriktirish"}
           >
             <Paperclip className="w-4 h-4 group-hover:rotate-45 transition-transform" />
             {isVideoMode && (
-              <span className="hidden sm:inline text-[11px] font-semibold pr-1">Logo / Rasm</span>
+              <span className="hidden sm:inline text-[11px] font-semibold pr-1">Fayl</span>
             )}
           </button>
 
@@ -456,7 +456,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
             placeholder={
               isVideoMode
                 ? attachments.some(a => a.type === 'image')
-                  ? 'Yuklangan logo yoki rasm asosida qanday video yasashni yozing (masalan: "Shu logotipim uchun brend animatsiya qilib ber")...'
+                  ? 'Yuklangan fayl yoki rasm asosida qanday video yasashni yozing (namuna, sahna rasmi yoki brend belgisi)...'
                   : videoMode === 'motion-code'
                     ? 'Iportal Animation (4s–120s): AI promptga qarab HyperFrames, Three.js 3D, ShotCraft yoki CAD skillarini tanlab video yaratadi...'
                     : 'Video sahnasini yozing — davomiylik, ovoz va o‘lcham promptdan aniqlanadi (masalan: "8s Samarqand tongi" yoki "30s IT bozori animatsiyasi")...'

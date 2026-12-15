@@ -1,5 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getStudioProject, synthesizeStudioBeatSpeech, updateStudioProject } from '@/lib/ai/studioProjectStore';
+import {
+  getStudioProjectForOwner,
+  synthesizeStudioBeatSpeech,
+  updateStudioProjectForOwner,
+} from '@/lib/ai/studioProjectStore';
+import { resolveStudioOwnerId } from '@/lib/ai/studioAuth';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -10,9 +15,10 @@ export async function POST(
 ) {
   try {
     const { projectId } = await context.params;
-    const project = getStudioProject(projectId);
+    const ownerId = resolveStudioOwnerId(req);
+    const project = getStudioProjectForOwner(projectId, ownerId);
     if (!project) {
-      return NextResponse.json({ success: false, error: 'Studio loyihasi topilmadi.' }, { status: 404 });
+      return NextResponse.json({ success: false, error: 'Studio loyihasi topilmadi yoki ruxsat yo‘q.' }, { status: 404 });
     }
 
     const body = await req.json().catch(() => ({}));
@@ -42,7 +48,7 @@ export async function POST(
             }
           : b
       );
-      updateStudioProject(projectId, { beats: nextBeats });
+      updateStudioProjectForOwner(projectId, ownerId, { beats: nextBeats });
     }
 
     return NextResponse.json({

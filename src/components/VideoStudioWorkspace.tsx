@@ -5,26 +5,35 @@ import Link from 'next/link';
 import {
   ArrowLeft,
   ArrowRight,
+  Bot,
   Check,
   ChevronLeft,
   Clapperboard,
   Copy,
   Cpu,
   Download,
+  FileText,
   Film,
+  Grid,
   ImagePlus,
   Layers,
   Loader2,
+  Music,
+  Palette,
+  Paperclip,
   Pause,
   Play,
   Plus,
+  Redo2,
   RefreshCw,
+  Send,
   Server,
   Sparkles,
   Trash2,
-  Upload,
+  Undo2,
   Volume2,
   Wand2,
+  X,
 } from 'lucide-react';
 import type { VideoAspectRatio } from '@/lib/ai/videoService';
 import {
@@ -33,13 +42,22 @@ import {
   type Studio3DKind,
   type StudioBeat,
   type StudioBeatArchetype,
+  type StudioBgMusicPreset,
   type StudioCameraMove,
+  type StudioCaptionStyle,
   type StudioCinematicLook,
+  type StudioImageRole,
   type StudioProject,
   type StudioTransition,
 } from '@/lib/studio/types';
 import { StudioCanvasCompositor } from '@/lib/studio/clientRenderer';
 import { exportStudioProjectToMp4, isWebCodecsMp4Supported } from '@/lib/studio/clientMp4Exporter';
+import {
+  extractFilesFromClipboard,
+  getStudioAuthHeaders,
+  readBrowserFileForStudio,
+  type ParsedStudioFile,
+} from '@/lib/studio/clientMediaHelper';
 
 const ARCHETYPE_OPTIONS: { value: StudioBeatArchetype; label: string }[] = [
   { value: 'hero_3d_title', label: '3D Sarlavha' },
@@ -51,8 +69,8 @@ const ARCHETYPE_OPTIONS: { value: StudioBeatArchetype; label: string }[] = [
   { value: 'comparison_split', label: 'Taqqoslash (A vs B)' },
   { value: 'kinetic_quote', label: 'Kinetik iqtibos' },
   { value: 'photo_story_card', label: 'Rasm sahnasi' },
-  { value: 'video_clip', label: 'AI Video klip' },
-  { value: 'brand_logo_outro', label: 'Brend yakuni' },
+  { value: 'video_clip', label: 'Video klip' },
+  { value: 'brand_logo_outro', label: 'Yakuniy sahna' },
 ];
 
 const HERO_3D_OPTIONS: { value: Studio3DKind; label: string }[] = [
@@ -62,6 +80,14 @@ const HERO_3D_OPTIONS: { value: Studio3DKind; label: string }[] = [
   { value: 'rings', label: 'Orbital Halqalar' },
   { value: 'torus_knot', label: 'Torus Haykal' },
   { value: 'none', label: '3D siz' },
+];
+
+const MUSIC_PRESETS: { value: StudioBgMusicPreset; label: string }[] = [
+  { value: 'none', label: 'Musiqasiz' },
+  { value: 'ambient-modern', label: 'Zamonaviy Ambient' },
+  { value: 'epic-cinema', label: 'Epik Kino' },
+  { value: 'energetic-beat', label: 'Energetik Beat' },
+  { value: 'warm-acoustic', label: 'Iliq Akustik' },
 ];
 
 function formatTime(sec: number): string {
@@ -77,12 +103,23 @@ export const VideoStudioWorkspace: React.FC<{ projectId: string }> = ({ projectI
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedBeatIdx, setSelectedBeatIdx] = useState(0);
 
-  // Playback state
+  // Panels & Tabs
+  const [leftTab, setLeftTab] = useState<'scene' | 'design'>('scene');
+  const [mobilePane, setMobilePane] = useState<'stage' | 'edit' | 'assist'>('stage');
+  const [showSafeGuides, setShowSafeGuides] = useState(false);
+
+  // Playback
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [audioMuted, setAudioMuted] = useState(false);
 
-  // Saving & Export state
+  // Undo / Redo state flags
+  const [canUndo, setCanUndo] = useState(false);
+  const [canRedo, setCanRedo] = useState(false);
+  const historyPastRef = useRef<StudioProject[]>([]);
+  const historyFutureRef = useRef<StudioProject[]>([]);
+
+  // Saving & Export
   const [saveState, setSaveState] = useState<'saved' | 'saving' | 'dirty'>('saved');
   const [isExporting, setIsExporting] = useState(false);
   const [exportProgress, setExportProgress] = useState(0);
@@ -91,11 +128,19 @@ export const VideoStudioWorkspace: React.FC<{ projectId: string }> = ({ projectI
   const [exportStats, setExportStats] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
 
-  // Per-beat media/TTS loading states
+  // Beat Media / TTS
   const [ttsLoadingBeatId, setTtsLoadingBeatId] = useState<string | null>(null);
   const [aiMediaLoading, setAiMediaLoading] = useState<string | null>(null);
   const [clipPromptModalOpen, setClipPromptModalOpen] = useState(false);
   const [clipPrompt, setClipPrompt] = useState('');
+
+  // Right-Side AI Assistant Chat state
+  const [assistInput, setAssistInput] = useState('');
+  const [assistAttachment, setAssistAttachment] = useState<ParsedStudioFile | null>(null);
+  const [assistAttachmentRole, setAssistAttachmentRole] = useState<StudioImageRole>('auto');
+  const [assistSending, setAssistSending] = useState(false);
+  const [assistError, setAssistError] = useState<string | null>(null);
+  const assistEndRef = useRef<HTMLDivElement | null>(null);
 
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const compositorRef = useRef<StudioCanvasCompositor | null>(null);
@@ -105,14 +150,11 @@ export const VideoStudioWorkspace: React.FC<{ projectId: string }> = ({ projectI
   const lastAudioBeatIdRef = useRef<string | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const authToken = typeof window !== 'undefined' ? localStorage.getItem('iportal_token') || '' : '';
-
   const webCodecsSupported = useMemo(() => isWebCodecsMp4Supported(), []);
 
-  // Load Studio project
   useEffect(() => {
     let active = true;
-    fetch(`/api/v1/videos/studio/${projectId}`)
+    fetch(`/api/v1/videos/studio/${projectId}`, { headers: getStudioAuthHeaders() })
       .then((r) => r.json())
       .then((d) => {
         if (!active) return;
@@ -162,12 +204,11 @@ export const VideoStudioWorkspace: React.FC<{ projectId: string }> = ({ projectI
       }
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
-      compositorRef.current.renderFrame(ctx, project, tSec);
+      compositorRef.current.renderFrame(ctx, project, tSec, showSafeGuides);
     },
-    [project]
+    [project, showSafeGuides]
   );
 
-  // Preload media assets whenever project images/videos change
   useEffect(() => {
     if (!project) return;
     if (!compositorRef.current) {
@@ -188,25 +229,19 @@ export const VideoStudioWorkspace: React.FC<{ projectId: string }> = ({ projectI
       compositorRef.current?.dispose();
       compositorRef.current = null;
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
-      if (audioElRef.current) {
-        audioElRef.current.pause();
-      }
+      if (audioElRef.current) audioElRef.current.pause();
     };
   }, []);
 
-  // Redraw preview immediately on any edit
   useEffect(() => {
     if (!project) return;
     drawSingleFrame(currentTime);
   }, [project, currentTime, drawSingleFrame]);
 
-  // Sync TTS audio playback on beat entry while playing
   const syncAudioForTime = useCallback(
     (tSec: number, playing: boolean) => {
       if (!playing || audioMuted || !beatSpans.length) {
-        if (audioElRef.current && !audioElRef.current.paused) {
-          audioElRef.current.pause();
-        }
+        if (audioElRef.current && !audioElRef.current.paused) audioElRef.current.pause();
         return;
       }
       const active = beatSpans.find((s) => tSec >= s.start && tSec < s.end);
@@ -214,9 +249,7 @@ export const VideoStudioWorkspace: React.FC<{ projectId: string }> = ({ projectI
 
       if (lastAudioBeatIdRef.current !== active.beat.id) {
         lastAudioBeatIdRef.current = active.beat.id;
-        if (audioElRef.current) {
-          audioElRef.current.pause();
-        }
+        if (audioElRef.current) audioElRef.current.pause();
         if (active.beat.audioDataUrl) {
           const el = new Audio(active.beat.audioDataUrl);
           const localOffset = Math.max(0, tSec - active.start - 0.1);
@@ -232,7 +265,6 @@ export const VideoStudioWorkspace: React.FC<{ projectId: string }> = ({ projectI
     [beatSpans, audioMuted]
   );
 
-  // 60 FPS Preview Loop
   useEffect(() => {
     if (!isPlaying || !project) {
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
@@ -262,41 +294,48 @@ export const VideoStudioWorkspace: React.FC<{ projectId: string }> = ({ projectI
     };
   }, [isPlaying, project, totalDuration, drawSingleFrame, syncAudioForTime]);
 
-  // Auto-save debounced to /api/v1/videos/studio/[projectId]
-  const scheduleSave = useCallback(
-    (nextProj: StudioProject) => {
-      setSaveState('dirty');
-      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = setTimeout(async () => {
-        setSaveState('saving');
-        try {
-          await fetch(`/api/v1/videos/studio/${nextProj.id}`, {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              title: nextProj.title,
-              aspectRatio: nextProj.aspectRatio,
-              hero3dKind: nextProj.hero3dKind,
-              cinematicLook: nextProj.cinematicLook,
-              themeId: nextProj.themeId,
-              palette: nextProj.palette,
-              userLogoDataUrl: nextProj.userLogoDataUrl,
-              beats: nextProj.beats,
-            }),
-          });
-          setSaveState('saved');
-        } catch {
-          setSaveState('dirty');
-        }
-      }, 650);
-    },
-    []
-  );
+  const scheduleSave = useCallback((nextProj: StudioProject) => {
+    setSaveState('dirty');
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = setTimeout(async () => {
+      setSaveState('saving');
+      try {
+        await fetch(`/api/v1/videos/studio/${nextProj.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', ...getStudioAuthHeaders() },
+          body: JSON.stringify({
+            title: nextProj.title,
+            aspectRatio: nextProj.aspectRatio,
+            hero3dKind: nextProj.hero3dKind,
+            cinematicLook: nextProj.cinematicLook,
+            themeId: nextProj.themeId,
+            palette: nextProj.palette,
+            userLogoDataUrl: nextProj.userLogoDataUrl,
+            bgMusicPreset: nextProj.bgMusicPreset,
+            bgMusicVolume: nextProj.bgMusicVolume,
+            captionsEnabled: nextProj.captionsEnabled,
+            captionStyle: nextProj.captionStyle,
+            watermarkText: nextProj.watermarkText,
+            beats: nextProj.beats,
+          }),
+        });
+        setSaveState('saved');
+      } catch {
+        setSaveState('dirty');
+      }
+    }, 600);
+  }, []);
 
   const updateProject = useCallback(
-    (updater: (prev: StudioProject) => StudioProject) => {
+    (updater: (prev: StudioProject) => StudioProject, pushHistory = true) => {
       setProject((prev) => {
         if (!prev) return prev;
+        if (pushHistory) {
+          historyPastRef.current = [...historyPastRef.current.slice(-24), prev];
+          historyFutureRef.current = [];
+          setCanUndo(true);
+          setCanRedo(false);
+        }
         const next = updater(prev);
         scheduleSave(next);
         return next;
@@ -304,6 +343,108 @@ export const VideoStudioWorkspace: React.FC<{ projectId: string }> = ({ projectI
     },
     [scheduleSave]
   );
+
+  const handleUndo = useCallback(() => {
+    const past = historyPastRef.current;
+    if (!past.length || !project) return;
+    const prevSnapshot = past[past.length - 1];
+    historyPastRef.current = past.slice(0, -1);
+    historyFutureRef.current = [project, ...historyFutureRef.current.slice(0, 24)];
+    setCanUndo(historyPastRef.current.length > 0);
+    setCanRedo(true);
+    setProject(prevSnapshot);
+    scheduleSave(prevSnapshot);
+  }, [project, scheduleSave]);
+
+  const handleRedo = useCallback(() => {
+    const future = historyFutureRef.current;
+    if (!future.length || !project) return;
+    const nextSnapshot = future[0];
+    historyFutureRef.current = future.slice(1);
+    historyPastRef.current = [...historyPastRef.current.slice(-24), project];
+    setCanUndo(true);
+    setCanRedo(historyFutureRef.current.length > 0);
+    setProject(nextSnapshot);
+    scheduleSave(nextSnapshot);
+  }, [project, scheduleSave]);
+
+  // Keyboard shortcuts (Space, Undo/Redo)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const inInput =
+        target &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable);
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+        if (inInput) return;
+        e.preventDefault();
+        if (e.shiftKey) handleRedo();
+        else handleUndo();
+        return;
+      }
+      if (!inInput && e.code === 'Space') {
+        e.preventDefault();
+        setIsPlaying((p) => !p);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleUndo, handleRedo]);
+
+  // Global clipboard paste support (images & video files pasted anywhere in Studio!)
+  const handleClipboardFiles = useCallback(
+    async (files: File[], targetArea: 'assistant' | 'beat') => {
+      const file = files[0];
+      if (!file) return;
+      try {
+        const parsed = await readBrowserFileForStudio(file);
+        if (!parsed) return;
+        if (targetArea === 'assistant') {
+          setAssistAttachment(parsed);
+          setAssistError(null);
+          return;
+        }
+        // Dropped/pasted directly onto Studio stage/beat -> apply straight to selected beat!
+        if (parsed.kind === 'video' && parsed.objectUrl) {
+          updateProject((prev) => {
+            const nextBeats = prev.beats.map((b, i) =>
+              i === selectedBeatIdx ? { ...b, archetype: 'video_clip' as StudioBeatArchetype, videoUrl: parsed.objectUrl } : b
+            );
+            return { ...prev, beats: nextBeats };
+          });
+        } else if (parsed.kind === 'image' && parsed.dataUrl) {
+          updateProject((prev) => {
+            const nextBeats = prev.beats.map((b, i) =>
+              i === selectedBeatIdx
+                ? { ...b, archetype: 'photo_story_card' as StudioBeatArchetype, imageDataUrl: parsed.dataUrl }
+                : b
+            );
+            return { ...prev, beats: nextBeats };
+          });
+        } else if (parsed.kind === 'text' && parsed.textContent) {
+          setAssistAttachment(parsed);
+          setMobilePane('assist');
+        }
+      } catch (err: unknown) {
+        setExportError(err instanceof Error ? err.message : 'Faylni o‘qishda xatolik.');
+      }
+    },
+    [selectedBeatIdx, updateProject]
+  );
+
+  useEffect(() => {
+    const onGlobalPaste = (e: ClipboardEvent) => {
+      const files = extractFilesFromClipboard(e.clipboardData);
+      if (!files.length) return;
+      const activeEl = document.activeElement as HTMLElement | null;
+      const inAssist = Boolean(activeEl?.closest('[data-studio-assistant="true"]'));
+      e.preventDefault();
+      handleClipboardFiles(files, inAssist ? 'assistant' : 'beat');
+    };
+    window.addEventListener('paste', onGlobalPaste);
+    return () => window.removeEventListener('paste', onGlobalPaste);
+  }, [handleClipboardFiles]);
 
   const updateSelectedBeat = useCallback(
     (patch: Partial<StudioBeat>) => {
@@ -321,16 +462,17 @@ export const VideoStudioWorkspace: React.FC<{ projectId: string }> = ({ projectI
     setSelectedBeatIdx(idx);
     const span = beatSpans[idx];
     if (span) {
-      playTimeRef.current = span.start + 0.6;
-      setCurrentTime(span.start + 0.6);
+      const t = span.start + 0.5;
+      playTimeRef.current = t;
+      setCurrentTime(t);
       lastAudioBeatIdRef.current = null;
     }
   };
 
-  const handleAddScene = (kind: 'text' | 'photo' | 'metrics' | 'steps') => {
+  const handleAddScene = (kind: 'text' | 'photo' | 'metrics' | 'steps', afterIdx?: number) => {
     if (!project) return;
     const newId = `beat-${Date.now().toString(36)}`;
-    const insertAt = Math.min(project.beats.length, selectedBeatIdx + 1);
+    const insertAt = Math.min(project.beats.length, (afterIdx ?? selectedBeatIdx) + 1);
     const base: StudioBeat = {
       id: newId,
       role: 'reveal',
@@ -347,14 +489,14 @@ export const VideoStudioWorkspace: React.FC<{ projectId: string }> = ({ projectI
       cameraMove: 'orbit-right',
       kicker: 'YANGI SAHNA',
       headline: kind === 'metrics' ? 'Asosiy ko‘rsatkichlar' : 'Yangi mazmunli sarlavha',
-      subline: 'Bu sahnani o‘ng paneldan tahrirlashingiz mumkin.',
+      subline: 'Bu sahnani chap paneldan tahrirlashingiz mumkin.',
       narration: 'Yangi qo‘shilgan sahna uchun qisqa diktor matni.',
       ...(kind === 'metrics'
         ? {
             metrics: [
               { value: '100%', label: 'Sifat', note: 'Tekshirilgan natija' },
               { value: '2x', label: 'Tezlik', note: 'Samarali ishlash' },
-              { value: '24/7', label: 'Qo‘llab-quvvatlash', note: 'Doimiy aloqa' },
+              { value: '24/7', label: 'Tayyor', note: 'Doimiy natija' },
             ],
           }
         : {}),
@@ -392,10 +534,7 @@ export const VideoStudioWorkspace: React.FC<{ projectId: string }> = ({ projectI
 
   const handleDeleteBeat = (idx: number) => {
     if (!project || project.beats.length <= 1) return;
-    updateProject((prev) => {
-      const next = prev.beats.filter((_, i) => i !== idx);
-      return { ...prev, beats: next };
-    });
+    updateProject((prev) => ({ ...prev, beats: prev.beats.filter((_, i) => i !== idx) }));
     setSelectedBeatIdx((prev) => Math.max(0, prev >= idx ? prev - 1 : prev));
   };
 
@@ -405,7 +544,7 @@ export const VideoStudioWorkspace: React.FC<{ projectId: string }> = ({ projectI
     try {
       const res = await fetch(`/api/v1/videos/studio/${project.id}/tts`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...getStudioAuthHeaders() },
         body: JSON.stringify({
           beatId: selectedBeat.id,
           text: selectedBeat.narration,
@@ -426,24 +565,23 @@ export const VideoStudioWorkspace: React.FC<{ projectId: string }> = ({ projectI
     }
   };
 
-  const handleUploadBeatImage = (e: React.ChangeEvent<HTMLInputElement>, target: 'beat' | 'logo') => {
+  const handleUploadBeatFile = async (e: React.ChangeEvent<HTMLInputElement>, target: 'beat' | 'brand_logo') => {
     const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = String(reader.result || '');
-      if (!dataUrl) return;
-      if (target === 'logo') {
-        updateProject((prev) => ({ ...prev, userLogoDataUrl: dataUrl }));
-      } else {
-        updateSelectedBeat({
-          imageDataUrl: dataUrl,
-          archetype: selectedBeat?.archetype === 'video_clip' ? 'photo_story_card' : 'photo_story_card',
-        });
-      }
-    };
-    reader.readAsDataURL(file);
     e.target.value = '';
+    if (!file) return;
+    try {
+      const parsed = await readBrowserFileForStudio(file);
+      if (!parsed) return;
+      if (target === 'brand_logo' && parsed.dataUrl) {
+        updateProject((prev) => ({ ...prev, userLogoDataUrl: parsed.dataUrl }));
+      } else if (parsed.kind === 'video' && parsed.objectUrl) {
+        updateSelectedBeat({ videoUrl: parsed.objectUrl, archetype: 'video_clip' });
+      } else if (parsed.kind === 'image' && parsed.dataUrl) {
+        updateSelectedBeat({ imageDataUrl: parsed.dataUrl, archetype: 'photo_story_card' });
+      }
+    } catch (err: unknown) {
+      setExportError(err instanceof Error ? err.message : 'Fayl yuklashda xatolik.');
+    }
   };
 
   const handleGenerateAiPhotoForBeat = async () => {
@@ -453,10 +591,7 @@ export const VideoStudioWorkspace: React.FC<{ projectId: string }> = ({ projectI
     try {
       const res = await fetch('/api/v1/images/generate', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(authToken ? { Authorization: `Bearer ${authToken}`, 'X-User-Token': authToken } : {}),
-        },
+        headers: { 'Content-Type': 'application/json', ...getStudioAuthHeaders() },
         body: JSON.stringify({
           prompt: p,
           size: project.aspectRatio === '9:16' ? '768x1344' : project.aspectRatio === '1:1' ? '1024x1024' : '1344x768',
@@ -464,9 +599,7 @@ export const VideoStudioWorkspace: React.FC<{ projectId: string }> = ({ projectI
       });
       const data = await res.json();
       const url = data?.data?.[0]?.url || data?.url;
-      if (url) {
-        updateSelectedBeat({ imageDataUrl: url, archetype: 'photo_story_card', photoPrompt: p });
-      }
+      if (url) updateSelectedBeat({ imageDataUrl: url, archetype: 'photo_story_card', photoPrompt: p });
     } finally {
       setAiMediaLoading(null);
     }
@@ -478,10 +611,7 @@ export const VideoStudioWorkspace: React.FC<{ projectId: string }> = ({ projectI
     try {
       const startRes = await fetch('/api/v1/videos/generate', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(authToken ? { Authorization: `Bearer ${authToken}`, 'X-User-Token': authToken } : {}),
-        },
+        headers: { 'Content-Type': 'application/json', ...getStudioAuthHeaders() },
         body: JSON.stringify({
           prompt: clipPrompt.trim(),
           aspectRatio: project.aspectRatio,
@@ -492,9 +622,7 @@ export const VideoStudioWorkspace: React.FC<{ projectId: string }> = ({ projectI
         }),
       });
       const startData = await startRes.json();
-      if (!startRes.ok || !startData.jobId) {
-        throw new Error(startData.error || 'AI Cinema klipni boshlab bo‘lmadi.');
-      }
+      if (!startRes.ok || !startData.jobId) throw new Error(startData.error || 'AI Cinema klipni boshlab bo‘lmadi.');
 
       let finishedUrl: string | null = null;
       for (let i = 0; i < 120; i++) {
@@ -504,11 +632,8 @@ export const VideoStudioWorkspace: React.FC<{ projectId: string }> = ({ projectI
           finishedUrl = st.videoUrl;
           break;
         }
-        if (st.status === 'failed') {
-          throw new Error(st.error || 'AI klip yaratishda xatolik.');
-        }
+        if (st.status === 'failed') throw new Error(st.error || 'AI klip yaratishda xatolik.');
       }
-
       if (!finishedUrl) throw new Error('AI klip vaqti tugadi.');
 
       const insertAt = Math.min(project.beats.length, selectedBeatIdx + 1);
@@ -525,7 +650,6 @@ export const VideoStudioWorkspace: React.FC<{ projectId: string }> = ({ projectI
         narration: '',
         videoUrl: finishedUrl,
       };
-
       updateProject((prev) => {
         const next = [...prev.beats];
         next.splice(insertAt, 0, newClipBeat);
@@ -538,6 +662,47 @@ export const VideoStudioWorkspace: React.FC<{ projectId: string }> = ({ projectI
       setExportError(err instanceof Error ? err.message : 'AI Cinema xatosi.');
     } finally {
       setAiMediaLoading(null);
+    }
+  };
+
+  // Right-Side AI Video Assistant Send
+  const handleSendAssist = async (overrideMsg?: string) => {
+    if (!project || assistSending) return;
+    const msg = (overrideMsg ?? assistInput).trim();
+    if (!msg && !assistAttachment) return;
+
+    setAssistSending(true);
+    setAssistError(null);
+    if (!overrideMsg) setAssistInput('');
+
+    try {
+      const res = await fetch(`/api/v1/videos/studio/${project.id}/assist`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...getStudioAuthHeaders() },
+        body: JSON.stringify({
+          message: msg || 'Yuklangan fayl asosida sahnani boyit',
+          selectedBeatIdx,
+          attachmentKind: assistAttachment?.kind,
+          attachmentName: assistAttachment?.name,
+          attachmentDataUrl: assistAttachment?.dataUrl,
+          attachmentRole: assistAttachmentRole,
+          attachmentText: assistAttachment?.textContent,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success || !data.project) {
+        throw new Error(data.error || 'Assistent javob bera olmadi.');
+      }
+      historyPastRef.current = [...historyPastRef.current.slice(-24), project];
+      setCanUndo(true);
+      setProject(data.project);
+      setAssistAttachment(null);
+      setSaveState('saved');
+      setTimeout(() => assistEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 80);
+    } catch (err: unknown) {
+      setAssistError(err instanceof Error ? err.message : 'Assistentda xatolik.');
+    } finally {
+      setAssistSending(false);
     }
   };
 
@@ -583,10 +748,7 @@ export const VideoStudioWorkspace: React.FC<{ projectId: string }> = ({ projectI
     try {
       const res = await fetch('/api/v1/videos/generate', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(authToken ? { Authorization: `Bearer ${authToken}`, 'X-User-Token': authToken } : {}),
-        },
+        headers: { 'Content-Type': 'application/json', ...getStudioAuthHeaders() },
         body: JSON.stringify({
           prompt: project.prompt,
           aspectRatio: project.aspectRatio,
@@ -633,7 +795,7 @@ export const VideoStudioWorkspace: React.FC<{ projectId: string }> = ({ projectI
         <p className="text-rose-400 font-semibold">{loadError || 'Loyiha topilmadi.'}</p>
         <Link
           href="/studio"
-          className="px-4 py-2 rounded-xl bg-emerald-500 text-slate-950 font-bold text-sm hover:bg-emerald-400 transition-colors"
+          className="px-4 py-2 rounded-xl bg-emerald-500 text-slate-950 font-bold text-sm hover:bg-emerald-400"
         >
           Studio bosh sahifasiga qaytish
         </Link>
@@ -641,45 +803,66 @@ export const VideoStudioWorkspace: React.FC<{ projectId: string }> = ({ projectI
     );
   }
 
+  const playheadPct = totalDuration > 0 ? Math.min(100, Math.max(0, (currentTime / totalDuration) * 100)) : 0;
+
   return (
     <div className="min-h-[100dvh] lg:h-[100dvh] lg:overflow-hidden flex flex-col bg-[#070b14] text-slate-100 font-sans select-none">
-      {/* Top Studio Header Bar */}
-      <header className="shrink-0 border-b border-slate-800/80 bg-[#0b1120]/95 px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 z-20">
-        <div className="flex items-center gap-2.5 min-w-0">
+      {/* Top Studio Transport Header */}
+      <header className="shrink-0 border-b border-slate-800/80 bg-[#0b1120]/95 px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2 z-20">
+        <div className="flex items-center gap-2 min-w-0">
           <Link
-            href="/"
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-xs font-semibold text-slate-200 transition-colors shrink-0"
+            href="/studio"
+            className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-xs font-semibold text-slate-200 shrink-0"
           >
             <ChevronLeft className="w-3.5 h-3.5" />
-            <span>Chat</span>
+            <span className="hidden sm:inline">Loyihalar</span>
           </Link>
 
-          <div className="flex items-center gap-2 min-w-0">
-            <Clapperboard className="w-4 h-4 text-emerald-400 shrink-0" />
-            <input
-              value={project.title}
-              onChange={(e) => updateProject((p) => ({ ...p, title: e.target.value }))}
-              className="bg-transparent border-b border-transparent focus:border-emerald-500 outline-none text-sm font-bold text-white px-1 py-0.5 w-40 sm:w-56 truncate"
-              aria-label="Loyiha nomi"
-            />
-            <span className="hidden md:inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-800 text-slate-400">
-              {saveState === 'saving' ? (
-                <>
-                  <Loader2 className="w-2.5 h-2.5 animate-spin" /> Saqlanmoqda
-                </>
-              ) : saveState === 'dirty' ? (
-                'O‘zgarishlar...'
-              ) : (
-                <>
-                  <Check className="w-2.5 h-2.5 text-emerald-400" /> Saqlandi
-                </>
-              )}
-            </span>
+          <Clapperboard className="w-4 h-4 text-emerald-400 shrink-0" />
+          <input
+            value={project.title}
+            onChange={(e) => updateProject((p) => ({ ...p, title: e.target.value }))}
+            className="bg-transparent border-b border-transparent focus:border-emerald-500 outline-none text-sm font-bold text-white px-1 py-0.5 w-36 sm:w-52 truncate"
+            aria-label="Loyiha nomi"
+          />
+
+          <div className="hidden sm:flex items-center gap-1 border-l border-slate-800 pl-2">
+            <button
+              type="button"
+              disabled={!canUndo}
+              onClick={handleUndo}
+              title="Bekor qilish (Cmd+Z)"
+              className="p-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-35 text-slate-300 cursor-pointer"
+            >
+              <Undo2 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              disabled={!canRedo}
+              onClick={handleRedo}
+              title="Qaytarish (Cmd+Shift+Z)"
+              className="p-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-35 text-slate-300 cursor-pointer"
+            >
+              <Redo2 className="w-3.5 h-3.5" />
+            </button>
           </div>
+
+          <span className="hidden xl:inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-800 text-slate-400">
+            {saveState === 'saving' ? (
+              <>
+                <Loader2 className="w-2.5 h-2.5 animate-spin" /> Saqlanmoqda
+              </>
+            ) : saveState === 'dirty' ? (
+              'O‘zgarishlar...'
+            ) : (
+              <>
+                <Check className="w-2.5 h-2.5 text-emerald-400" /> Saqlandi
+              </>
+            )}
+          </span>
         </div>
 
-        {/* Global Format, 3D & Theme Controls */}
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           <div className="flex items-center bg-slate-900 border border-slate-800 rounded-xl p-0.5 text-[11px] font-bold">
             {(['16:9', '9:16', '1:1'] as VideoAspectRatio[]).map((ar) => (
               <button
@@ -698,55 +881,24 @@ export const VideoStudioWorkspace: React.FC<{ projectId: string }> = ({ projectI
             ))}
           </div>
 
-          <select
-            value={project.hero3dKind}
-            onChange={(e) => updateProject((p) => ({ ...p, hero3dKind: e.target.value as Studio3DKind }))}
-            className="bg-slate-900 border border-slate-800 rounded-xl px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 outline-none cursor-pointer"
-            title="3D Sahna"
+          <button
+            type="button"
+            onClick={() => setShowSafeGuides((v) => !v)}
+            title="Xavfsiz chegara chiziqlari (Safe Zone)"
+            className={`p-1.5 rounded-xl border text-xs cursor-pointer ${
+              showSafeGuides
+                ? 'bg-sky-500/20 border-sky-400/50 text-sky-300'
+                : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
+            }`}
           >
-            {HERO_3D_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={project.cinematicLook}
-            onChange={(e) => updateProject((p) => ({ ...p, cinematicLook: e.target.value as StudioCinematicLook }))}
-            className="hidden sm:block bg-slate-900 border border-slate-800 rounded-xl px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 outline-none cursor-pointer"
-            title="Kinematografik rang"
-          >
-            <option value="golden-hour-cinema">Oltin quyosh (Cinema)</option>
-            <option value="deep-space-telemetry">Kosmik 3D</option>
-            <option value="warm-artisan-atelier">Issiq studiya</option>
-            <option value="editorial-documentary">Hujjatli uslub</option>
-          </select>
-
-          <select
-            value={project.themeId}
-            onChange={(e) => {
-              const tid = e.target.value;
-              const preset = STUDIO_THEME_PRESETS[tid];
-              if (preset) {
-                updateProject((p) => ({ ...p, themeId: tid, palette: preset.palette }));
-              }
-            }}
-            className="bg-slate-900 border border-slate-800 rounded-xl px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 outline-none cursor-pointer"
-            title="Rang mavzusi"
-          >
-            {Object.entries(STUDIO_THEME_PRESETS).map(([id, item]) => (
-              <option key={id} value={id}>
-                {item.name}
-              </option>
-            ))}
-          </select>
+            <Grid className="w-3.5 h-3.5" />
+          </button>
 
           <button
             type="button"
             disabled={isExporting}
             onClick={webCodecsSupported ? handleClientMp4Export : handleServerFallbackExport}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 disabled:opacity-60 text-slate-950 font-extrabold text-xs shadow-lg shadow-emerald-500/20 transition-all cursor-pointer"
+            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 disabled:opacity-60 text-slate-950 font-extrabold text-xs shadow-lg shadow-emerald-500/20 cursor-pointer"
           >
             {isExporting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Cpu className="w-3.5 h-3.5" />}
             <span>{webCodecsSupported ? 'Client MP4 Eksport' : 'MP4 Eksport'}</span>
@@ -767,7 +919,27 @@ export const VideoStudioWorkspace: React.FC<{ projectId: string }> = ({ projectI
         </div>
       </header>
 
-      {/* Progress / Export Toast Banner */}
+      {/* Mobile Pane Switcher */}
+      <div className="lg:hidden shrink-0 grid grid-cols-3 border-b border-slate-800 bg-[#0b1120] text-xs font-bold">
+        {[
+          { id: 'stage', label: 'Preview' },
+          { id: 'edit', label: 'Tahrir & Dizayn' },
+          { id: 'assist', label: '🤖 AI Assistent' },
+        ].map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setMobilePane(tab.id as 'stage' | 'edit' | 'assist')}
+            className={`py-2.5 border-b-2 transition-colors cursor-pointer ${
+              mobilePane === tab.id ? 'border-emerald-400 text-emerald-300' : 'border-transparent text-slate-400'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Export Status Banner */}
       {(isExporting || exportedVideoUrl || exportError) && (
         <div className="shrink-0 border-b border-slate-800/80 bg-[#0d1527] px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
           {isExporting ? (
@@ -802,7 +974,7 @@ export const VideoStudioWorkspace: React.FC<{ projectId: string }> = ({ projectI
                   download={`${project.title.replace(/[^\p{L}\p{N}_-]+/gu, '_').slice(0, 40) || 'video'}.mp4`}
                   className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-emerald-500 text-slate-950 font-bold text-[11px]"
                 >
-                  <Download className="w-3.5 h-3.5" /> Qayta yuklab olish
+                  <Download className="w-3.5 h-3.5" /> Yuklab olish
                 </a>
                 <button
                   type="button"
@@ -817,19 +989,453 @@ export const VideoStudioWorkspace: React.FC<{ projectId: string }> = ({ projectI
         </div>
       )}
 
-      {/* Main Workspace: Preview Stage + Right Inspector */}
+      {/* 3-Pane Desktop NLE Workspace */}
       <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 overflow-hidden">
-        {/* Center Canvas Stage */}
-        <section className="lg:col-span-7 xl:col-span-8 flex flex-col items-center justify-between bg-[#050811] p-3 sm:p-5 overflow-hidden relative">
+        {/* LEFT PANE: Scene Inspector & Design/Audio Settings */}
+        <aside
+          className={`${
+            mobilePane === 'edit' ? 'flex' : 'hidden lg:flex'
+          } lg:col-span-3 flex-col border-r border-slate-800/80 bg-[#0b1120] overflow-hidden`}
+        >
+          <div className="shrink-0 grid grid-cols-2 border-b border-slate-800/80 text-[11px] font-bold">
+            <button
+              type="button"
+              onClick={() => setLeftTab('scene')}
+              className={`py-2.5 flex items-center justify-center gap-1.5 border-b-2 cursor-pointer ${
+                leftTab === 'scene' ? 'border-emerald-400 text-emerald-300 bg-slate-900/40' : 'border-transparent text-slate-400'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span>Sahna #{selectedBeatIdx + 1}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setLeftTab('design')}
+              className={`py-2.5 flex items-center justify-center gap-1.5 border-b-2 cursor-pointer ${
+                leftTab === 'design' ? 'border-emerald-400 text-emerald-300 bg-slate-900/40' : 'border-transparent text-slate-400'
+              }`}
+            >
+              <Palette className="w-3.5 h-3.5" />
+              <span>Dizayn & Audio</span>
+            </button>
+          </div>
+
+          <div className="flex-1 overflow-y-auto p-3.5 space-y-3.5">
+            {leftTab === 'design' ? (
+              <div className="space-y-4">
+                <div className="space-y-2 bg-slate-900/60 border border-slate-800 rounded-2xl p-3">
+                  <span className="block text-[10px] font-bold uppercase text-slate-400">3D Sahna va Rang</span>
+                  <select
+                    value={project.hero3dKind}
+                    onChange={(e) => updateProject((p) => ({ ...p, hero3dKind: e.target.value as Studio3DKind }))}
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-xs text-white outline-none"
+                  >
+                    {HERO_3D_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    value={project.themeId}
+                    onChange={(e) => {
+                      const tid = e.target.value;
+                      const preset = STUDIO_THEME_PRESETS[tid];
+                      if (preset) updateProject((p) => ({ ...p, themeId: tid, palette: preset.palette }));
+                    }}
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-xs text-white outline-none"
+                  >
+                    {Object.entries(STUDIO_THEME_PRESETS).map(([id, item]) => (
+                      <option key={id} value={id}>
+                        {item.name}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    value={project.cinematicLook}
+                    onChange={(e) => updateProject((p) => ({ ...p, cinematicLook: e.target.value as StudioCinematicLook }))}
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-xs text-white outline-none"
+                  >
+                    <option value="golden-hour-cinema">Oltin quyosh (Cinema)</option>
+                    <option value="deep-space-telemetry">Kosmik 3D</option>
+                    <option value="warm-artisan-atelier">Issiq studiya</option>
+                    <option value="editorial-documentary">Hujjatli uslub</option>
+                  </select>
+                </div>
+
+                <div className="space-y-2 bg-slate-900/60 border border-slate-800 rounded-2xl p-3">
+                  <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase text-slate-400">
+                    <Music className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>Fon Musiqasi (Avto Ducking)</span>
+                  </div>
+                  <select
+                    value={project.bgMusicPreset || 'ambient-modern'}
+                    onChange={(e) => updateProject((p) => ({ ...p, bgMusicPreset: e.target.value as StudioBgMusicPreset }))}
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-xs text-white outline-none"
+                  >
+                    {MUSIC_PRESETS.map((m) => (
+                      <option key={m.value} value={m.value}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </select>
+                  <div>
+                    <label className="block text-[10px] text-slate-400 mb-1">
+                      Musiqa balandligi ({Math.round((project.bgMusicVolume ?? 0.16) * 100)}%)
+                    </label>
+                    <input
+                      type="range"
+                      min={0.04}
+                      max={0.4}
+                      step={0.02}
+                      value={project.bgMusicVolume ?? 0.16}
+                      onChange={(e) => updateProject((p) => ({ ...p, bgMusicVolume: parseFloat(e.target.value) }))}
+                      className="w-full accent-emerald-400 cursor-pointer"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-2 bg-slate-900/60 border border-slate-800 rounded-2xl p-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-bold uppercase text-slate-400">Subtitrlar & Watermark</span>
+                    <button
+                      type="button"
+                      onClick={() => updateProject((p) => ({ ...p, captionsEnabled: p.captionsEnabled === false }))}
+                      className={`px-2 py-0.5 rounded-lg text-[10px] font-bold cursor-pointer ${
+                        project.captionsEnabled !== false ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-slate-400'
+                      }`}
+                    >
+                      {project.captionsEnabled !== false ? 'Yoqilgan' : 'O‘chirilgan'}
+                    </button>
+                  </div>
+                  <select
+                    value={project.captionStyle || 'karaoke-pill'}
+                    onChange={(e) => updateProject((p) => ({ ...p, captionStyle: e.target.value as StudioCaptionStyle }))}
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-xs text-white outline-none"
+                  >
+                    <option value="karaoke-pill">Karaoke yorqin so‘z</option>
+                    <option value="bold-reels">Reels qalin shrift</option>
+                    <option value="minimal-subtitle">Oddiy kino subtitr</option>
+                  </select>
+                  <input
+                    value={project.watermarkText ?? 'ai.iportal.uz'}
+                    onChange={(e) => updateProject((p) => ({ ...p, watermarkText: e.target.value }))}
+                    placeholder="Burchak matni (bo‘sh = yashirin)"
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-white outline-none"
+                  />
+
+                  <div className="pt-1">
+                    <label className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 cursor-pointer">
+                      <Paperclip className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>{project.userLogoDataUrl ? 'Brend faylini almashtirish' : 'Brend belgisi fayli (ixtiyoriy)'}</span>
+                      <input type="file" accept="image/*" className="hidden" onChange={(e) => handleUploadBeatFile(e, 'brand_logo')} />
+                    </label>
+                    {project.userLogoDataUrl && (
+                      <button
+                        type="button"
+                        onClick={() => updateProject((p) => ({ ...p, userLogoDataUrl: null }))}
+                        className="mt-1 w-full text-[10px] text-rose-400 hover:underline cursor-pointer"
+                      >
+                        Brend faylini olib tashlash
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Sahna turi</label>
+                    <select
+                      value={selectedBeat.archetype}
+                      onChange={(e) => updateSelectedBeat({ archetype: e.target.value as StudioBeatArchetype })}
+                      className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2 py-1.5 text-xs font-semibold text-white outline-none"
+                    >
+                      {ARCHETYPE_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
+                      Davomiylik ({selectedBeat.durationSec.toFixed(1)}s)
+                    </label>
+                    <input
+                      type="range"
+                      min={2}
+                      max={12}
+                      step={0.2}
+                      value={selectedBeat.durationSec}
+                      onChange={(e) => updateSelectedBeat({ durationSec: parseFloat(e.target.value) })}
+                      className="w-full accent-indigo-400 mt-2 cursor-pointer"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Kirish effekti</label>
+                    <select
+                      value={selectedBeat.transition}
+                      onChange={(e) => updateSelectedBeat({ transition: e.target.value as StudioTransition })}
+                      className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2 py-1.5 text-xs text-slate-200 outline-none"
+                    >
+                      <option value="colour-flood">Rang to‘lqini</option>
+                      <option value="whip">Tez surish (Whip)</option>
+                      <option value="iris">Doira ochilishi</option>
+                      <option value="blur-swap">Fokus almashuvi</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">3D Kamera</label>
+                    <select
+                      value={selectedBeat.cameraMove}
+                      onChange={(e) => updateSelectedBeat({ cameraMove: e.target.value as StudioCameraMove })}
+                      className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2 py-1.5 text-xs text-slate-200 outline-none"
+                    >
+                      <option value="push-in">Yaqinlashish</option>
+                      <option value="orbit-right">Yon aylanish</option>
+                      <option value="pull-back">Uzoqlashish</option>
+                      <option value="settle">Tinch fokus</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="space-y-2 bg-slate-900/60 border border-slate-800 rounded-2xl p-3">
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Yuqori yorliq (Kicker)</label>
+                    <input
+                      value={selectedBeat.kicker}
+                      onChange={(e) => updateSelectedBeat({ kicker: e.target.value })}
+                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-white outline-none focus:border-emerald-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Asosiy sarlavha</label>
+                    <input
+                      value={selectedBeat.headline}
+                      onChange={(e) => updateSelectedBeat({ headline: e.target.value })}
+                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs font-bold text-white outline-none focus:border-emerald-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Qo‘shimcha matn</label>
+                    <input
+                      value={selectedBeat.subline}
+                      onChange={(e) => updateSelectedBeat({ subline: e.target.value })}
+                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs text-slate-200 outline-none focus:border-emerald-500"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-[10px] font-bold uppercase text-slate-400">Diktor matni</label>
+                      <button
+                        type="button"
+                        disabled={ttsLoadingBeatId === selectedBeat.id}
+                        onClick={handleRegenerateTts}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 text-[10px] font-bold cursor-pointer"
+                      >
+                        {ttsLoadingBeatId === selectedBeat.id ? (
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                        ) : (
+                          <RefreshCw className="w-3 h-3" />
+                        )}
+                        <span>Ovozni yangilash</span>
+                      </button>
+                    </div>
+                    <textarea
+                      rows={2}
+                      value={selectedBeat.narration}
+                      onChange={(e) => updateSelectedBeat({ narration: e.target.value })}
+                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs text-slate-100 outline-none focus:border-emerald-500 resize-none"
+                    />
+                  </div>
+                </div>
+
+                {selectedBeat.archetype === 'bento_metrics' && (
+                  <div className="space-y-2 bg-slate-900/60 border border-slate-800 rounded-2xl p-3">
+                    <span className="block text-[10px] font-bold uppercase text-slate-400">Statistika kartalari</span>
+                    {(selectedBeat.metrics || []).map((m, mi) => (
+                      <div key={mi} className="grid grid-cols-3 gap-1 bg-slate-950 p-1.5 rounded-xl border border-slate-800/80">
+                        <input
+                          value={m.label}
+                          onChange={(e) => {
+                            const next = [...(selectedBeat.metrics || [])];
+                            next[mi] = { ...m, label: e.target.value };
+                            updateSelectedBeat({ metrics: next });
+                          }}
+                          className="bg-slate-900 px-1.5 py-1 rounded text-[11px] text-white outline-none"
+                        />
+                        <input
+                          value={m.value}
+                          onChange={(e) => {
+                            const next = [...(selectedBeat.metrics || [])];
+                            next[mi] = { ...m, value: e.target.value };
+                            updateSelectedBeat({ metrics: next });
+                          }}
+                          className="bg-slate-900 px-1.5 py-1 rounded text-[11px] font-bold text-emerald-400 outline-none"
+                        />
+                        <input
+                          value={m.note}
+                          onChange={(e) => {
+                            const next = [...(selectedBeat.metrics || [])];
+                            next[mi] = { ...m, note: e.target.value };
+                            updateSelectedBeat({ metrics: next });
+                          }}
+                          className="bg-slate-900 px-1.5 py-1 rounded text-[11px] text-slate-300 outline-none"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {(selectedBeat.archetype === 'isometric_stack' || selectedBeat.archetype === 'timeline_steps') && (
+                  <div className="space-y-2 bg-slate-900/60 border border-slate-800 rounded-2xl p-3">
+                    <span className="block text-[10px] font-bold uppercase text-slate-400">Bosqich / Qatlamlar</span>
+                    {(selectedBeat.steps || []).map((st, si) => (
+                      <div key={si} className="grid grid-cols-6 gap-1 bg-slate-950 p-1.5 rounded-xl border border-slate-800/80">
+                        <input
+                          value={st.step}
+                          onChange={(e) => {
+                            const next = [...(selectedBeat.steps || [])];
+                            next[si] = { ...st, step: e.target.value };
+                            updateSelectedBeat({ steps: next });
+                          }}
+                          className="col-span-1 bg-slate-900 px-1.5 py-1 rounded text-[11px] font-bold text-emerald-400 outline-none"
+                        />
+                        <input
+                          value={st.title}
+                          onChange={(e) => {
+                            const next = [...(selectedBeat.steps || [])];
+                            next[si] = { ...st, title: e.target.value };
+                            updateSelectedBeat({ steps: next });
+                          }}
+                          className="col-span-2 bg-slate-900 px-1.5 py-1 rounded text-[11px] text-white outline-none"
+                        />
+                        <input
+                          value={st.detail}
+                          onChange={(e) => {
+                            const next = [...(selectedBeat.steps || [])];
+                            next[si] = { ...st, detail: e.target.value };
+                            updateSelectedBeat({ steps: next });
+                          }}
+                          className="col-span-3 bg-slate-900 px-1.5 py-1 rounded text-[11px] text-slate-300 outline-none"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {selectedBeat.archetype === 'map_route_flow' && (
+                  <div className="space-y-2 bg-slate-900/60 border border-slate-800 rounded-2xl p-3">
+                    <span className="block text-[10px] font-bold uppercase text-slate-400">Xarita bekatlari</span>
+                    {(selectedBeat.stops || []).map((st, si) => (
+                      <div key={si} className="grid grid-cols-6 gap-1 bg-slate-950 p-1.5 rounded-xl border border-slate-800/80">
+                        <input
+                          value={st.tag}
+                          onChange={(e) => {
+                            const next = [...(selectedBeat.stops || [])];
+                            next[si] = { ...st, tag: e.target.value };
+                            updateSelectedBeat({ stops: next });
+                          }}
+                          className="col-span-2 bg-slate-900 px-1.5 py-1 rounded text-[11px] text-sky-400 outline-none"
+                        />
+                        <input
+                          value={st.name}
+                          onChange={(e) => {
+                            const next = [...(selectedBeat.stops || [])];
+                            next[si] = { ...st, name: e.target.value };
+                            updateSelectedBeat({ stops: next });
+                          }}
+                          className="col-span-2 bg-slate-900 px-1.5 py-1 rounded text-[11px] font-bold text-white outline-none"
+                        />
+                        <input
+                          value={st.fact}
+                          onChange={(e) => {
+                            const next = [...(selectedBeat.stops || [])];
+                            next[si] = { ...st, fact: e.target.value };
+                            updateSelectedBeat({ stops: next });
+                          }}
+                          className="col-span-2 bg-slate-900 px-1.5 py-1 rounded text-[11px] text-slate-300 outline-none"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* Media Upload (Ctrl+V supported!), AI Photo & Insert AI Video */}
+                <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-3 space-y-2">
+                  <span className="block text-[10px] font-bold uppercase text-slate-400">Fayl, Rasm & AI Video (Ctrl+V)</span>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <label className="flex items-center justify-center gap-1 px-2 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-[11px] font-semibold text-slate-200 cursor-pointer">
+                      <ImagePlus className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>Fayl yuklash</span>
+                      <input type="file" accept="image/*,video/*" className="hidden" onChange={(e) => handleUploadBeatFile(e, 'beat')} />
+                    </label>
+                    <button
+                      type="button"
+                      disabled={aiMediaLoading === 'photo'}
+                      onClick={handleGenerateAiPhotoForBeat}
+                      className="flex items-center justify-center gap-1 px-2 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-[11px] font-semibold text-slate-200 cursor-pointer"
+                    >
+                      {aiMediaLoading === 'photo' ? <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-400" /> : <Wand2 className="w-3.5 h-3.5 text-indigo-400" />}
+                      <span>AI Rasm</span>
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setClipPromptModalOpen((v) => !v)}
+                    className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-500/30 text-indigo-300 text-[11px] font-bold cursor-pointer"
+                  >
+                    <Film className="w-3.5 h-3.5" />
+                    <span>Orasiga AI Cinema video klip qo‘shish</span>
+                  </button>
+
+                  {clipPromptModalOpen && (
+                    <div className="bg-slate-950 border border-slate-800 rounded-xl p-2 space-y-2">
+                      <textarea
+                        rows={2}
+                        value={clipPrompt}
+                        onChange={(e) => setClipPrompt(e.target.value)}
+                        placeholder="AI video sahna tavsifi..."
+                        className="w-full bg-slate-900 border border-slate-800 rounded-lg px-2 py-1.5 text-xs text-white outline-none resize-none"
+                      />
+                      <button
+                        type="button"
+                        disabled={aiMediaLoading === 'cinema' || !clipPrompt.trim()}
+                        onClick={handleInsertAiCinemaClip}
+                        className="w-full py-1.5 rounded-lg bg-indigo-500 hover:bg-indigo-400 disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        {aiMediaLoading === 'cinema' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
+                        <span>{aiMediaLoading === 'cinema' ? 'Yaratilmoqda...' : 'Yaratib qo‘shish'}</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+        </aside>
+
+        {/* CENTER PANE: 60 FPS Preview Canvas + Transport */}
+        <section
+          className={`${
+            mobilePane === 'stage' ? 'flex' : 'hidden lg:flex'
+          } lg:col-span-6 flex-col items-center justify-between bg-[#050811] p-3 sm:p-4 overflow-hidden`}
+        >
           <div className="w-full flex items-center justify-between text-[11px] text-slate-400 mb-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <Sparkles className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
-              <span className="truncate">
-                Skilar: <strong className="text-slate-200">{project.appliedSkills.slice(0, 4).join(' · ')}</strong>
-              </span>
-            </div>
+            <span className="truncate">
+              <Sparkles className="w-3.5 h-3.5 text-indigo-400 inline mr-1" />
+              {project.appliedSkills.slice(0, 3).join(' · ')}
+            </span>
             <span className="font-mono shrink-0 text-slate-300">
-              {project.width}×{project.height} • 60 FPS Preview
+              {project.width}×{project.height} • 60 FPS
             </span>
           </div>
 
@@ -848,20 +1454,17 @@ export const VideoStudioWorkspace: React.FC<{ projectId: string }> = ({ projectI
             </div>
           </div>
 
-          {/* Transport Controls */}
-          <div className="w-full max-w-2xl mt-3 bg-[#0b1120] border border-slate-800/90 rounded-2xl px-3.5 py-2 flex items-center gap-3">
+          <div className="w-full max-w-xl mt-3 bg-[#0b1120] border border-slate-800/90 rounded-2xl px-3 py-2 flex items-center gap-3">
             <button
               type="button"
               onClick={() => setIsPlaying((p) => !p)}
-              className="w-8 h-8 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+              className="w-8 h-8 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 flex items-center justify-center shrink-0 cursor-pointer"
             >
               {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
             </button>
-
             <span className="text-xs font-mono text-slate-300 shrink-0">
               {formatTime(currentTime)} <span className="text-slate-500">/ {formatTime(totalDuration)}</span>
             </span>
-
             <input
               type="range"
               min={0}
@@ -878,11 +1481,10 @@ export const VideoStudioWorkspace: React.FC<{ projectId: string }> = ({ projectI
               }}
               className="flex-1 accent-emerald-400 cursor-pointer"
             />
-
             <button
               type="button"
               onClick={() => setAudioMuted((m) => !m)}
-              className={`px-2 py-1 rounded-lg text-xs font-semibold cursor-pointer ${
+              className={`p-1.5 rounded-lg cursor-pointer ${
                 audioMuted ? 'bg-rose-500/20 text-rose-300' : 'bg-slate-800 text-slate-300 hover:text-white'
               }`}
             >
@@ -891,376 +1493,185 @@ export const VideoStudioWorkspace: React.FC<{ projectId: string }> = ({ projectI
           </div>
         </section>
 
-        {/* Right Scene Inspector */}
-        <aside className="lg:col-span-5 xl:col-span-4 border-t lg:border-t-0 lg:border-l border-slate-800/80 bg-[#0b1120] overflow-y-auto p-4 space-y-4">
-          <div className="flex items-center justify-between">
+        {/* RIGHT PANE: AI Video Assistant Copilot Chat */}
+        <aside
+          data-studio-assistant="true"
+          className={`${
+            mobilePane === 'assist' ? 'flex' : 'hidden lg:flex'
+          } lg:col-span-3 flex-col border-l border-slate-800/80 bg-[#0b1120] overflow-hidden`}
+        >
+          <div className="shrink-0 px-3.5 py-2.5 border-b border-slate-800/80 flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <Layers className="w-4 h-4 text-emerald-400" />
-              <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-200">
-                Sahna #{selectedBeatIdx + 1} Tahriri
-              </h2>
-            </div>
-            <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-semibold text-slate-200 cursor-pointer">
-              <Upload className="w-3 h-3" />
-              <span>Logo</span>
-              <input type="file" accept="image/*" className="hidden" onChange={(e) => handleUploadBeatImage(e, 'logo')} />
-            </label>
-          </div>
-
-          {/* Archetype, Duration & Motion */}
-          <div className="grid grid-cols-2 gap-2.5">
-            <div>
-              <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Sahna turi</label>
-              <select
-                value={selectedBeat.archetype}
-                onChange={(e) => updateSelectedBeat({ archetype: e.target.value as StudioBeatArchetype })}
-                className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-xs font-semibold text-white outline-none"
-              >
-                {ARCHETYPE_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
-                Davomiyligi ({selectedBeat.durationSec.toFixed(1)}s)
-              </label>
-              <input
-                type="range"
-                min={2}
-                max={12}
-                step={0.2}
-                value={selectedBeat.durationSec}
-                onChange={(e) => updateSelectedBeat({ durationSec: parseFloat(e.target.value) })}
-                className="w-full accent-indigo-400 mt-2 cursor-pointer"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Kirish effekti</label>
-              <select
-                value={selectedBeat.transition}
-                onChange={(e) => updateSelectedBeat({ transition: e.target.value as StudioTransition })}
-                className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-slate-200 outline-none"
-              >
-                <option value="colour-flood">Rang to‘lqini</option>
-                <option value="whip">Tez surish (Whip)</option>
-                <option value="iris">Doira ochilishi (Iris)</option>
-                <option value="blur-swap">Fokus almashuvi</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">3D Kamera harakati</label>
-              <select
-                value={selectedBeat.cameraMove}
-                onChange={(e) => updateSelectedBeat({ cameraMove: e.target.value as StudioCameraMove })}
-                className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-slate-200 outline-none"
-              >
-                <option value="push-in">Yaqinlashish (Push-in)</option>
-                <option value="orbit-right">Yon aylanish (Orbit)</option>
-                <option value="pull-back">Uzoqlashish (Pull-back)</option>
-                <option value="settle">Tinch fokus (Settle)</option>
-              </select>
+              <div className="w-6 h-6 rounded-lg bg-gradient-to-br from-emerald-500 to-indigo-600 flex items-center justify-center">
+                <Bot className="w-3.5 h-3.5 text-white" />
+              </div>
+              <div>
+                <h2 className="text-xs font-extrabold text-white leading-none">AI Video Assistent</h2>
+                <span className="text-[10px] text-emerald-400 font-medium">Yaratish & Tahrir</span>
+              </div>
             </div>
           </div>
 
-          {/* Core Screen & Voiceover Copy */}
-          <div className="space-y-2.5 bg-slate-900/60 border border-slate-800 rounded-2xl p-3">
-            <div>
-              <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Yuqori yorliq (Kicker)</label>
-              <input
-                value={selectedBeat.kicker}
-                onChange={(e) => updateSelectedBeat({ kicker: e.target.value })}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5 text-xs font-semibold text-white outline-none focus:border-emerald-500"
-              />
+          {/* Chat Messages */}
+          <div className="flex-1 overflow-y-auto p-3 space-y-2.5 text-xs">
+            <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-2.5 text-slate-300 leading-relaxed">
+              Menga xohlagan prompt yozing yoki <strong className="text-white">Ctrl+V</strong> bilan rasm/fayl tashlang: yangi ssenariy tuzaman, matnlarni kuchaytiraman yoki tanlangan sahnani o‘zgartiraman.
             </div>
 
-            <div>
-              <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Asosiy sarlavha (Ekranda)</label>
-              <input
-                value={selectedBeat.headline}
-                onChange={(e) => updateSelectedBeat({ headline: e.target.value })}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5 text-xs font-bold text-white outline-none focus:border-emerald-500"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Qo‘shimcha matn (Subline)</label>
-              <input
-                value={selectedBeat.subline}
-                onChange={(e) => updateSelectedBeat({ subline: e.target.value })}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-slate-200 outline-none focus:border-emerald-500"
-              />
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="text-[10px] font-bold uppercase text-slate-400">Diktor matni & Subtitr</label>
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                'Matnlarni yanada kuchliroq qil',
+                '3D prizma va yangi sahna qo‘sh',
+                'Issiq terrakota rangga o‘tkaz',
+              ].map((chip) => (
                 <button
+                  key={chip}
                   type="button"
-                  disabled={ttsLoadingBeatId === selectedBeat.id}
-                  onClick={handleRegenerateTts}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 text-[10px] font-bold cursor-pointer"
+                  disabled={assistSending}
+                  onClick={() => handleSendAssist(chip)}
+                  className="px-2.5 py-1 rounded-full bg-slate-800/90 hover:bg-slate-700 text-[10px] font-semibold text-emerald-300 border border-slate-700/70 cursor-pointer text-left"
                 >
-                  {ttsLoadingBeatId === selectedBeat.id ? (
-                    <Loader2 className="w-3 h-3 animate-spin" />
-                  ) : (
-                    <RefreshCw className="w-3 h-3" />
-                  )}
-                  <span>Ovozni yangilash</span>
+                  ✨ {chip}
                 </button>
-              </div>
-              <textarea
-                rows={2}
-                value={selectedBeat.narration}
-                onChange={(e) => updateSelectedBeat({ narration: e.target.value })}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-100 outline-none focus:border-emerald-500 resize-none"
-              />
-            </div>
-          </div>
-
-          {/* Dynamic Structured Items Editor */}
-          {selectedBeat.archetype === 'bento_metrics' && (
-            <div className="space-y-2 bg-slate-900/60 border border-slate-800 rounded-2xl p-3">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-bold uppercase text-slate-400">Statistika kartalari</span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    updateSelectedBeat({
-                      metrics: [...(selectedBeat.metrics || []), { value: '100%', label: 'Yangi', note: 'Izoh' }].slice(0, 3),
-                    })
-                  }
-                  className="text-[11px] text-emerald-400 font-bold cursor-pointer"
-                >
-                  + Karta
-                </button>
-              </div>
-              {(selectedBeat.metrics || []).map((m, mi) => (
-                <div key={mi} className="grid grid-cols-3 gap-1.5 bg-slate-950 p-2 rounded-xl border border-slate-800/80">
-                  <input
-                    value={m.label}
-                    placeholder="Nomi"
-                    onChange={(e) => {
-                      const next = [...(selectedBeat.metrics || [])];
-                      next[mi] = { ...m, label: e.target.value };
-                      updateSelectedBeat({ metrics: next });
-                    }}
-                    className="bg-slate-900 px-2 py-1 rounded-lg text-[11px] text-white outline-none"
-                  />
-                  <input
-                    value={m.value}
-                    placeholder="Qiymat"
-                    onChange={(e) => {
-                      const next = [...(selectedBeat.metrics || [])];
-                      next[mi] = { ...m, value: e.target.value };
-                      updateSelectedBeat({ metrics: next });
-                    }}
-                    className="bg-slate-900 px-2 py-1 rounded-lg text-[11px] font-bold text-emerald-400 outline-none"
-                  />
-                  <input
-                    value={m.note}
-                    placeholder="Izoh"
-                    onChange={(e) => {
-                      const next = [...(selectedBeat.metrics || [])];
-                      next[mi] = { ...m, note: e.target.value };
-                      updateSelectedBeat({ metrics: next });
-                    }}
-                    className="bg-slate-900 px-2 py-1 rounded-lg text-[11px] text-slate-300 outline-none"
-                  />
-                </div>
               ))}
             </div>
-          )}
 
-          {(selectedBeat.archetype === 'isometric_stack' || selectedBeat.archetype === 'timeline_steps') && (
-            <div className="space-y-2 bg-slate-900/60 border border-slate-800 rounded-2xl p-3">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-bold uppercase text-slate-400">Bosqich / Qatlamlar</span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    updateSelectedBeat({
-                      steps: [
-                        ...(selectedBeat.steps || []),
-                        { step: `0${(selectedBeat.steps?.length || 0) + 1}`, title: 'Yangi qadam', detail: 'Tafsilot' },
-                      ].slice(0, 4),
-                    })
-                  }
-                  className="text-[11px] text-emerald-400 font-bold cursor-pointer"
-                >
-                  + Qadam
-                </button>
-              </div>
-              {(selectedBeat.steps || []).map((st, si) => (
-                <div key={si} className="grid grid-cols-6 gap-1.5 bg-slate-950 p-2 rounded-xl border border-slate-800/80">
-                  <input
-                    value={st.step}
-                    onChange={(e) => {
-                      const next = [...(selectedBeat.steps || [])];
-                      next[si] = { ...st, step: e.target.value };
-                      updateSelectedBeat({ steps: next });
-                    }}
-                    className="col-span-1 bg-slate-900 px-2 py-1 rounded-lg text-[11px] font-bold text-emerald-400 outline-none"
-                  />
-                  <input
-                    value={st.title}
-                    onChange={(e) => {
-                      const next = [...(selectedBeat.steps || [])];
-                      next[si] = { ...st, title: e.target.value };
-                      updateSelectedBeat({ steps: next });
-                    }}
-                    className="col-span-2 bg-slate-900 px-2 py-1 rounded-lg text-[11px] font-semibold text-white outline-none"
-                  />
-                  <input
-                    value={st.detail}
-                    onChange={(e) => {
-                      const next = [...(selectedBeat.steps || [])];
-                      next[si] = { ...st, detail: e.target.value };
-                      updateSelectedBeat({ steps: next });
-                    }}
-                    className="col-span-3 bg-slate-900 px-2 py-1 rounded-lg text-[11px] text-slate-300 outline-none"
-                  />
-                </div>
-              ))}
-            </div>
-          )}
-
-          {selectedBeat.archetype === 'map_route_flow' && (
-            <div className="space-y-2 bg-slate-900/60 border border-slate-800 rounded-2xl p-3">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-bold uppercase text-slate-400">Xarita bekatlari</span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    updateSelectedBeat({
-                      stops: [
-                        ...(selectedBeat.stops || []),
-                        { name: 'Bekat', tag: `0${(selectedBeat.stops?.length || 0) + 1}`, fact: 'Manzil haqida fakt' },
-                      ].slice(0, 4),
-                    })
-                  }
-                  className="text-[11px] text-emerald-400 font-bold cursor-pointer"
-                >
-                  + Bekat
-                </button>
-              </div>
-              {(selectedBeat.stops || []).map((st, si) => (
-                <div key={si} className="grid grid-cols-6 gap-1.5 bg-slate-950 p-2 rounded-xl border border-slate-800/80">
-                  <input
-                    value={st.tag}
-                    onChange={(e) => {
-                      const next = [...(selectedBeat.stops || [])];
-                      next[si] = { ...st, tag: e.target.value };
-                      updateSelectedBeat({ stops: next });
-                    }}
-                    className="col-span-2 bg-slate-900 px-2 py-1 rounded-lg text-[11px] text-sky-400 outline-none"
-                  />
-                  <input
-                    value={st.name}
-                    onChange={(e) => {
-                      const next = [...(selectedBeat.stops || [])];
-                      next[si] = { ...st, name: e.target.value };
-                      updateSelectedBeat({ stops: next });
-                    }}
-                    className="col-span-2 bg-slate-900 px-2 py-1 rounded-lg text-[11px] font-bold text-white outline-none"
-                  />
-                  <input
-                    value={st.fact}
-                    onChange={(e) => {
-                      const next = [...(selectedBeat.stops || [])];
-                      next[si] = { ...st, fact: e.target.value };
-                      updateSelectedBeat({ stops: next });
-                    }}
-                    className="col-span-2 bg-slate-900 px-2 py-1 rounded-lg text-[11px] text-slate-300 outline-none"
-                  />
-                </div>
-              ))}
-            </div>
-          )}
-
-          {/* Media & Insert AI Video Clip Controls */}
-          <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-3 space-y-2">
-            <span className="block text-[10px] font-bold uppercase text-slate-400">Rasm & AI Video qo‘shish</span>
-            <div className="grid grid-cols-2 gap-2">
-              <label className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 cursor-pointer">
-                <ImagePlus className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Rasm yuklash</span>
-                <input type="file" accept="image/*" className="hidden" onChange={(e) => handleUploadBeatImage(e, 'beat')} />
-              </label>
-
-              <button
-                type="button"
-                disabled={aiMediaLoading === 'photo'}
-                onClick={handleGenerateAiPhotoForBeat}
-                className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-xs font-semibold text-slate-200 cursor-pointer"
+            {(project.assistantHistory || []).map((msg) => (
+              <div
+                key={msg.id}
+                className={`rounded-2xl p-2.5 leading-relaxed ${
+                  msg.role === 'user'
+                    ? 'bg-indigo-600/25 border border-indigo-500/30 text-white ml-4'
+                    : 'bg-slate-900 border border-slate-800 text-slate-200 mr-3'
+                }`}
               >
-                {aiMediaLoading === 'photo' ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-400" />
-                ) : (
-                  <Wand2 className="w-3.5 h-3.5 text-indigo-400" />
+                {msg.attachmentPreviewUrl && (
+                  <img
+                    src={msg.attachmentPreviewUrl}
+                    alt={msg.attachmentName || 'biriktirma'}
+                    className="w-full h-24 object-cover rounded-xl mb-1.5 border border-slate-700"
+                  />
                 )}
-                <span>AI Rasm yaratish</span>
-              </button>
-            </div>
+                {msg.attachmentName && !msg.attachmentPreviewUrl && (
+                  <div className="flex items-center gap-1 text-[10px] text-emerald-300 mb-1">
+                    <FileText className="w-3 h-3" /> {msg.attachmentName}
+                  </div>
+                )}
+                <p>{msg.content}</p>
+              </div>
+            ))}
 
-            <button
-              type="button"
-              onClick={() => setClipPromptModalOpen((v) => !v)}
-              className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-500/30 text-indigo-300 text-xs font-bold cursor-pointer"
-            >
-              <Film className="w-3.5 h-3.5" />
-              <span>Orasiga AI Cinema video klip qo‘shish</span>
-            </button>
+            {assistSending && (
+              <div className="flex items-center gap-2 text-emerald-400 text-[11px] font-semibold p-2">
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span>AI Assistent sahnani yangilamoqda...</span>
+              </div>
+            )}
+            {assistError && <p className="text-[11px] text-rose-400 px-1">⚠️ {assistError}</p>}
+            <div ref={assistEndRef} />
+          </div>
 
-            {clipPromptModalOpen && (
-              <div className="bg-slate-950 border border-slate-800 rounded-xl p-2.5 space-y-2">
-                <textarea
-                  rows={2}
-                  value={clipPrompt}
-                  onChange={(e) => setClipPrompt(e.target.value)}
-                  placeholder="Masalan: Samarqand Registon maydoniga oltin quyosh nuri tushayotgan dron kadr..."
-                  className="w-full bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none resize-none"
-                />
+          {/* Assistant Input + File/Paste */}
+          <div className="shrink-0 border-t border-slate-800/80 p-2.5 bg-[#080d18] space-y-2">
+            {assistAttachment && (
+              <div className="bg-slate-900 border border-slate-800 rounded-xl p-2 flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  {assistAttachment.kind === 'image' && assistAttachment.dataUrl ? (
+                    <img src={assistAttachment.dataUrl} alt="" className="w-10 h-10 rounded-lg object-cover shrink-0" />
+                  ) : (
+                    <FileText className="w-5 h-5 text-emerald-400 shrink-0" />
+                  )}
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-bold text-white truncate">{assistAttachment.name}</p>
+                    {assistAttachment.kind === 'image' && (
+                      <select
+                        value={assistAttachmentRole}
+                        onChange={(e) => setAssistAttachmentRole(e.target.value as StudioImageRole)}
+                        className="mt-1 bg-slate-950 border border-slate-700 rounded px-1.5 py-0.5 text-[10px] text-emerald-300 outline-none"
+                      >
+                        <option value="auto">Avto (AI hal qiladi)</option>
+                        <option value="scene_photo">Sahna rasmi / Namuna</option>
+                        <option value="brand_logo">Brend logotipi</option>
+                        <option value="style_reference">Stil namunasi</option>
+                      </select>
+                    )}
+                  </div>
+                </div>
                 <button
                   type="button"
-                  disabled={aiMediaLoading === 'cinema' || !clipPrompt.trim()}
-                  onClick={handleInsertAiCinemaClip}
-                  className="w-full py-1.5 rounded-lg bg-indigo-500 hover:bg-indigo-400 disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                  onClick={() => setAssistAttachment(null)}
+                  className="text-slate-400 hover:text-rose-400 cursor-pointer"
                 >
-                  {aiMediaLoading === 'cinema' ? (
-                    <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" /> AI Klip yaratilmoqda...
-                    </>
-                  ) : (
-                    'Yaratib sahnalar orasiga qo‘shish'
-                  )}
+                  <X className="w-3.5 h-3.5" />
                 </button>
               </div>
             )}
+
+            <div className="flex items-end gap-1.5 bg-slate-900 border border-slate-700/80 rounded-2xl p-1.5">
+              <label
+                title="Fayl yuklash (Ctrl+V ham ishlaydi)"
+                className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-emerald-400 cursor-pointer shrink-0"
+              >
+                <Paperclip className="w-3.5 h-3.5" />
+                <input
+                  type="file"
+                  accept="image/*,.txt,.md,.srt,.json"
+                  className="hidden"
+                  onChange={(e) => {
+                    if (e.target.files?.length) handleClipboardFiles(Array.from(e.target.files), 'assistant');
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+
+              <textarea
+                rows={2}
+                value={assistInput}
+                onChange={(e) => setAssistInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    handleSendAssist();
+                  }
+                }}
+                placeholder="Prompt yozing yoki rasm tashlang (Enter)..."
+                className="flex-1 bg-transparent text-xs text-white placeholder:text-slate-500 outline-none resize-none py-1.5 px-1"
+              />
+
+              <button
+                type="button"
+                disabled={assistSending || (!assistInput.trim() && !assistAttachment)}
+                onClick={() => handleSendAssist()}
+                className="p-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-slate-950 shrink-0 cursor-pointer"
+              >
+                <Send className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
         </aside>
       </div>
 
-      {/* Bottom Multi-Track Timeline */}
-      <footer className="shrink-0 border-t border-slate-800/90 bg-[#090e1a] px-3 sm:px-5 py-3">
+      {/* Bottom Pro Multi-Track Timeline with Time Ruler & Playhead */}
+      <footer className="shrink-0 border-t border-slate-800/90 bg-[#090e1a] px-3 sm:px-5 py-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-3">
             <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
               Timeline ({project.beats.length} sahna • {totalDuration}s)
             </span>
+            {project.bgMusicPreset && project.bgMusicPreset !== 'none' && (
+              <span className="hidden sm:inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300">
+                <Music className="w-3 h-3" /> {project.bgMusicPreset}
+              </span>
+            )}
           </div>
+
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={() => handleAddScene('text')}
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-semibold text-slate-200 cursor-pointer"
             >
-              <Plus className="w-3 h-3 text-emerald-400" /> Matn sahna
+              <Plus className="w-3 h-3 text-emerald-400" /> Matn
             </button>
             <button
               type="button"
@@ -1281,9 +1692,31 @@ export const VideoStudioWorkspace: React.FC<{ projectId: string }> = ({ projectI
               onClick={() => handleAddScene('photo')}
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-semibold text-slate-200 cursor-pointer"
             >
-              <Plus className="w-3 h-3 text-amber-400" /> Rasm sahna
+              <Plus className="w-3 h-3 text-amber-400" /> Rasm
             </button>
           </div>
+        </div>
+
+        {/* Clickable Global Progress / Playhead Ruler */}
+        <div
+          onClick={(e) => {
+            const rect = e.currentTarget.getBoundingClientRect();
+            const frac = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+            const t = frac * totalDuration;
+            playTimeRef.current = t;
+            setCurrentTime(t);
+            lastAudioBeatIdRef.current = null;
+          }}
+          className="relative h-3 w-full bg-slate-900 rounded-full mb-2 cursor-pointer overflow-hidden border border-slate-800"
+        >
+          <div
+            className="h-full bg-gradient-to-r from-emerald-500/40 to-indigo-500/40"
+            style={{ width: `${playheadPct}%` }}
+          />
+          <div
+            className="absolute top-0 bottom-0 w-0.5 bg-emerald-400 shadow-[0_0_8px_#34d399]"
+            style={{ left: `${playheadPct}%` }}
+          />
         </div>
 
         <div className="flex items-stretch gap-2 overflow-x-auto pb-1">
@@ -1294,8 +1727,8 @@ export const VideoStudioWorkspace: React.FC<{ projectId: string }> = ({ projectI
               <div
                 key={beat.id}
                 onClick={() => handleSelectBeat(idx)}
-                style={{ minWidth: `${Math.max(150, Math.round(beat.durationSec * 40))}px` }}
-                className={`group rounded-xl border p-2 cursor-pointer transition-all flex flex-col justify-between shrink-0 ${
+                style={{ minWidth: `${Math.max(155, Math.round(beat.durationSec * 38))}px` }}
+                className={`rounded-xl border p-2 cursor-pointer transition-all flex flex-col justify-between shrink-0 ${
                   active
                     ? 'bg-slate-800/95 border-emerald-400 shadow-lg shadow-emerald-500/10'
                     : isNowPlaying
@@ -1310,23 +1743,27 @@ export const VideoStudioWorkspace: React.FC<{ projectId: string }> = ({ projectI
                   <span className="font-mono text-slate-400">{beat.durationSec.toFixed(1)}s</span>
                 </div>
 
-                <p className="text-xs font-bold text-white truncate mb-1.5">{beat.headline || 'Klip'}</p>
+                <div className="flex items-center gap-1.5 mb-1.5">
+                  {beat.imageDataUrl && (
+                    <img src={beat.imageDataUrl} alt="" className="w-6 h-6 rounded object-cover shrink-0 border border-slate-700" />
+                  )}
+                  <p className="text-xs font-bold text-white truncate">{beat.headline || 'Klip'}</p>
+                </div>
 
-                {/* Audio track indicator + quick reorder/delete */}
                 <div className="flex items-center justify-between gap-1 pt-1 border-t border-slate-800/80">
                   <span
                     className={`text-[9px] px-1.5 py-0.5 rounded font-semibold ${
-                      beat.audioDataUrl
-                        ? 'bg-emerald-500/20 text-emerald-300'
-                        : beat.videoUrl
+                      beat.videoUrl
                         ? 'bg-indigo-500/20 text-indigo-300'
+                        : beat.audioDataUrl
+                        ? 'bg-emerald-500/20 text-emerald-300'
                         : 'bg-slate-800 text-slate-500'
                     }`}
                   >
-                    {beat.videoUrl ? 'AI Video' : beat.audioDataUrl ? '🔊 TTS Audio' : 'Ovozsiz'}
+                    {beat.videoUrl ? 'Video' : beat.audioDataUrl ? '🔊 TTS' : 'Ovozsiz'}
                   </span>
 
-                  <div className="flex items-center gap-0.5 opacity-85">
+                  <div className="flex items-center gap-0.5">
                     <button
                       type="button"
                       onClick={(e) => {

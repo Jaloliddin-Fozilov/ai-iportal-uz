@@ -9,6 +9,16 @@ export type StudioCinematicLook =
   | 'warm-artisan-atelier'
   | 'editorial-documentary';
 
+export type StudioBgMusicPreset =
+  | 'none'
+  | 'ambient-modern'
+  | 'epic-cinema'
+  | 'energetic-beat'
+  | 'warm-acoustic';
+
+export type StudioCaptionStyle = 'karaoke-pill' | 'minimal-subtitle' | 'bold-reels';
+export type StudioImageRole = 'auto' | 'brand_logo' | 'scene_photo' | 'style_reference';
+
 export type StudioBeatArchetype =
   | 'hero_3d_title'
   | 'photo_story_card'
@@ -83,8 +93,18 @@ export interface StudioBeat {
   audioDurationSec?: number;
 }
 
+export interface StudioAssistantMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  attachmentName?: string;
+  attachmentPreviewUrl?: string;
+  createdAt: number;
+}
+
 export interface StudioProject {
   id: string;
+  ownerId: string;
   title: string;
   prompt: string;
   aspectRatio: VideoAspectRatio;
@@ -97,9 +117,15 @@ export interface StudioProject {
   themeId: string;
   palette: StudioPalette;
   userLogoDataUrl?: string | null;
+  bgMusicPreset?: StudioBgMusicPreset;
+  bgMusicVolume?: number;
+  captionsEnabled?: boolean;
+  captionStyle?: StudioCaptionStyle;
+  watermarkText?: string;
   appliedSkills: string[];
   narrativeSummary: string;
   beats: StudioBeat[];
+  assistantHistory?: StudioAssistantMessage[];
   createdAt: number;
   updatedAt: number;
 }

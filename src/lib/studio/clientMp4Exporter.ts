@@ -38,12 +38,49 @@ async function synthesizeMixedAudioBuffer(
   totalSec: number
 ): Promise<AudioBuffer | null> {
   if (typeof OfflineAudioContext === 'undefined') return null;
-  const hasAnyAudio = project.beats.some((b) => Boolean(b.audioDataUrl));
+  const bgPreset = project.bgMusicPreset || 'none';
+  const hasAnyAudio = bgPreset !== 'none' || project.beats.some((b) => Boolean(b.audioDataUrl));
   if (!hasAnyAudio) return null;
 
   const sampleRate = 48000;
   const totalSamples = Math.max(sampleRate, Math.ceil(totalSec * sampleRate));
   const offline = new OfflineAudioContext(2, totalSamples, sampleRate);
+
+  // Synthesize warm procedural ambient score with automatic sidechain voiceover ducking
+  const bgGainNode = offline.createGain();
+  const baseVol = Math.max(0.02, Math.min(0.45, project.bgMusicVolume ?? 0.16));
+  bgGainNode.gain.setValueAtTime(baseVol, 0);
+  bgGainNode.connect(offline.destination);
+
+  if (bgPreset !== 'none') {
+    const chords =
+      bgPreset === 'epic-cinema'
+        ? [[110, 164.81, 220], [98, 146.83, 196], [130.81, 196, 261.63]]
+        : bgPreset === 'energetic-beat'
+        ? [[146.83, 220, 293.66], [164.81, 246.94, 329.63], [130.81, 196, 261.63]]
+        : bgPreset === 'warm-acoustic'
+        ? [[196, 246.94, 293.66], [220, 261.63, 329.63], [174.61, 220, 261.63]]
+        : [[130.81, 196, 246.94], [146.83, 220, 261.63], [110, 164.81, 220]];
+
+    const chordDur = Math.max(3.2, totalSec / chords.length);
+    chords.forEach((notes, ci) => {
+      const start = ci * chordDur;
+      const stop = Math.min(totalSec, start + chordDur + 0.4);
+      notes.forEach((freq) => {
+        const osc = offline.createOscillator();
+        const padGain = offline.createGain();
+        osc.type = bgPreset === 'energetic-beat' ? 'triangle' : 'sine';
+        osc.frequency.value = freq;
+        padGain.gain.setValueAtTime(0.001, start);
+        padGain.gain.exponentialRampToValueAtTime(0.22, start + 0.5);
+        padGain.gain.exponentialRampToValueAtTime(0.001, stop);
+        osc.connect(padGain);
+        padGain.connect(bgGainNode);
+        osc.start(start);
+        osc.stop(stop);
+      });
+    });
+  }
 
   const decodeCtx = new (window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)();
 
@@ -65,6 +102,12 @@ async function synthesizeMixedAudioBuffer(
           src.connect(gain);
           gain.connect(offline.destination);
           src.start(cursorSec + 0.12);
+
+          // Sidechain duck background music cleanly under speech
+          if (bgPreset !== 'none') {
+            bgGainNode.gain.setTargetAtTime(baseVol * 0.35, cursorSec + 0.08, 0.12);
+            bgGainNode.gain.setTargetAtTime(baseVol, cursorSec + 0.12 + decoded.duration, 0.25);
+          }
         } catch {
           // ignore malformed beat audio
         }

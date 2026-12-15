@@ -379,7 +379,8 @@ export class StudioCanvasCompositor {
   public renderFrame(
     ctx: CanvasRenderingContext2D,
     project: StudioProject,
-    tSec: number
+    tSec: number,
+    showSafeGuides = false
   ): void {
     const W = project.width;
     const H = project.height;
@@ -509,17 +510,36 @@ export class StudioCanvasCompositor {
     ctx.fillStyle = vig;
     ctx.fillRect(0, 0, W, H);
 
-    // Subtle top-right watermark
-    ctx.font = `700 ${Math.round(14 * vScale)}px "Inter", system-ui, sans-serif`;
-    ctx.fillStyle = project.palette.ink;
-    ctx.globalAlpha = 0.52;
-    ctx.textAlign = 'right';
-    ctx.textBaseline = 'top';
-    ctx.fillText('ai.iportal.uz', W * 0.95, H * 0.035);
-    ctx.globalAlpha = 1;
+    // Subtle top-right watermark (customizable or hidden when empty)
+    const wm = project.watermarkText === undefined ? 'ai.iportal.uz' : project.watermarkText.trim();
+    if (wm) {
+      ctx.font = `700 ${Math.round(14 * vScale)}px "Inter", system-ui, sans-serif`;
+      ctx.fillStyle = project.palette.ink;
+      ctx.globalAlpha = 0.52;
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'top';
+      ctx.fillText(wm, W * 0.95, H * 0.035);
+      ctx.globalAlpha = 1;
+    }
 
-    // Karaoke Caption Pill
-    this.drawCaptions(ctx, project, beat, beatProg, W, H, isVert, vScale);
+    // Optional Captions
+    if (project.captionsEnabled !== false) {
+      this.drawCaptions(ctx, project, beat, beatProg, W, H, isVert, vScale);
+    }
+
+    // Optional Studio Preview Safe-Zone Guide Overlay (never burned into export!)
+    if (showSafeGuides) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([6, 6]);
+      const sx = W * (isVert ? 0.07 : 0.065);
+      const sy = H * (isVert ? 0.11 : 0.08);
+      const sw = W - sx * 2;
+      const sh = H - sy - H * (isVert ? 0.19 : 0.15);
+      ctx.strokeRect(sx, sy, sw, sh);
+      ctx.restore();
+    }
     ctx.restore();
   }
 
@@ -1129,8 +1149,27 @@ export class StudioCanvasCompositor {
     const words = (beat.narration || '').trim().split(/\s+/).filter(Boolean);
     if (!words.length) return;
 
-    const fontSize = Math.round((isVert ? 21 : 22) * vScale);
-    ctx.font = `700 ${fontSize}px "Inter", system-ui, sans-serif`;
+    const style = project.captionStyle || 'karaoke-pill';
+    if (style === 'minimal-subtitle') {
+      const text = words.join(' ');
+      const fontSize = Math.round((isVert ? 20 : 21) * vScale);
+      ctx.font = `600 ${fontSize}px "Inter", system-ui, sans-serif`;
+      const maxBoxW = W * 0.84;
+      const lines = wrapTextLines(ctx, text, maxBoxW - 36 * vScale, 2);
+      const boxH = lines.length * (fontSize * 1.35) + 18 * vScale;
+      const boxW = Math.min(maxBoxW, Math.max(220 * vScale, ...lines.map((l) => ctx.measureText(l).width + 44 * vScale)));
+      const bx = (W - boxW) / 2;
+      const by = H - (isVert ? H * 0.062 : H * 0.04) - boxH;
+      this.drawFrostedCard(ctx, bx, by, boxW, boxH, 12 * vScale, 'rgba(255,255,255,0.1)', 'rgba(6,10,18,0.72)');
+      ctx.fillStyle = '#f8fafc';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      lines.forEach((ln, li) => ctx.fillText(ln, W / 2, by + 12 * vScale + (li + 0.5) * (fontSize * 1.35)));
+      return;
+    }
+
+    const fontSize = Math.round((isVert ? (style === 'bold-reels' ? 24 : 21) : style === 'bold-reels' ? 25 : 22) * vScale);
+    ctx.font = `${style === 'bold-reels' ? 900 : 700} ${fontSize}px "Inter", system-ui, sans-serif`;
 
     const maxBoxW = Math.min(W * 0.86, isVert ? 620 * vScale : 920 * vScale);
     const spaceW = ctx.measureText(' ').width + 4 * vScale;

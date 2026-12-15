@@ -36,6 +36,7 @@ import {
 } from '@/lib/storage/clientChatStore';
 import { ChatAttachment } from '@/lib/core/types';
 import { addImageToGallery, addVideoToGallery } from '@/lib/storage/clientGalleryStore';
+import { getStudioAuthHeaders } from '@/lib/studio/clientMediaHelper';
 
 type ChatMessageItemData = ChatSession['messages'][0];
 
@@ -270,6 +271,7 @@ export const ChatInterface: React.FC = () => {
 
       const tokenHeaders: Record<string, string> = {
         'Content-Type': 'application/json',
+        ...getStudioAuthHeaders(),
         ...(authToken ? { Authorization: `Bearer ${authToken}`, 'X-User-Token': authToken } : {}),
       };
 

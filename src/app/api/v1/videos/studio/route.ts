@@ -1,13 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createStudioProjectFromPrompt, listStudioProjects } from '@/lib/ai/studioProjectStore';
+import { createStudioProjectFromPrompt, listStudioProjectsForOwner } from '@/lib/ai/studioProjectStore';
+import { resolveStudioOwnerId } from '@/lib/ai/studioAuth';
 import type { VideoAspectRatio } from '@/lib/ai/videoService';
+import type { StudioImageRole } from '@/lib/studio/types';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
-export async function GET() {
-  const projects = listStudioProjects().map((p) => ({
+export async function GET(req: NextRequest) {
+  const ownerId = resolveStudioOwnerId(req);
+  const projects = listStudioProjectsForOwner(ownerId).map((p) => ({
     id: p.id,
     title: p.title,
     aspectRatio: p.aspectRatio,
@@ -20,6 +23,7 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
+    const ownerId = resolveStudioOwnerId(req);
     const body = await req.json().catch(() => ({}));
     const prompt = typeof body?.prompt === 'string' ? body.prompt.trim() : '';
     if (!prompt) {
@@ -28,14 +32,21 @@ export async function POST(req: NextRequest) {
 
     const aspect: VideoAspectRatio =
       body?.aspectRatio === '9:16' || body?.aspectRatio === '1:1' ? body.aspectRatio : '16:9';
+    const imageRole: StudioImageRole =
+      body?.imageRole === 'brand_logo' || body?.imageRole === 'scene_photo' || body?.imageRole === 'style_reference'
+        ? body.imageRole
+        : 'auto';
 
     const project = await createStudioProjectFromPrompt({
+      ownerId,
       prompt,
       aspectRatio: aspect,
       durationSec: typeof body?.duration === 'number' ? body.duration : undefined,
       withAudio: body?.withAudio !== false,
       imageUrl: typeof body?.imageUrl === 'string' ? body.imageUrl : undefined,
       imageDataUrl: typeof body?.imageDataUrl === 'string' ? body.imageDataUrl : undefined,
+      imageRole,
+      fileTextContext: typeof body?.fileTextContext === 'string' ? body.fileTextContext : undefined,
       messages: Array.isArray(body?.messages) ? body.messages : [],
     });
 

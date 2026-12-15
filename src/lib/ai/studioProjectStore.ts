@@ -1,16 +1,24 @@
 import fs from 'fs';
 import path from 'path';
+import { masterRouter } from '../core/router';
 import { analyzeVideoIntentWithAI } from './videoIntentArchitect';
 import { selectVideoSkillsContext } from './videoSkillsLoader';
 import { writeVideoScreenplayWithAI } from './videoScreenwriter';
 import { fetchAIPhotoDataUri, resolveUserImageDataUri } from './codedVideoService';
 import { generateSpeech } from './audioService';
 import type { VideoAspectRatio } from './videoService';
+import { canAccessStudioProject } from './studioAuth';
 import {
   getDimensionsForAspect,
   STUDIO_THEME_PRESETS,
+  type Studio3DKind,
+  type StudioAssistantMessage,
   type StudioBeat,
+  type StudioBeatArchetype,
+  type StudioCameraMove,
+  type StudioImageRole,
   type StudioProject,
+  type StudioTransition,
 } from '../studio/types';
 
 const globalForStudio = globalThis as unknown as {
@@ -51,11 +59,10 @@ function getStoreMap(): Map<string, StudioProject> {
 function persistStore(): void {
   try {
     const map = getStoreMap();
-    // Prune oldest beyond 90 projects to keep disk file compact
-    if (map.size > 90) {
+    if (map.size > 140) {
       const sorted = Array.from(map.values()).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
       map.clear();
-      sorted.slice(0, 90).forEach((p) => map.set(p.id, p));
+      sorted.slice(0, 140).forEach((p) => map.set(p.id, p));
     }
     const fp = getDataFilePath();
     fs.mkdirSync(/*turbopackIgnore: true*/ path.dirname(fp), { recursive: true });
@@ -65,24 +72,33 @@ function persistStore(): void {
   }
 }
 
-export function getStudioProject(id: string): StudioProject | undefined {
-  return getStoreMap().get(id);
+export function getStudioProjectForOwner(id: string, ownerId: string): StudioProject | undefined {
+  const proj = getStoreMap().get(id);
+  if (!proj) return undefined;
+  return canAccessStudioProject(proj, ownerId) ? proj : undefined;
 }
 
-export function listStudioProjects(): StudioProject[] {
-  return Array.from(getStoreMap().values()).sort((a, b) => b.updatedAt - a.updatedAt);
+export function listStudioProjectsForOwner(ownerId: string): StudioProject[] {
+  return Array.from(getStoreMap().values())
+    .filter((p) => canAccessStudioProject(p, ownerId))
+    .sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
-export function updateStudioProject(id: string, patch: Partial<StudioProject>): StudioProject | undefined {
+export function updateStudioProjectForOwner(
+  id: string,
+  ownerId: string,
+  patch: Partial<StudioProject>
+): StudioProject | undefined {
   const map = getStoreMap();
   const existing = map.get(id);
-  if (!existing) return undefined;
+  if (!existing || !canAccessStudioProject(existing, ownerId)) return undefined;
   const aspect = patch.aspectRatio || existing.aspectRatio;
   const dims = getDimensionsForAspect(aspect);
   const updated: StudioProject = {
     ...existing,
     ...patch,
     id: existing.id,
+    ownerId: existing.ownerId,
     aspectRatio: aspect,
     width: patch.width || dims.width,
     height: patch.height || dims.height,
@@ -91,6 +107,15 @@ export function updateStudioProject(id: string, patch: Partial<StudioProject>): 
   map.set(id, updated);
   persistStore();
   return updated;
+}
+
+export function deleteStudioProjectForOwner(id: string, ownerId: string): boolean {
+  const map = getStoreMap();
+  const existing = map.get(id);
+  if (!existing || !canAccessStudioProject(existing, ownerId)) return false;
+  map.delete(id);
+  persistStore();
+  return true;
 }
 
 export async function synthesizeStudioBeatSpeech(
@@ -111,7 +136,6 @@ export async function synthesizeStudioBeatSpeech(
 
   try {
     const res = await generateSpeech({ text: clean, voice: voiceKey });
-    // msedge-tts uses AUDIO_24KHZ_48KBITRATE_MONO_MP3 (~6000 bytes/sec)
     const approxSec = Number(Math.max(2.6, res.audioBuffer.length / 6000 + 0.45).toFixed(2));
     return {
       audioDataUrl: `data:audio/mpeg;base64,${res.audioBuffer.toString('base64')}`,
@@ -124,57 +148,91 @@ export async function synthesizeStudioBeatSpeech(
 }
 
 export async function createStudioProjectFromPrompt(params: {
+  ownerId: string;
   prompt: string;
   aspectRatio?: VideoAspectRatio;
   durationSec?: number;
   withAudio?: boolean;
   imageUrl?: string;
   imageDataUrl?: string;
+  imageRole?: StudioImageRole;
+  fileTextContext?: string;
   messages?: unknown[];
+  existingProjectId?: string;
+  existingHistory?: StudioAssistantMessage[];
 }): Promise<StudioProject> {
   const {
+    ownerId,
     prompt,
     aspectRatio = '16:9',
     durationSec,
     withAudio = true,
     imageUrl,
     imageDataUrl,
+    imageRole = 'auto',
+    fileTextContext,
     messages = [],
+    existingProjectId,
+    existingHistory,
   } = params;
 
-  const userLogoDataUrl = await resolveUserImageDataUri(imageUrl, imageDataUrl);
+  const uploadedDataUrl = await resolveUserImageDataUri(imageUrl, imageDataUrl);
+  const promptWithFile = fileTextContext
+    ? `${prompt}\n\n[Attached File Reference]:\n${fileTextContext.slice(0, 2200)}`
+    : prompt;
+
   const intent = await analyzeVideoIntentWithAI({
-    prompt,
+    prompt: promptWithFile,
     requestedAspectRatio: aspectRatio,
     requestedDuration: durationSec,
     requestedWithAudio: withAudio,
     requestedMode: 'motion-code',
-    hasUserImage: Boolean(userLogoDataUrl),
+    hasUserImage: Boolean(uploadedDataUrl),
     messages: Array.isArray(messages) ? messages : [],
   });
+
+  // Determine whether attached image is genuinely a Brand Logo OR a scene/sample/reference image
+  const treatAsBrandLogo = Boolean(
+    uploadedDataUrl &&
+      (imageRole === 'brand_logo' ||
+        (imageRole === 'auto' &&
+          (intent.userImageRole === 'brand_logo_hero' || intent.userImageRole === 'logo_cad_construction')))
+  );
+  const treatAsScenePhoto = Boolean(uploadedDataUrl && !treatAsBrandLogo && imageRole !== 'style_reference');
 
   const resolvedAspect = intent.aspectRatio || aspectRatio;
   const dims = getDimensionsForAspect(resolvedAspect);
   const targetSec = Math.min(Math.max(durationSec || intent.durationSec || 16, 10), 45);
   const skillsSummary = selectVideoSkillsContext(intent);
-
   const themePreset = STUDIO_THEME_PRESETS[intent.themeId] || STUDIO_THEME_PRESETS['ocean-deep'];
 
   const screenplay = await writeVideoScreenplayWithAI({
-    prompt,
+    prompt: promptWithFile,
     intent,
-    hasUserImage: Boolean(userLogoDataUrl),
+    hasUserImage: treatAsBrandLogo,
     targetSec,
     width: dims.width,
     height: dims.height,
     palette: themePreset.palette,
   });
 
-  // Fetch initial AI photos + per-beat TTS voiceovers in parallel (~1-2s total!)
+  // If user attached a non-logo scene/product/sample photo, showcase it cleanly inside beat 1!
+  let injectedScenePhoto = false;
   const beatsWithAssets: StudioBeat[] = await Promise.all(
     screenplay.beats.map(async (sb, idx): Promise<StudioBeat> => {
+      let beatArchetype = sb.archetype;
+      let customImage: string | null = null;
+
+      if (treatAsScenePhoto && !injectedScenePhoto && (idx === 1 || sb.archetype === 'photo_story_card')) {
+        injectedScenePhoto = true;
+        beatArchetype = 'photo_story_card';
+        customImage = uploadedDataUrl;
+      }
+
       const [photoDataUrl, ttsRes] = await Promise.all([
-        sb.photoPrompt
+        customImage
+          ? Promise.resolve(customImage)
+          : sb.photoPrompt
           ? fetchAIPhotoDataUri(sb.photoPrompt, dims.width, dims.height, 4100 + idx * 91).catch(() => null)
           : Promise.resolve(null),
         withAudio
@@ -185,7 +243,7 @@ export async function createStudioProjectFromPrompt(params: {
       return {
         id: sb.id || `beat-${idx}`,
         role: sb.role,
-        archetype: sb.archetype,
+        archetype: beatArchetype,
         cameraMove: sb.cameraMove || 'push-in',
         durationSec: ttsRes ? Math.max(sb.durationSec, ttsRes.audioDurationSec) : sb.durationSec,
         transition: sb.transition,
@@ -196,7 +254,7 @@ export async function createStudioProjectFromPrompt(params: {
         photoPrompt: sb.photoPrompt,
         imageDataUrl: photoDataUrl,
         videoUrl: null,
-        showUserLogo: sb.showUserLogo,
+        showUserLogo: treatAsBrandLogo ? sb.showUserLogo : false,
         stops: sb.stops,
         metrics: sb.metrics,
         steps: sb.steps,
@@ -209,10 +267,20 @@ export async function createStudioProjectFromPrompt(params: {
     })
   );
 
+  // If user uploaded a scene image and none of the beats matched idx===1 (e.g. 1-beat edge), ensure beat 0 gets it
+  if (treatAsScenePhoto && !injectedScenePhoto && beatsWithAssets.length > 0) {
+    const targetIdx = Math.min(1, beatsWithAssets.length - 1);
+    beatsWithAssets[targetIdx].archetype = 'photo_story_card';
+    beatsWithAssets[targetIdx].imageDataUrl = uploadedDataUrl;
+  }
+
   const now = Date.now();
-  const projectId = `stu-${now}-${Math.random().toString(16).slice(2, 8)}`;
+  const projectId = existingProjectId || `stu-${now}-${Math.random().toString(16).slice(2, 8)}`;
+  const existing = existingProjectId ? getStoreMap().get(existingProjectId) : undefined;
+
   const project: StudioProject = {
     id: projectId,
+    ownerId,
     title: screenplay.title,
     prompt,
     aspectRatio: resolvedAspect,
@@ -224,15 +292,346 @@ export async function createStudioProjectFromPrompt(params: {
     cinematicLook: screenplay.cinematicLook,
     themeId: intent.themeId || 'ocean-deep',
     palette: screenplay.palette,
-    userLogoDataUrl: userLogoDataUrl || null,
+    userLogoDataUrl: treatAsBrandLogo ? uploadedDataUrl : null,
+    bgMusicPreset: existing?.bgMusicPreset || 'ambient-modern',
+    bgMusicVolume: existing?.bgMusicVolume ?? 0.16,
+    captionsEnabled: existing?.captionsEnabled ?? true,
+    captionStyle: existing?.captionStyle || 'karaoke-pill',
+    watermarkText: existing?.watermarkText ?? 'ai.iportal.uz',
     appliedSkills: skillsSummary.appliedSkills,
     narrativeSummary: screenplay.narrativeSummary,
     beats: beatsWithAssets,
-    createdAt: now,
+    assistantHistory: existingHistory || existing?.assistantHistory || [],
+    createdAt: existing?.createdAt || now,
     updatedAt: now,
   };
 
   getStoreMap().set(projectId, project);
   persistStore();
   return project;
+}
+
+function parseAssistantJson(raw: string): Record<string, unknown> | null {
+  const cleaned = raw
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(/```(?:json)?|```/gi, '')
+    .trim();
+  const sIdx = cleaned.indexOf('{');
+  const eIdx = cleaned.lastIndexOf('}');
+  if (sIdx < 0 || eIdx <= sIdx) return null;
+  let slice = cleaned.slice(sIdx, eIdx + 1);
+  try {
+    return JSON.parse(slice) as Record<string, unknown>;
+  } catch {
+    try {
+      slice = slice
+        .replace(/(?<!:)\/\/[^\n]*/g, '')
+        .replace(/,\s*([}\]])/g, '$1')
+        .replace(/}\s*{/g, '},{')
+        .replace(/[\u201C\u201D]/g, "'")
+        .replace(/[\x00-\x1F]+/g, ' ');
+      return JSON.parse(slice) as Record<string, unknown>;
+    } catch {
+      return null;
+    }
+  }
+}
+
+/**
+ * Right-Side AI Video Assistant Copilot:
+ * Interprets natural user instructions (create fresh video, rewrite script/copy, modify specific beats,
+ * swap 3D/themes, attach pasted/uploaded photos or text scripts) and updates the live StudioProject.
+ */
+export async function assistStudioProjectWithAI(params: {
+  projectId: string;
+  ownerId: string;
+  message: string;
+  selectedBeatIdx?: number;
+  attachmentKind?: 'image' | 'video' | 'text';
+  attachmentName?: string;
+  attachmentDataUrl?: string;
+  attachmentRole?: StudioImageRole;
+  attachmentText?: string;
+}): Promise<{ reply: string; project: StudioProject; action: 'regenerate' | 'edit' }> {
+  const {
+    projectId,
+    ownerId,
+    message,
+    selectedBeatIdx = 0,
+    attachmentKind,
+    attachmentName,
+    attachmentDataUrl,
+    attachmentRole = 'auto',
+    attachmentText,
+  } = params;
+
+  const project = getStudioProjectForOwner(projectId, ownerId);
+  if (!project) {
+    throw new Error('Loyiha topilmadi yoki ruxsat yo‘q.');
+  }
+
+  const userHistoryItem: StudioAssistantMessage = {
+    id: `msg-${Date.now()}-u`,
+    role: 'user',
+    content: message.trim() || (attachmentName ? `Fayl yuklandi: ${attachmentName}` : 'Videoni yaxshila'),
+    attachmentName,
+    attachmentPreviewUrl: attachmentKind === 'image' ? attachmentDataUrl : undefined,
+    createdAt: Date.now(),
+  };
+
+  const compactBeats = project.beats.map((b, i) => ({
+    index: i,
+    archetype: b.archetype,
+    durationSec: b.durationSec,
+    kicker: b.kicker,
+    headline: b.headline,
+    subline: b.subline,
+    narration: b.narration,
+  }));
+
+  const systemPrompt = `You are the iportal-ai Pro Video Director Copilot inside the Video Studio editor.
+The user is chatting with you in the right-hand Assistant panel to either:
+1. "action": "regenerate" — Build a BRAND-NEW full video screenplay on a new prompt/topic or uploaded file (e.g., "endi ... haqida video qil", "shu rasmdan yangi reklama videosi yasab ber", "boshidan yoz").
+2. "action": "edit" — Improve, rewrite, add, reorder, or customize beats in the CURRENT project (e.g., "matnlarni kuchliroq qil", "2-sahnaga shu rasmni qo'y", "3D prizma qil", "oxiriga xulosa qo'sh", "rangni issiq terrakota qil").
+
+Current project:
+- Title: "${project.title}" | Aspect: ${project.aspectRatio} | Theme: ${project.themeId} | Hero3D: ${project.hero3dKind}
+- Beats (${project.beats.length}): ${JSON.stringify(compactBeats)}
+- Active selected beat index: ${selectedBeatIdx}
+- Has user attachment now: ${attachmentKind ? `${attachmentKind} (${attachmentName || 'file'}, role preference: ${attachmentRole})` : 'none'}
+
+Return STRICT JSON ONLY:
+{
+  "action": "regenerate" | "edit",
+  "reply": "Short helpful confirmation in user's language (1-2 sentences)",
+  "regeneratePrompt": "If action=regenerate, clean full video prompt to build from scratch",
+  "projectPatch": {
+    "title": "optional updated title",
+    "themeId": "optional ocean-deep|warm-terracotta|cyber-emerald|royal-violet|editorial-noir|crimson-impact|studio-alabaster",
+    "hero3dKind": "optional globe|prism|crystal|rings|torus_knot|none",
+    "bgMusicPreset": "optional none|ambient-modern|epic-cinema|energetic-beat|warm-acoustic"
+  },
+  "beatPatches": [
+    {
+      "index": 0,
+      "archetype": "optional archetype",
+      "kicker": "optional",
+      "headline": "optional",
+      "subline": "optional",
+      "narration": "optional complete spoken sentence (regenerates TTS automatically)",
+      "durationSec": 4.0,
+      "attachUploadedImageHere": false,
+      "generatePhotoPrompt": "optional English AI photo prompt if beat needs a fresh image"
+    }
+  ],
+  "addBeats": [
+    {
+      "insertAfterIndex": 0,
+      "archetype": "photo_story_card",
+      "kicker": "...",
+      "headline": "...",
+      "subline": "...",
+      "narration": "...",
+      "durationSec": 4.0,
+      "attachUploadedImageHere": false,
+      "generatePhotoPrompt": "optional"
+    }
+  ]
+}`;
+
+  const res = await masterRouter.executeChat({
+    model: 'iportal-ai',
+    messages: [
+      { role: 'system', content: systemPrompt },
+      {
+        role: 'user',
+        content: `${message}${attachmentText ? `\n\n[Attached File Text]:\n${attachmentText.slice(0, 1500)}` : ''}`,
+      },
+    ],
+    temperature: 0.25,
+    max_tokens: 2200,
+    stream: false,
+    reasoning_effort: 'low',
+  });
+
+  const raw = res?.response?.choices?.[0]?.message?.content?.trim() || '';
+  const decision = parseAssistantJson(raw) || {
+    action: 'edit',
+    reply: 'Mavjud ssenariy matnlari yangilandi.',
+  };
+
+  if (decision.action === 'regenerate') {
+    const newPrompt =
+      (typeof decision.regeneratePrompt === 'string' && decision.regeneratePrompt.trim()) ||
+      message.trim() ||
+      project.prompt;
+    const regenerated = await createStudioProjectFromPrompt({
+      ownerId,
+      prompt: newPrompt,
+      aspectRatio: project.aspectRatio,
+      withAudio: true,
+      imageDataUrl: attachmentKind === 'image' ? attachmentDataUrl : undefined,
+      imageRole: attachmentRole,
+      fileTextContext: attachmentText,
+      existingProjectId: project.id,
+      existingHistory: [...(project.assistantHistory || []), userHistoryItem],
+    });
+
+    const assistantMsg: StudioAssistantMessage = {
+      id: `msg-${Date.now()}-a`,
+      role: 'assistant',
+      content:
+        (typeof decision.reply === 'string' && decision.reply.trim()) ||
+        `"${regenerated.title}" uchun yangi ssenariy, 3D sahna va diktor ovozlari tayyorlandi (${regenerated.beats.length} sahna).`,
+      createdAt: Date.now(),
+    };
+
+    const finalProj =
+      updateStudioProjectForOwner(project.id, ownerId, {
+        assistantHistory: [...(regenerated.assistantHistory || []), assistantMsg].slice(-30),
+      }) || regenerated;
+
+    return { reply: assistantMsg.content, project: finalProj, action: 'regenerate' };
+  }
+
+  // Edit mode: apply patches cleanly to current beats + regenerate TTS for changed narrations
+  let nextBeats = [...project.beats];
+  const projPatch = (decision.projectPatch || {}) as Record<string, unknown>;
+  const nextTitle = typeof projPatch.title === 'string' && projPatch.title.trim() ? projPatch.title.trim() : project.title;
+  const nextThemeId =
+    typeof projPatch.themeId === 'string' && STUDIO_THEME_PRESETS[projPatch.themeId]
+      ? projPatch.themeId
+      : project.themeId;
+  const nextPalette = STUDIO_THEME_PRESETS[nextThemeId]?.palette || project.palette;
+  const nextHero3d =
+    typeof projPatch.hero3dKind === 'string'
+      ? (projPatch.hero3dKind as Studio3DKind)
+      : project.hero3dKind;
+  let nextLogo = project.userLogoDataUrl;
+
+  if (attachmentKind === 'image' && attachmentDataUrl && attachmentRole === 'brand_logo') {
+    nextLogo = attachmentDataUrl;
+  }
+
+  const patches = Array.isArray(decision.beatPatches) ? (decision.beatPatches as Array<Record<string, unknown>>) : [];
+  let attachedImageUsed = false;
+
+  nextBeats = await Promise.all(
+    nextBeats.map(async (orig, idx) => {
+      const p = patches.find((item) => Number(item?.index) === idx);
+      if (!p) return orig;
+
+      const nextNarration =
+        typeof p.narration === 'string' && p.narration.trim() ? p.narration.trim() : orig.narration;
+      const narrationChanged = nextNarration !== orig.narration;
+
+      let nextImage = orig.imageDataUrl;
+      let nextArch = (typeof p.archetype === 'string' ? p.archetype : orig.archetype) as StudioBeatArchetype;
+      if (p.attachUploadedImageHere && attachmentKind === 'image' && attachmentDataUrl) {
+        attachedImageUsed = true;
+        nextImage = attachmentDataUrl;
+        nextArch = 'photo_story_card';
+      } else if (typeof p.generatePhotoPrompt === 'string' && p.generatePhotoPrompt.trim()) {
+        const fetched = await fetchAIPhotoDataUri(p.generatePhotoPrompt.trim(), project.width, project.height, Date.now() + idx).catch(() => null);
+        if (fetched) {
+          nextImage = fetched;
+          nextArch = 'photo_story_card';
+        }
+      }
+
+      const ttsRes = narrationChanged
+        ? await synthesizeStudioBeatSpeech(nextNarration, project.language, project.voiceGender)
+        : null;
+
+      return {
+        ...orig,
+        archetype: nextArch,
+        kicker: typeof p.kicker === 'string' && p.kicker.trim() ? p.kicker.trim() : orig.kicker,
+        headline: typeof p.headline === 'string' && p.headline.trim() ? p.headline.trim() : orig.headline,
+        subline: typeof p.subline === 'string' && p.subline.trim() ? p.subline.trim() : orig.subline,
+        narration: nextNarration,
+        imageDataUrl: nextImage,
+        audioDataUrl: ttsRes ? ttsRes.audioDataUrl : orig.audioDataUrl,
+        audioDurationSec: ttsRes ? ttsRes.audioDurationSec : orig.audioDurationSec,
+        durationSec:
+          typeof p.durationSec === 'number'
+            ? Math.max(2, Math.min(12, p.durationSec))
+            : ttsRes
+            ? Math.max(orig.durationSec, ttsRes.audioDurationSec)
+            : orig.durationSec,
+      };
+    })
+  );
+
+  // Add new beats requested by Copilot
+  const additions = Array.isArray(decision.addBeats) ? (decision.addBeats as Array<Record<string, unknown>>) : [];
+  for (const add of additions.slice(0, 3)) {
+    const narration = typeof add.narration === 'string' ? add.narration.trim() : '';
+    const ttsRes = narration
+      ? await synthesizeStudioBeatSpeech(narration, project.language, project.voiceGender)
+      : null;
+
+    let img: string | null = null;
+    if (add.attachUploadedImageHere && attachmentKind === 'image' && attachmentDataUrl) {
+      attachedImageUsed = true;
+      img = attachmentDataUrl;
+    } else if (typeof add.generatePhotoPrompt === 'string' && add.generatePhotoPrompt.trim()) {
+      img = await fetchAIPhotoDataUri(add.generatePhotoPrompt.trim(), project.width, project.height, Date.now()).catch(() => null);
+    }
+
+    const newBeat: StudioBeat = {
+      id: `beat-${Date.now().toString(36)}-${Math.random().toString(16).slice(2, 5)}`,
+      role: 'reveal',
+      archetype: (img ? 'photo_story_card' : (typeof add.archetype === 'string' ? add.archetype : 'kinetic_quote')) as StudioBeatArchetype,
+      transition: 'whip' as StudioTransition,
+      cameraMove: 'orbit-right' as StudioCameraMove,
+      durationSec: Math.max(typeof add.durationSec === 'number' ? add.durationSec : 3.8, ttsRes?.audioDurationSec || 3.5),
+      kicker: typeof add.kicker === 'string' && add.kicker.trim() ? add.kicker.trim() : 'YANGI QISM',
+      headline: typeof add.headline === 'string' && add.headline.trim() ? add.headline.trim() : 'Muhim tafsilot',
+      subline: typeof add.subline === 'string' ? add.subline.trim() : '',
+      narration,
+      imageDataUrl: img,
+      audioDataUrl: ttsRes?.audioDataUrl || null,
+      audioDurationSec: ttsRes?.audioDurationSec,
+    };
+    const afterIdx = typeof add.insertAfterIndex === 'number' ? add.insertAfterIndex : nextBeats.length - 1;
+    nextBeats.splice(Math.min(nextBeats.length, Math.max(0, afterIdx + 1)), 0, newBeat);
+  }
+
+  // If user attached a non-logo image directly to assistant without patch mentioning it, attach cleanly to selectedBeatIdx!
+  if (attachmentKind === 'image' && attachmentDataUrl && attachmentRole !== 'brand_logo' && !attachedImageUsed) {
+    const idx = Math.min(Math.max(0, selectedBeatIdx), nextBeats.length - 1);
+    nextBeats[idx] = {
+      ...nextBeats[idx],
+      archetype: 'photo_story_card',
+      imageDataUrl: attachmentDataUrl,
+    };
+  }
+
+  const assistantReply =
+    (typeof decision.reply === 'string' && decision.reply.trim()) ||
+    'O‘zgarishlar ssenariy va sahnalarga qo‘llandi.';
+
+  const assistantMsg: StudioAssistantMessage = {
+    id: `msg-${Date.now()}-a`,
+    role: 'assistant',
+    content: assistantReply,
+    createdAt: Date.now(),
+  };
+
+  const updated = updateStudioProjectForOwner(project.id, ownerId, {
+    title: nextTitle,
+    themeId: nextThemeId,
+    palette: nextPalette,
+    hero3dKind: nextHero3d,
+    userLogoDataUrl: nextLogo,
+    beats: nextBeats,
+    assistantHistory: [...(project.assistantHistory || []), userHistoryItem, assistantMsg].slice(-30),
+  });
+
+  if (!updated) {
+    throw new Error('Loyihani yangilab bo‘lmadi.');
+  }
+
+  return { reply: assistantReply, project: updated, action: 'edit' };
 }
