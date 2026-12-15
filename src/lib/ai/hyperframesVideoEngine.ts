@@ -2,7 +2,6 @@ import fs from 'fs';
 import path from 'path';
 import { spawn } from 'child_process';
 import { chromium, type Browser } from 'playwright-core';
-import { masterRouter } from '../core/router';
 import {
   fetchAIPhotoDataUri,
   resolveUserImageDataUri,
@@ -10,6 +9,7 @@ import {
   type AudioSceneTiming,
 } from './codedVideoService';
 import type { VideoConsumerIntent } from './videoIntentArchitect';
+import { writeVideoScreenplayWithAI, type ScreenplayBeat } from './videoScreenwriter';
 import { selectVideoSkillsContext } from './videoSkillsLoader';
 import type { VideoAspectRatio } from './videoService';
 
@@ -119,14 +119,6 @@ async function getSharedChromiumBrowser(): Promise<Browser> {
   return browser;
 }
 
-function sanitizeColor(val: any, fallback: string): string {
-  if (typeof val !== 'string') return fallback;
-  const cleaned = val.trim();
-  if (/^#[0-9a-fA-F]{3,8}$/.test(cleaned)) return cleaned;
-  if (/^(?:rgb|rgba|oklch|hsl|hsla)\([^;{}<>]{3,60}\)$/i.test(cleaned)) return cleaned;
-  return fallback;
-}
-
 /**
  * Strips any script tags, inline event handlers, external URLs, or unsafe tags from LLM HTML/CSS
  * while preserving full CSS3, flexbox/grid, inline SVG, and data-hf motion attributes.
@@ -155,15 +147,6 @@ function sanitizeHtmlFragment(rawHtml: string, tokenMap: Record<string, string |
   html = html.replace(/\{\{(?:PHOTO_\d+|USER_LOGO)\}\}/gi, '');
   html = html.replace(/<img([^>]*)\ssrc\s*=\s*["']https?:\/\/[^"']*["']([^>]*)>/gi, '<div$1$2 style="display:none"></div>');
   return html;
-}
-
-function sanitizeCss(rawCss: string): string {
-  return String(rawCss || '')
-    .replace(/@import[^;]*;/gi, '')
-    .replace(/url\s*\(\s*['"]?\s*https?:\/\/[^)]+\)/gi, 'none')
-    .replace(/expression\s*\(/gi, 'blocked(')
-    .replace(/position\s*:\s*(?:fixed|absolute)\s*;?/gi, '')
-    .slice(0, 6000);
 }
 
 function defaultPaletteForIntent(intent: VideoConsumerIntent): HyperCompositionPlan['palette'] {
@@ -237,121 +220,260 @@ function defaultPaletteForIntent(intent: VideoConsumerIntent): HyperCompositionP
   }
 }
 
-function buildFallbackHyperPlan(
-  prompt: string,
-  intent: VideoConsumerIntent,
-  hasUserImage: boolean
-): HyperCompositionPlan {
-  const pal = defaultPaletteForIntent(intent);
-  const lang = intent.language || 'uz';
-  const brand = intent.brandName || 'Iportal Studio';
-  const msg = intent.keyMessage || prompt.slice(0, 72);
-  const hero3d: Hyper3DKind =
-    intent.object3dHint === 'globe_network'
-      ? 'globe'
-      : intent.object3dHint === 'crystal_cluster'
-      ? 'crystal'
-      : 'torus_knot';
+function compileScreenplayBeatHtml(
+  beat: ScreenplayBeat,
+  photoToken: string | null,
+  hasUserImage: boolean,
+  isVertical: boolean
+): string {
+  const kicker = escapeHtmlText(beat.kicker);
+  const headline = escapeHtmlText(beat.headline);
+  const subline = escapeHtmlText(beat.subline);
 
-  const labels =
-    lang === 'en'
-      ? {
-          hookTag: 'FEATURED PREMIERE',
-          proofTag: 'WHY CHOOSE US',
-          metricA: '100% Quality',
-          metricB: '24/7 Care',
-          metricC: 'Fast Craft',
-          cta: 'Discover Today',
+  switch (beat.archetype) {
+    case 'map_route_flow': {
+      const stops = (beat.stops && beat.stops.length >= 2
+        ? beat.stops
+        : [
+            { name: 'Start', tag: '01', fact: headline },
+            { name: 'Yakun', tag: '02', fact: subline },
+          ]
+      ).slice(0, 4);
+      const stopsMarkup = stops
+        .map(
+          (st) => `
+          <div class="hf-bento-item hf-map-card">
+            <span class="hf-badge">${escapeHtmlText(st.tag)}</span>
+            <strong class="hf-map-city">${escapeHtmlText(st.name)}</strong>
+            <p class="hf-card-note">${escapeHtmlText(st.fact)}</p>
+          </div>`
+        )
+        .join('');
+      const dotXs = stops.length === 2 ? [110, 690] : stops.length === 4 ? [80, 290, 510, 720] : [100, 400, 700];
+      const dotsSvg = dotXs
+        .map(
+          (cx, i) => `
+          <circle cx="${cx}" cy="${i % 2 === 0 ? 48 : 34}" r="11" fill="var(--accent)" />
+          <circle cx="${cx}" cy="${i % 2 === 0 ? 48 : 34}" r="20" fill="none" stroke="var(--accent)" stroke-opacity="0.35" stroke-width="2" />`
+        )
+        .join('');
+      const pathD =
+        stops.length === 2
+          ? 'M 110 48 Q 400 12 690 34'
+          : stops.length === 4
+          ? 'M 80 48 Q 185 18 290 34 T 510 48 T 720 34'
+          : 'M 100 48 Q 250 12 400 34 T 700 48';
+
+      return `
+        <div class="hf-center-stack">
+          <div class="hf-badge" data-hf="blur-slide">${kicker}</div>
+          <h2 class="hf-title" data-hf="mask-rise">${headline}</h2>
+          <svg class="hf-map-svg" viewBox="0 0 800 84" preserveAspectRatio="none" aria-hidden="true">
+            <path d="${pathD}" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="3" stroke-dasharray="8 8" />
+            <path d="${pathD}" fill="none" stroke="var(--accent)" stroke-width="4" stroke-linecap="round" data-hf="svg-draw" />
+            ${dotsSvg}
+          </svg>
+          <div class="hf-bento" style="grid-template-columns:${isVertical ? '1fr' : `repeat(${stops.length}, 1fr)`};" data-hf="bento-deal">
+            ${stopsMarkup}
+          </div>
+        </div>`;
+    }
+
+    case 'isometric_stack': {
+      const steps = (beat.steps && beat.steps.length >= 2
+        ? beat.steps
+        : [
+            { step: '01', title: headline, detail: subline },
+            { step: '02', title: kicker, detail: beat.narration.slice(0, 64) },
+          ]
+      ).slice(0, 4);
+      const layersMarkup = steps
+        .map(
+          (st, i) => `
+          <div class="hf-iso-layer" style="--layer-i:${i};">
+            <span class="hf-iso-step">${escapeHtmlText(st.step)}</span>
+            <div class="hf-iso-copy">
+              <strong>${escapeHtmlText(st.title)}</strong>
+              <p class="hf-card-note">${escapeHtmlText(st.detail)}</p>
+            </div>
+          </div>`
+        )
+        .join('');
+      return `
+        <div class="hf-center-stack">
+          <div class="hf-badge" data-hf="blur-slide">${kicker}</div>
+          <h2 class="hf-title" data-hf="mask-rise">${headline}</h2>
+          <div class="hf-iso-stack" data-hf="bento-deal">
+            ${layersMarkup}
+          </div>
+        </div>`;
+    }
+
+    case 'timeline_steps': {
+      const steps = (beat.steps && beat.steps.length >= 2
+        ? beat.steps
+        : [
+            { step: '01', title: headline, detail: subline },
+            { step: '02', title: kicker, detail: beat.narration.slice(0, 64) },
+          ]
+      ).slice(0, 4);
+      const cardsMarkup = steps
+        .map(
+          (st) => `
+          <div class="hf-bento-item hf-step-card">
+            <span class="hf-kpi" style="font-size:clamp(26px,3vw,36px);">${escapeHtmlText(st.step)}</span>
+            <strong>${escapeHtmlText(st.title)}</strong>
+            <p class="hf-card-note">${escapeHtmlText(st.detail)}</p>
+          </div>`
+        )
+        .join('');
+      return `
+        <div class="hf-center-stack">
+          <div class="hf-badge" data-hf="blur-slide">${kicker}</div>
+          <h2 class="hf-title" data-hf="mask-rise">${headline}</h2>
+          <div class="hf-bento" style="grid-template-columns:${isVertical ? '1fr' : `repeat(${steps.length}, 1fr)`};" data-hf="bento-deal">
+            ${cardsMarkup}
+          </div>
+        </div>`;
+    }
+
+    case 'bento_metrics': {
+      const metrics = (beat.metrics && beat.metrics.length >= 2
+        ? beat.metrics
+        : [
+            { value: '100%', label: kicker, note: headline },
+            { value: '3x', label: 'Tezlik', note: subline },
+          ]
+      ).slice(0, 3);
+      const cardsMarkup = metrics
+        .map((m) => {
+          const valRaw = m.value.trim();
+          const numMatch = valRaw.match(/^(\d+(?:\.\d+)?)\s*(%|x|\+|ta)?$/i);
+          const countAttr = numMatch
+            ? ` data-hf="count-up" data-target="${escapeHtmlText(numMatch[1])}" data-suffix="${escapeHtmlText(numMatch[2] || '')}"`
+            : '';
+          return `
+          <div class="hf-bento-item">
+            <span class="hf-badge">${escapeHtmlText(m.label)}</span>
+            <span class="hf-kpi"${countAttr}>${escapeHtmlText(valRaw)}</span>
+            <p class="hf-card-note">${escapeHtmlText(m.note)}</p>
+          </div>`;
+        })
+        .join('');
+      return `
+        <div class="hf-center-stack">
+          <div class="hf-badge" data-hf="blur-slide">${kicker}</div>
+          <h2 class="hf-title" data-hf="mask-rise">${headline}</h2>
+          <div class="hf-bento" style="grid-template-columns:${isVertical ? '1fr' : `repeat(${metrics.length}, 1fr)`};" data-hf="bento-deal">
+            ${cardsMarkup}
+          </div>
+        </div>`;
+    }
+
+    case 'countdown_hook': {
+      const cd = beat.countdown || { number: '30', unit: 'SEC', label: headline };
+      return `
+        <div class="hf-center-stack">
+          <div class="hf-badge" data-hf="blur-slide">${kicker}</div>
+          <div class="hf-countdown-wrap" data-hf="logo-settle">
+            <svg class="hf-countdown-svg" viewBox="0 0 180 180" aria-hidden="true">
+              <circle cx="90" cy="90" r="78" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="8" />
+              <circle cx="90" cy="90" r="78" fill="none" stroke="var(--accent)" stroke-width="8" stroke-linecap="round"
+                transform="rotate(-90 90 90)" data-hf="arc-sweep" />
+            </svg>
+            <div class="hf-countdown-inner">
+              <span class="hf-countdown-num">${escapeHtmlText(cd.number)}</span>
+              <span class="hf-countdown-unit">${escapeHtmlText(cd.unit)}</span>
+            </div>
+          </div>
+          <h2 class="hf-title" data-hf="mask-rise">${headline}</h2>
+          <p class="hf-sub" data-hf="blur-slide">${subline}</p>
+        </div>`;
+    }
+
+    case 'comparison_split': {
+      const comp = beat.comparison || {
+        leftTitle: 'Avval',
+        leftPoints: ['Tarqoq ma’lumot', 'Oddiy shablon'],
+        rightTitle: kicker,
+        rightPoints: [headline, subline],
+      };
+      return `
+        <div class="hf-center-stack">
+          <div class="hf-badge" data-hf="blur-slide">${kicker}</div>
+          <h2 class="hf-title" data-hf="mask-rise">${headline}</h2>
+          <div class="hf-compare-grid" data-hf="bento-deal">
+            <div class="hf-bento-item">
+              <span class="hf-badge" style="opacity:0.78;">${escapeHtmlText(comp.leftTitle)}</span>
+              ${comp.leftPoints.map((pt) => `<p class="hf-card-note">• ${escapeHtmlText(pt)}</p>`).join('')}
+            </div>
+            <div class="hf-bento-item" style="border-color:var(--accent);">
+              <span class="hf-badge">${escapeHtmlText(comp.rightTitle)}</span>
+              ${comp.rightPoints.map((pt) => `<p class="hf-card-note" style="color:var(--ink);">✓ ${escapeHtmlText(pt)}</p>`).join('')}
+            </div>
+          </div>
+        </div>`;
+    }
+
+    case 'kinetic_quote': {
+      let displayHtml = headline;
+      if (beat.quoteHighlight) {
+        const safeHl = escapeHtmlText(beat.quoteHighlight);
+        if (displayHtml.toLowerCase().includes(safeHl.toLowerCase())) {
+          const rx = new RegExp(safeHl.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+          displayHtml = displayHtml.replace(rx, (m) => `<span class="hf-marker-inline">${m}</span>`);
         }
-      : lang === 'ru'
-      ? {
-          hookTag: 'ПРЕМЬЕРА БРЕНДА',
-          proofTag: 'ПРЕИМУЩЕСТВА',
-          metricA: '100% Качество',
-          metricB: 'Свежесть',
-          metricC: 'Премиум',
-          cta: 'Узнать больше',
-        }
-      : {
-          hookTag: 'YANGI TAQDIMOT',
-          proofTag: 'ASOSIY USTUNLIKLAR',
-          metricA: '100% Sifat',
-          metricB: 'Har kuni yangi',
-          metricC: 'Tez va qulay',
-          cta: 'Hoziroq tashrif buyuring',
-        };
+      }
+      return `
+        <div class="hf-center-stack">
+          <div class="hf-quote-box" data-hf="blur-slide">
+            <div class="hf-badge" style="margin-bottom:14px;">${kicker}</div>
+            <h2 class="hf-display" style="font-size:clamp(34px,4.5vw,56px);">${displayHtml}</h2>
+            <p class="hf-sub" style="margin-top:14px;max-width:100%;">${subline}</p>
+          </div>
+        </div>`;
+    }
 
-  const logoMarkup = hasUserImage
-    ? `<div class="hf-logo-frame" data-hf="logo-settle"><img src="{{USER_LOGO}}" alt="${brand}" class="hf-user-logo" /></div>`
-    : `<div class="hf-badge" data-hf="blur-slide">${labels.hookTag}</div>`;
-
-  return {
-    title: brand,
-    language: lang,
-    voiceGender: 'female',
-    hero3dKind: intent.directives.wants3D ? hero3d : 'rings',
-    palette: pal,
-    beats: [
-      {
-        id: 'beat-hook',
-        role: 'hook',
-        durationSec: 3.6,
-        transition: 'colour-flood',
-        narration: `${brand}. ${msg}`,
-        photoPrompt: intent.visualDirection || `${brand} studio commercial scene, cinematic lighting`,
-        html: `
-          <div class="hf-center-stack">
-            ${logoMarkup}
-            <h1 class="hf-display" data-hf="mask-rise">${brand}</h1>
-            <p class="hf-sub" data-hf="blur-slide">${msg}</p>
-          </div>`,
-      },
-      {
-        id: 'beat-reveal',
-        role: 'reveal',
-        durationSec: 4.0,
-        transition: 'iris',
-        groundHex: pal.groundAlt,
-        narration: intent.visualDirection.slice(0, 90) || msg,
-        photoPrompt: intent.visualDirection || `${brand} closeup editorial photography`,
-        html: `
+    case 'photo_story_card': {
+      if (photoToken) {
+        return `
           <div class="hf-showcase-card" data-hf="blur-slide">
-            <img src="{{PHOTO_0}}" class="hf-photo-cover" alt="" />
+            <img src="${photoToken}" class="hf-photo-cover" alt="" />
             <div class="hf-card-scrim"></div>
             <div class="hf-card-body">
-              <span class="hf-pill" data-hf="marker-wipe">${labels.proofTag}</span>
-              <h2 class="hf-title" data-hf="mask-rise">${msg}</h2>
+              <span class="hf-pill" data-hf="marker-wipe">${kicker}</span>
+              <h2 class="hf-title" data-hf="mask-rise">${headline}</h2>
+              <p class="hf-sub" style="max-width:100%;">${subline}</p>
             </div>
-          </div>`,
-      },
-      {
-        id: 'beat-proof',
-        role: 'proof',
-        durationSec: 4.2,
-        transition: 'whip',
-        narration: `${labels.metricA}, ${labels.metricB}, ${labels.metricC}.`,
-        html: `
-          <div class="hf-bento" data-hf="bento-deal">
-            <div class="hf-bento-item"><span class="hf-kpi">01</span><strong>${labels.metricA}</strong></div>
-            <div class="hf-bento-item"><span class="hf-kpi">02</span><strong>${labels.metricB}</strong></div>
-            <div class="hf-bento-item"><span class="hf-kpi">03</span><strong>${labels.metricC}</strong></div>
-          </div>`,
-      },
-      {
-        id: 'beat-endcard',
-        role: 'endcard',
-        durationSec: 3.8,
-        transition: 'blur-swap',
-        narration: `${brand} — ${labels.cta}`,
-        html: `
+          </div>`;
+      }
+      return `
+        <div class="hf-showcase-card" data-hf="blur-slide">
           <div class="hf-center-stack">
-            ${hasUserImage ? `<div class="hf-logo-frame hf-logo-lg" data-hf="logo-settle"><img src="{{USER_LOGO}}" alt="${brand}" class="hf-user-logo" /></div>` : ''}
-            <h2 class="hf-display" data-hf="mask-rise">${brand}</h2>
-            <div class="hf-cta-pill" data-hf="marker-wipe">${labels.cta}</div>
-          </div>`,
-      },
-    ],
-  };
+            <span class="hf-pill">${kicker}</span>
+            <h2 class="hf-title" data-hf="mask-rise">${headline}</h2>
+            <p class="hf-sub">${subline}</p>
+          </div>
+        </div>`;
+    }
+
+    case 'brand_logo_outro':
+      return `
+        <div class="hf-center-stack">
+          ${hasUserImage && beat.showUserLogo !== false ? `<div class="hf-logo-frame hf-logo-lg" data-hf="logo-settle"><img src="{{USER_LOGO}}" alt="${kicker}" class="hf-user-logo" /></div>` : `<div class="hf-badge" data-hf="blur-slide">${kicker}</div>`}
+          <h2 class="hf-display" data-hf="mask-rise">${headline}</h2>
+          <div class="hf-cta-pill" data-hf="marker-wipe">${subline || headline}</div>
+        </div>`;
+
+    case 'hero_3d_title':
+    default:
+      return `
+        <div class="hf-center-stack">
+          ${hasUserImage && beat.showUserLogo ? `<div class="hf-logo-frame" data-hf="logo-settle"><img src="{{USER_LOGO}}" alt="${kicker}" class="hf-user-logo" /></div>` : `<div class="hf-badge" data-hf="blur-slide">${kicker}</div>`}
+          <h1 class="hf-display" data-hf="mask-rise">${headline}</h1>
+          <p class="hf-sub" data-hf="blur-slide">${subline}</p>
+        </div>`;
+  }
 }
 
 async function planHyperFramesComposition(params: {
@@ -363,154 +485,45 @@ async function planHyperFramesComposition(params: {
   height: number;
 }): Promise<HyperCompositionPlan> {
   const { prompt, intent, hasUserImage, targetSec, width, height } = params;
-  const fallback = buildFallbackHyperPlan(prompt, intent, hasUserImage);
-  const skills = selectVideoSkillsContext(intent);
-  const langName =
-    intent.language === 'en' ? 'English' : intent.language === 'ru' ? 'Russian' : 'Uzbek (clean Latin: oʻ, gʻ)';
+  const fallbackPalette = defaultPaletteForIntent(intent);
+  const screenplay = await writeVideoScreenplayWithAI({
+    prompt,
+    intent,
+    hasUserImage,
+    targetSec,
+    width,
+    height,
+    palette: fallbackPalette,
+  });
+
   const isVertical = height > width;
-  const beatCount = targetSec <= 18 ? 4 : targetSec <= 28 ? 5 : 6;
+  let photoCounter = 0;
 
-  const systemPrompt = `You are a Principal Motion Director powered by HyperFrames, Video-ShotCraft & iart.ai Motion Design Skills.
-Output a STRICT JSON HyperCompositionPlan rendered in a real Chromium + GSAP + Three.js WebGL studio (${width}x${height}, ${isVertical ? '9:16 Vertical Reels' : '16:9 Landscape'}).
-
-${skills.directorMandate}
-
-HTML/CSS DESIGN SYSTEM YOU CAN USE INSIDE EACH BEAT'S "html" STRING:
-- NO <script> tags, NO inline event handlers, NO external http:// URLs!
-- Write expressive HTML + inline <svg> illustrations/badges + semantic utility classes OR clean inline style attributes (only safe CSS properties & CSS variables: var(--ground), var(--ink), var(--muted), var(--accent), var(--accent-soft)).
-- ATTACHED ASSETS TOKENS:
-  * ${hasUserImage ? 'USER UPLOADED CUSTOM LOGO/IMAGE IS ATTACHED -> Insert <img src="{{USER_LOGO}}" class="hf-user-logo" alt="brand"/> inside .hf-logo-frame! Showcase their real logo prominently on opening OR finale lockup!' : 'No user image uploaded -> NEVER output {{USER_LOGO}} and NEVER draw a plain empty box with a single yellow dot/circle! Instead use crisp pill badges (.hf-badge) + bold kinetic headlines (.hf-display) + multi-card .hf-bento metrics!'}
-  * If a beat benefits from real photography (food/bakery/cafe/city/architecture/product/nature), set "photoPrompt" in vivid English AND place <img src="{{PHOTO_0}}" class="hf-photo-cover"/> (use {{PHOTO_0}}, {{PHOTO_1}}, {{PHOTO_2}} cleanly matching beat order or photo index).
-- BUILT-IN MOTION PRIMITIVES (add data-hf="..." on elements so our deterministic GSAP timeline animates them at agency quality!):
-  * data-hf="blur-slide" -> Video-ShotCraft displacement + blur focus-pull entrance!
-  * data-hf="mask-rise" -> Kinetic Typography masked baseline rise line-by-line!
-  * data-hf="marker-wipe" -> Fluorescent highlighter block wipe + text contrast flip!
-  * data-hf="logo-settle" -> Scale 0.88->1.04->1.00 spring overshoot brand lockup!
-  * data-hf="bento-deal" -> Attach on grid container: R2 accelerating card-dealing stagger on children!
-  * data-hf="slot-roll" data-words="Word A|Word B|Word C" -> Vertical mechanical 3-row blurred slot roller!
-  * data-hf="count-up" data-target="100" data-suffix="%" -> Animated KPI odometer!
-- AVAILABLE CSS CLASSES (you may combine with your own creative HTML/inline SVG & customCss):
-  .hf-center-stack, .hf-split-cols, .hf-showcase-card, .hf-photo-cover, .hf-card-scrim, .hf-card-body,
-  .hf-display (hero title), .hf-title (section headline), .hf-sub, .hf-pill, .hf-badge, .hf-cta-pill,
-  .hf-bento (grid), .hf-bento-item, .hf-kpi, .hf-logo-frame, .hf-logo-lg, .hf-user-logo, .hf-quote-box.
-- CRITICAL ANTI-SLOP RULES:
-  * Compact Output Budget: Keep each beat's "html" clean & concise (<= 340 chars using built-in .hf-* classes + data-hf="..." attributes; omit "customCss" unless genuinely needed).
-  * 3D Transparency & Cards: Use .hf-showcase-card ONLY when the beat ALSO sets "photoPrompt" and <img src="{{PHOTO_...}}"/>! On hook/quote/bento/endcard beats use .hf-center-stack or .hf-bento over the open transparent 3D WebGL stage.
-  * Contrast & Legibility: If using a photo background, ALWAYS wrap dark scrim (.hf-card-scrim or dark gradient) behind text!
-  * Typography: Keep display titles crisp (2–5 impactful words per beat), all visible text in **${langName}**. Inside 3-column .hf-bento cards keep headings concise (<= 16 chars per card) so words never wrap awkwardly.
-  * Beat Variety: Do NOT make every beat look like the same card! Vary layouts dynamically per the selected skills (map route SVG, isometric/diagram cards, countdown rings, glass panels, bento stats, kinetic quote, endcard)!
-  * Layout Guard: Keep everything cleanly centered inside .hf-center-stack, .hf-bento, or .hf-showcase-card!
-  * Palette Rule: Default strictly to theme "${intent.themeId}" palette ${JSON.stringify(fallback.palette)} unless prompt explicitly requests another color!
-
-RETURN STRICT VALID RFC-8259 JSON ONLY:
-{
-  "title": "...",
-  "language": "${intent.language}",
-  "voiceGender": "female" | "male",
-  "hero3dKind": "none" | "torus_knot" | "crystal" | "globe" | "rings" | "prism",
-  "palette": ${JSON.stringify(fallback.palette)},
-  "customCss": "optional extra CSS rules scoped neatly",
-  "beats": [
-    {
-      "id": "b1",
-      "role": "hook",
-      "durationSec": 3.4,
-      "transition": "colour-flood",
-      "groundHex": "#...",
-      "narration": "Punchy spoken sentence in ${langName} (6-9 crisp words, ~3 seconds)",
-      "photoPrompt": "optional English photo description",
-      "html": "<div class='...'>...</div>"
+  const beats: HyperBeat[] = screenplay.beats.map((sb) => {
+    let photoToken: string | null = null;
+    if (sb.photoPrompt && photoCounter < 3) {
+      photoToken = `{{PHOTO_${photoCounter}}}`;
+      photoCounter += 1;
     }
-  ]
-}`;
+    return {
+      id: sb.id,
+      role: sb.role,
+      durationSec: sb.durationSec,
+      transition: sb.transition,
+      narration: sb.narration,
+      photoPrompt: photoToken ? sb.photoPrompt : undefined,
+      html: compileScreenplayBeatHtml(sb, photoToken, hasUserImage, isVertical),
+    };
+  });
 
-  const userMsg = `Create a ${beatCount}-beat (~${targetSec}s) HyperFrames video for:
-Prompt: "${prompt}"
-Brand: "${intent.brandName}"
-Goal: "${intent.goalCategory}" | Tone: "${intent.tone}" | Direction: "${intent.visualDirection}"
-Chosen Skills: ${skills.appliedSkills.join(', ')}${intent.creativeSkillDirection ? ` | Treatment: ${intent.creativeSkillDirection}` : ''}
-Has User Uploaded Logo/Image: ${hasUserImage} (role: ${intent.userImageRole})
-Target Aspect: ${isVertical ? '9:16 Vertical (720x1280)' : width === height ? '1:1 Square' : '16:9 Landscape'}
-3D Stage Preference: ${skills.useCinematicThreeJS ? 'HIGH (sculptural WebGL hero stage)' : 'Subtle sculptural accent or rings'}`;
-
-  const models = ['iportal-ai', 'iportal-ai-fast'];
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      const chatPayload = {
-        model: models[attempt % models.length],
-        messages: [
-          { role: 'system' as const, content: systemPrompt },
-          { role: 'user' as const, content: userMsg },
-        ],
-        temperature: attempt === 0 ? 0.42 : 0.18,
-        max_tokens: 2800,
-        stream: false,
-      };
-      const res = await masterRouter.executeChat(
-        attempt === 0
-          ? { ...chatPayload, response_format: { type: 'json_object' } }
-          : chatPayload
-      );
-
-      const raw = res?.response?.choices?.[0]?.message?.content?.trim() || '';
-      const cleaned = raw.replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/```(?:json)?|```/gi, '').trim();
-      const sIdx = cleaned.indexOf('{');
-      const eIdx = cleaned.lastIndexOf('}');
-      if (sIdx < 0 || eIdx <= sIdx) continue;
-
-      const parsed = JSON.parse(cleaned.slice(sIdx, eIdx + 1));
-      if (!Array.isArray(parsed?.beats) || parsed.beats.length < 2) continue;
-
-      const validTrans = new Set<HyperTransition>(['iris', 'whip', 'blur-swap', 'colour-flood']);
-      const valid3D = new Set<Hyper3DKind>(['none', 'torus_knot', 'crystal', 'globe', 'rings', 'prism']);
-
-      const beats: HyperBeat[] = parsed.beats.slice(0, 8).map((b: any, i: number) => ({
-        id: `beat-${i}`,
-        role: typeof b?.role === 'string' ? (b.role as HyperBeat['role']) : i === 0 ? 'hook' : 'reveal',
-        durationSec: Math.max(2.6, Math.min(8.5, Number(b?.durationSec) || targetSec / parsed.beats.length)),
-        transition: validTrans.has(b?.transition) ? b.transition : i % 2 === 0 ? 'iris' : 'whip',
-        groundHex: b?.groundHex ? sanitizeColor(b.groundHex, fallback.palette.ground) : undefined,
-        narration:
-          typeof b?.narration === 'string' && b.narration.trim()
-            ? b.narration.trim().slice(0, 220)
-            : fallback.beats[Math.min(i, fallback.beats.length - 1)].narration,
-        caption: typeof b?.caption === 'string' ? b.caption.trim().slice(0, 160) : undefined,
-        photoPrompt: typeof b?.photoPrompt === 'string' && b.photoPrompt.trim() ? b.photoPrompt.trim().slice(0, 180) : undefined,
-        html:
-          typeof b?.html === 'string' && b.html.trim().length > 12
-            ? b.html
-            : fallback.beats[Math.min(i, fallback.beats.length - 1)].html,
-      }));
-
-      // If user uploaded logo/image, guarantee at least the hook or endcard showcases {{USER_LOGO}}!
-      if (hasUserImage && !beats.some((b) => b.html.includes('{{USER_LOGO}}'))) {
-        beats[0].html = `<div class="hf-logo-corner" data-hf="logo-settle"><img src="{{USER_LOGO}}" alt="brand" class="hf-user-logo" /></div>${beats[0].html}`;
-        beats[beats.length - 1].html = `<div class="hf-logo-frame hf-logo-lg" data-hf="logo-settle"><img src="{{USER_LOGO}}" alt="brand" class="hf-user-logo" /></div>${beats[beats.length - 1].html}`;
-      }
-
-      const pal = parsed.palette || {};
-      return {
-        title: typeof parsed.title === 'string' && parsed.title.trim() ? parsed.title.trim().slice(0, 40) : fallback.title,
-        language: intent.language,
-        voiceGender: parsed.voiceGender === 'male' ? 'male' : 'female',
-        hero3dKind: valid3D.has(parsed.hero3dKind) ? parsed.hero3dKind : fallback.hero3dKind,
-        palette: {
-          ground: sanitizeColor(pal.ground, fallback.palette.ground),
-          groundAlt: sanitizeColor(pal.groundAlt, fallback.palette.groundAlt),
-          ink: sanitizeColor(pal.ink, fallback.palette.ink),
-          muted: sanitizeColor(pal.muted, fallback.palette.muted),
-          accent: sanitizeColor(pal.accent, fallback.palette.accent),
-          accentSoft: sanitizeColor(pal.accentSoft, fallback.palette.accentSoft),
-        },
-        customCss: typeof parsed.customCss === 'string' ? sanitizeCss(parsed.customCss) : '',
-        beats,
-      };
-    } catch (err: any) {
-      console.warn(`[HyperFrames] Attempt ${attempt + 1} planning failed:`, err?.message);
-    }
-  }
-
-  return fallback;
+  return {
+    title: screenplay.title,
+    language: screenplay.language,
+    voiceGender: screenplay.voiceGender,
+    hero3dKind: screenplay.hero3dKind,
+    palette: screenplay.palette,
+    beats,
+  };
 }
 
 function escapeHtmlText(text: string): string {
@@ -643,7 +656,7 @@ function buildHyperFramesDocument(params: {
       max-width: 100%;
       overflow: hidden;
       padding: ${safeTop} ${safeSide} ${safeBottom} ${safeSide};
-      display: none;
+      display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
@@ -843,9 +856,104 @@ function buildHyperFramesDocument(params: {
     .hf-quote-box {
       padding: ${Math.round(36 * vScale)}px;
       border-left: 5px solid var(--accent);
-      background: rgba(255, 255, 255, 0.05);
+      background: rgba(15, 23, 42, 0.45);
+      backdrop-filter: blur(16px);
       border-radius: 0 24px 24px 0;
       text-align: left;
+    }
+    .hf-card-note {
+      font-size: ${Math.round((isVertical ? 19 : 18) * vScale)}px;
+      line-height: 1.38;
+      color: var(--muted);
+    }
+    .hf-map-svg {
+      width: 100%;
+      height: ${Math.round((isVertical ? 64 : 82) * vScale)}px;
+      overflow: visible;
+    }
+    .hf-map-city {
+      font-size: ${Math.round((isVertical ? 26 : 24) * vScale)}px;
+      color: var(--ink);
+      font-weight: 800;
+    }
+    .hf-iso-stack {
+      width: 100%;
+      max-width: ${isVertical ? '590px' : '780px'};
+      display: flex;
+      flex-direction: column;
+      gap: ${Math.round(14 * vScale)}px;
+      perspective: 900px;
+    }
+    .hf-iso-layer {
+      display: flex;
+      align-items: center;
+      gap: ${Math.round(20 * vScale)}px;
+      padding: ${Math.round(18 * vScale)}px ${Math.round(24 * vScale)}px;
+      border-radius: 20px;
+      background: rgba(15, 23, 42, 0.72);
+      backdrop-filter: blur(16px);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-left: 5px solid var(--accent);
+      transform: rotateX(7deg) rotateY(-4deg);
+      box-shadow: 0 20px 38px rgba(0, 0, 0, 0.34);
+      text-align: left;
+    }
+    .hf-iso-step {
+      font-size: ${Math.round((isVertical ? 28 : 30) * vScale)}px;
+      font-weight: 800;
+      color: var(--accent);
+      min-width: ${Math.round(48 * vScale)}px;
+    }
+    .hf-iso-copy strong {
+      display: block;
+      font-size: ${Math.round((isVertical ? 23 : 24) * vScale)}px;
+      color: var(--ink);
+      margin-bottom: 4px;
+    }
+    .hf-countdown-wrap {
+      position: relative;
+      width: ${Math.round((isVertical ? 170 : 185) * vScale)}px;
+      height: ${Math.round((isVertical ? 170 : 185) * vScale)}px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .hf-countdown-svg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+    .hf-countdown-inner {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    .hf-countdown-num {
+      font-size: ${Math.round((isVertical ? 48 : 54) * vScale)}px;
+      font-weight: 900;
+      color: var(--ink);
+      line-height: 1;
+    }
+    .hf-countdown-unit {
+      font-size: ${Math.round(14 * vScale)}px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      color: var(--accent);
+      margin-top: 4px;
+    }
+    .hf-compare-grid {
+      width: 100%;
+      display: grid;
+      grid-template-columns: ${isVertical ? '1fr' : '1fr 1fr'};
+      gap: ${Math.round(20 * vScale)}px;
+    }
+    .hf-marker-inline {
+      display: inline-block;
+      padding: 0 10px;
+      border-radius: 10px;
+      background: var(--accent);
+      color: #0b0f17;
     }
     .hf-mask-line {
       display: block;
@@ -1217,6 +1325,25 @@ function buildHyperFramesDocument(params: {
             immediateRender: false,
             onUpdate: () => { el.textContent = Math.round(state.v) + suffix; },
           },
+          elemBase + 0.06
+        );
+      });
+
+      beatEl.querySelectorAll('[data-hf="svg-draw"]').forEach((el) => {
+        tl.fromTo(
+          el,
+          { strokeDasharray: 1200, strokeDashoffset: 1200, immediateRender: !isLaterBeat },
+          { strokeDashoffset: 0, duration: 1.05, ease: 'power2.out', immediateRender: !isLaterBeat },
+          elemBase + 0.08
+        );
+      });
+
+      beatEl.querySelectorAll('[data-hf="arc-sweep"]').forEach((el) => {
+        const circ = 490;
+        tl.fromTo(
+          el,
+          { strokeDasharray: circ, strokeDashoffset: circ, immediateRender: !isLaterBeat },
+          { strokeDashoffset: circ * 0.16, duration: 1.15, ease: 'power3.out', immediateRender: !isLaterBeat },
           elemBase + 0.06
         );
       });
