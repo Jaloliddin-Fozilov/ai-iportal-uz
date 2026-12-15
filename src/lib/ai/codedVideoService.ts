@@ -1146,7 +1146,7 @@ CREATIVE DIRECTION RULES:
 
       // Ensure rich creative 3D or Studio Craft presence (and honor uploaded user logo/image cleanly)
       const wantsBrandOrLogoCraft =
-        /(?:brend|brand|logo|logotip|chizma|vektor|maket|ilova|app\b|interfeys|dizayn|design|identity)/i.test(prompt);
+        /(?:brend|brand|logo|logotip|chizma|vektor|maket|ilova|app\b|interfeys|dizayn|design|identity|kompaniya|firma|belgi|ikonka)/i.test(prompt);
       let hasStudioCraft = scenes.some(
         (s) =>
           s.type === 'blueprint_draft' ||
@@ -2322,8 +2322,8 @@ function drawSceneContent(
     const cx = isLeft ? padX : w / 2;
     let curY = align === 'bottom-left' ? h * (isPortrait ? 0.50 : 0.44) : h * 0.28;
 
-    // On bright light themes, render a sleek framed hero photo above center/left text
-    if (theme.isLight && bgImage && isPortrait) {
+    // On bright light themes OR when user attached their own custom logo, render clean framed hero above center/left text
+    if ((userLogo && !scene.object3d) || (theme.isLight && bgImage && isPortrait)) {
       const fW = maxW;
       const fH = h * 0.28;
       const fY = h * 0.10;
@@ -2331,7 +2331,18 @@ function drawSceneContent(
       roundRectPath(ctx, padX, fY, fW, fH, 22 * scale);
       ctx.save();
       ctx.clip();
-      drawCoverImageWithKenBurns(ctx, bgImage, padX, fY, fW, fH, tGlobal, p);
+      if (userLogo && !scene.object3d) {
+        ctx.fillStyle = theme.cardBg;
+        ctx.fillRect(padX, fY, fW, fH);
+        const iw = Math.max(1, userLogo.width || 1);
+        const ih = Math.max(1, userLogo.height || 1);
+        const r = Math.min((fW * 0.65) / iw, (fH * 0.72) / ih);
+        const dw = iw * r;
+        const dh = ih * r;
+        ctx.drawImage(userLogo, padX + (fW - dw) / 2, fY + (fH - dh) / 2, dw, dh);
+      } else if (bgImage) {
+        drawCoverImageWithKenBurns(ctx, bgImage, padX, fY, fW, fH, tGlobal, p);
+      }
       ctx.restore();
       ctx.strokeStyle = theme.cardBorder;
       ctx.lineWidth = 2 * scale;

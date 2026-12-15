@@ -370,25 +370,29 @@ export const ChatInterface: React.FC = () => {
     // 2. Prepare Assistant placeholder
     const assistantMessageId = `msg-${Date.now()}-a`;
     const trimmedText = text.trim();
+    const lowerPrompt = trimmedText.toLowerCase();
+    const hasAttachedImg = Boolean(attachments && attachments.some((a) => a.type === 'image' && a.dataUrl));
+    const explicitlyAsksVideo = /(?:video\s*(?:yarat|qil|tayyorla|yasab|qilib\s*ber|chiqar)|animatsiya\s*(?:qil|yasab|video)|ro['ʻ‘’]?lik|brend\s*video)/i.test(trimmedText);
     const isVideoGeneration =
       selectedModel === 'iportal-video' ||
       selectedModel === 'ltx-video' ||
       selectedModel === 'video' ||
-      trimmedText.toLowerCase().startsWith('/video') ||
-      trimmedText.toLowerCase().startsWith('generate video ') ||
-      trimmedText.toLowerCase().startsWith('create video ') ||
-      trimmedText.toLowerCase().startsWith('video yarat ') ||
-      trimmedText.toLowerCase().startsWith('video qil ');
+      lowerPrompt.startsWith('/video') ||
+      lowerPrompt.startsWith('generate video ') ||
+      lowerPrompt.startsWith('create video ') ||
+      lowerPrompt.startsWith('video yarat ') ||
+      lowerPrompt.startsWith('video qil ') ||
+      (hasAttachedImg && explicitlyAsksVideo);
 
     const isImageGeneration = !isVideoGeneration && (
       selectedModel === 'iportal-image' || 
       selectedModel === 'image-flux' ||
-      trimmedText.toLowerCase().startsWith('/image') ||
-      trimmedText.toLowerCase().startsWith('generate image ') ||
-      trimmedText.toLowerCase().startsWith('create image ') ||
-      trimmedText.toLowerCase().startsWith('rasm chiz ') ||
-      trimmedText.toLowerCase().startsWith('rasm yarat ') ||
-      (attachments && attachments.some(a => a.type === 'image') && (trimmedText.toLowerCase().includes('edit') || trimmedText.toLowerCase().includes('o\'zgartir') || trimmedText.toLowerCase().includes('generate') || trimmedText.toLowerCase().includes('chiz')))
+      lowerPrompt.startsWith('/image') ||
+      lowerPrompt.startsWith('generate image ') ||
+      lowerPrompt.startsWith('create image ') ||
+      lowerPrompt.startsWith('rasm chiz ') ||
+      lowerPrompt.startsWith('rasm yarat ') ||
+      (attachments && attachments.some(a => a.type === 'image') && (lowerPrompt.includes('edit') || lowerPrompt.includes('o\'zgartir') || lowerPrompt.includes('generate') || lowerPrompt.includes('chiz')))
     );
 
     const cleanImagePrompt = trimmedText
