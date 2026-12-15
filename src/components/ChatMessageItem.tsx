@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useRef } from 'react';
+import Link from 'next/link';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
@@ -687,6 +688,16 @@ export const ChatMessageItem: React.FC<ChatMessageProps> = ({
                       );
                     },
                     a({ href, children }: any) {
+                      if (href && href.startsWith('/studio')) {
+                        return (
+                          <Link
+                            href={href}
+                            className="inline-flex items-center gap-2 my-2 px-4 py-2.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-indigo-600 text-white font-bold text-xs shadow-lg hover:opacity-95 transition-opacity"
+                          >
+                            {children}
+                          </Link>
+                        );
+                      }
                       if (href && (href.includes('/api/v1/videos/file/') || /\.mp4(\?|$)/i.test(href))) {
                         const titleText = Array.isArray(children) ? children.join('') : String(children || 'iportal Video');
                         return (

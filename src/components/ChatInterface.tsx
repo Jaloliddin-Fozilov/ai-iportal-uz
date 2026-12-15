@@ -21,6 +21,7 @@ import {
   BarChart3
 } from 'lucide-react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { Sidebar } from './Sidebar';
 import { ChatMessageItem } from './ChatMessageItem';
 import { ChatInput } from './ChatInput';
@@ -39,6 +40,7 @@ import { addImageToGallery, addVideoToGallery } from '@/lib/storage/clientGaller
 type ChatMessageItemData = ChatSession['messages'][0];
 
 export const ChatInterface: React.FC = () => {
+  const router = useRouter();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
@@ -270,6 +272,44 @@ export const ChatInterface: React.FC = () => {
         'Content-Type': 'application/json',
         ...(authToken ? { Authorization: `Bearer ${authToken}`, 'X-User-Token': authToken } : {}),
       };
+
+      // Unified Iportal Animation & Auto -> opens dedicated Video Studio (/studio/[projectId]) with 60fps Canvas+3D preview & Client GPU MP4 export!
+      if (videoMode !== 'ai-cinema') {
+        const target = session.messages.find((m) => m.id === assistantMessageId);
+        if (target) {
+          target.content = '🎬 AI Ssenariy, 3D sahnalar va diktor ovozi tayyorlanmoqda (Video Studio ochilmoqda)...';
+          setSessions((prev) => [...prev]);
+        }
+
+        const studioRes = await fetch('/api/v1/videos/studio', {
+          method: 'POST',
+          headers: tokenHeaders,
+          body: JSON.stringify({
+            prompt,
+            imageUrl,
+            imageDataUrl,
+            aspectRatio: videoAspectRatio,
+            messages: contextMessages,
+            withAudio: true,
+          }),
+        });
+        const studioData = await studioRes.json();
+        if (!studioRes.ok || !studioData.projectId || !studioData.project) {
+          throw new Error(studioData.error || 'Video Studio loyihasini tuzib bo‘lmadi.');
+        }
+
+        const proj = studioData.project;
+        const totalDur = Number((proj.beats || []).reduce((s: number, b: any) => s + (Number(b.durationSec) || 3.5), 0).toFixed(1));
+        if (target) {
+          target.content = `[🎬 ${proj.title} — Pro Video Studiyada tahrirlash va yuklab olish](/studio/${studioData.projectId})\n\n**Ssenariy:** *${proj.narrativeSummary || prompt}*\n**Sahna soni:** ${proj.beats?.length || 4} ta • **Davomiylik:** ${totalDur}s • **Format:** ${proj.aspectRatio} (${proj.width}×${proj.height})\n**Skilar:** ${(proj.appliedSkills || []).slice(0, 4).join(' + ')}`;
+          setSessions((prev) => {
+            saveStoredSessions(prev);
+            return [...prev];
+          });
+        }
+        router.push(`/studio/${studioData.projectId}`);
+        return;
+      }
 
       const startRes = await fetch('/api/v1/videos/generate', {
         method: 'POST',

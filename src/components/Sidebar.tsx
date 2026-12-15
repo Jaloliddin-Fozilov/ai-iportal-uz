@@ -189,6 +189,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </button>
           )}
 
+          {/* [Pro Video Timeline Studio] */}
+          <Link
+            href="/studio"
+            onClick={() => {
+              if (window.innerWidth < 768) onClose();
+            }}
+            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 hover:bg-white hover:shadow-xs transition-all text-left cursor-pointer group"
+          >
+            <Video className="w-4 h-4 text-emerald-600 group-hover:scale-110 transition-transform" />
+            <div className="flex items-center justify-between w-full">
+              <span>Pro Timeline Studio</span>
+              <span className="text-[10px] px-1.5 py-0.2 rounded-md bg-emerald-100 text-emerald-700 font-bold">Client GPU</span>
+            </div>
+          </Link>
+
           {/* [Library / Gallery] */}
           <button
             onClick={() => {

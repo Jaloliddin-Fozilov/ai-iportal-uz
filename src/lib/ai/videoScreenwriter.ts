@@ -153,7 +153,7 @@ function buildCohesiveFallbackScreenplay(
   const beatDur = Number(Math.max(3.1, Math.min(4.8, targetSec / 4)).toFixed(2));
   const lower = prompt.toLowerCase();
 
-  const isMap = /(?:xarita|map|yo['’`]?l|poyezd|marshrut|sayohat|samarqand|toshkent)/i.test(lower);
+  const isMap = /(?:xarita|map|marshrut|poyezd|sayohat|yo['’`]?nalish|bekat)/i.test(lower);
   const isIsoOrTech = /(?:izometrik|isometric|3d|kosmos|platforma|ai\b|dastur|tizim)/i.test(lower);
   const isCountdown = /(?:taymer|countdown|sanoq|aksiya|tez)/i.test(lower);
 
@@ -525,10 +525,10 @@ Has Uploaded User Logo/Photo: ${hasUserImage} (role: ${intent.userImageRole})`;
                   label: sanitizeCopy(m?.label, 'Asosiy ko‘rsatkich', 28),
                   note: sanitizeCopy(m?.note, 'Aniq va ishonchli natija', 64),
                 }))
-              : fbBeat.metrics || [
-                  { value: '01', label: kicker, note: headline },
-                  { value: '02', label: 'Sifat darajasi', note: subline },
-                  { value: '100%', label: 'Aniq natija', note: narration.slice(0, 48) },
+              : [
+                  { value: '01', label: kicker, note: truncateWordsCleanly(headline, 44) },
+                  { value: '02', label: 'Asosiy jihat', note: truncateWordsCleanly(subline, 44) },
+                  { value: '✓', label: 'Xulosa', note: truncateWordsCleanly(narration, 44) },
                 ]
             : undefined;
 
@@ -541,10 +541,10 @@ Has Uploaded User Logo/Photo: ${hasUserImage} (role: ${intent.userImageRole})`;
                   title: sanitizeCopy(st?.title, `Bosqich ${si + 1}`, 32),
                   detail: sanitizeCopy(st?.detail, 'Ketma-ket tizimli qadam', 74),
                 }))
-              : fbBeat.steps || [
-                  { step: '01', title: headline, detail: subline },
-                  { step: '02', title: 'Asosiy jarayon', detail: narration.slice(0, 58) },
-                  { step: '03', title: 'Yakuniy samara', detail: intent.keyMessage.slice(0, 58) },
+              : [
+                  { step: '01', title: truncateWordsCleanly(headline, 28), detail: truncateWordsCleanly(subline, 58) },
+                  { step: '02', title: truncateWordsCleanly(kicker, 24), detail: truncateWordsCleanly(narration, 58) },
+                  { step: '03', title: 'Asosiy natija', detail: truncateWordsCleanly(intent.keyMessage, 58) },
                 ]
             : undefined;
 

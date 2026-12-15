@@ -1,0 +1,53 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { createStudioProjectFromPrompt, listStudioProjects } from '@/lib/ai/studioProjectStore';
+import type { VideoAspectRatio } from '@/lib/ai/videoService';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
+
+export async function GET() {
+  const projects = listStudioProjects().map((p) => ({
+    id: p.id,
+    title: p.title,
+    aspectRatio: p.aspectRatio,
+    beatCount: p.beats.length,
+    totalDuration: Number(p.beats.reduce((a, b) => a + b.durationSec, 0).toFixed(1)),
+    updatedAt: p.updatedAt,
+  }));
+  return NextResponse.json({ success: true, projects });
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    const body = await req.json().catch(() => ({}));
+    const prompt = typeof body?.prompt === 'string' ? body.prompt.trim() : '';
+    if (!prompt) {
+      return NextResponse.json({ success: false, error: 'Prompt kiritilishi shart.' }, { status: 400 });
+    }
+
+    const aspect: VideoAspectRatio =
+      body?.aspectRatio === '9:16' || body?.aspectRatio === '1:1' ? body.aspectRatio : '16:9';
+
+    const project = await createStudioProjectFromPrompt({
+      prompt,
+      aspectRatio: aspect,
+      durationSec: typeof body?.duration === 'number' ? body.duration : undefined,
+      withAudio: body?.withAudio !== false,
+      imageUrl: typeof body?.imageUrl === 'string' ? body.imageUrl : undefined,
+      imageDataUrl: typeof body?.imageDataUrl === 'string' ? body.imageDataUrl : undefined,
+      messages: Array.isArray(body?.messages) ? body.messages : [],
+    });
+
+    return NextResponse.json({
+      success: true,
+      projectId: project.id,
+      studioUrl: `/studio/${project.id}`,
+      project,
+    });
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : 'Studio loyihasini tuzishda xatolik.';
+    console.error('[Studio API] Create failed:', msg);
+    return NextResponse.json({ success: false, error: msg }, { status: 500 });
+  }
+}
