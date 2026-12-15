@@ -34,8 +34,8 @@ interface ChatInputProps {
   onSelectModel: (modelId: string) => void;
   videoAspectRatio?: '16:9' | '9:16' | '1:1';
   onChangeVideoAspectRatio?: (ratio: '16:9' | '9:16' | '1:1') => void;
-  videoMode?: 'auto' | 'hyperframes' | 'ai-cinema' | 'motion-code';
-  onChangeVideoMode?: (mode: 'auto' | 'hyperframes' | 'ai-cinema' | 'motion-code') => void;
+  videoMode?: 'auto' | 'ai-cinema' | 'motion-code';
+  onChangeVideoMode?: (mode: 'auto' | 'ai-cinema' | 'motion-code') => void;
 }
 
 export const ChatInput: React.FC<ChatInputProps> = ({
@@ -457,10 +457,8 @@ export const ChatInput: React.FC<ChatInputProps> = ({
               isVideoMode
                 ? attachments.some(a => a.type === 'image')
                   ? 'Yuklangan logo yoki rasm asosida qanday video yasashni yozing (masalan: "Shu logotipim uchun brend animatsiya qilib ber")...'
-                  : videoMode === 'hyperframes'
-                    ? 'HyperFrames Pro (8s–35s): HTML5 + GSAP + Three.js + ShotCraft skillari asosida kreativ video/reklama...'
                   : videoMode === 'motion-code'
-                    ? 'Iportal Animation (4s–120s): logo/rasm yuklang yoki yozing — masalan "Brend logotipim va ilova maketi uchun kreativ video"...'
+                    ? 'Iportal Animation (4s–120s): AI promptga qarab HyperFrames, Three.js 3D, ShotCraft yoki CAD skillarini tanlab video yaratadi...'
                     : 'Video sahnasini yozing — davomiylik, ovoz va o‘lcham promptdan aniqlanadi (masalan: "8s Samarqand tongi" yoki "30s IT bozori animatsiyasi")...'
                 : isImageMode
                   ? attachments.length > 0 
@@ -504,10 +502,9 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                 <div className="flex items-center gap-0.5 bg-slate-100/90 border border-slate-200 rounded-full p-0.5 text-[10px] font-bold max-w-full overflow-x-auto">
                   {(
                     [
-                      { id: 'auto', label: 'Avto', shortLabel: 'Avto', title: 'Promptga qarab eng yaxshi dvigatelni (HyperFrames Pro, Cinema yoki Animation) tanlaydi' },
-                      { id: 'hyperframes', label: 'Hyper Pro', shortLabel: 'Hyper', title: 'HyperFrames Pro — HTML5 + GSAP + Three.js + ShotCraft skillari asosida video' },
+                      { id: 'auto', label: 'Avto', shortLabel: 'Avto', title: 'Promptga qarab Iportal Cinema yoki Iportal Animation ni tanlaydi' },
                       { id: 'ai-cinema', label: 'Iportal Cinema', shortLabel: 'Cinema', title: 'Iportal Cinema — kinematografik AI video (2–10s)' },
-                      { id: 'motion-code', label: 'Iportal Animation', shortLabel: 'Anim', title: 'Iportal Animation — vektor chizma, 3D va uzoq faktik animatsiya (4–120s)' },
+                      { id: 'motion-code', label: 'Iportal Animation', shortLabel: 'Animation', title: 'Iportal Animation — HyperFrames, Three.js 3D va ShotCraft skillari asosida professional animatsiya (4–120s)' },
                     ] as const
                   ).map((m) => (
                     <button

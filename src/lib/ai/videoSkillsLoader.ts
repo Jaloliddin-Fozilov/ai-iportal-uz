@@ -15,6 +15,8 @@ export interface SkillSnippetCache {
   launchRules: string;
   verticalRules: string;
   threeDRules: string;
+  threeJSCinematic: string;
+  threeJSPostChain: string;
   artDirection: string;
   animationPrinciples: string;
   shotComposition: string;
@@ -37,12 +39,11 @@ function getSkillsRoot(): string {
   return path.join(/*turbopackIgnore: true*/ process[fn](), '.agents', 'skills');
 }
 
-function safeReadSkillFile(parts: string[], maxChars = 2400): string {
+function safeReadSkillFile(parts: string[], maxChars = 2200): string {
   try {
     const fullPath = path.join(/*turbopackIgnore: true*/ getSkillsRoot(), ...parts);
     if (!fs.existsSync(/*turbopackIgnore: true*/ fullPath)) return '';
     const raw = fs.readFileSync(/*turbopackIgnore: true*/ fullPath, 'utf-8');
-    // Strip YAML frontmatter to save prompt tokens
     const stripped = raw.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, '').trim();
     return stripped.slice(0, maxChars);
   } catch {
@@ -92,19 +93,21 @@ function loadSkillCache(): SkillSnippetCache {
   }
 
   const cache: SkillSnippetCache = {
-    motionCraft: safeReadSkillFile(['hyperframes', 'references', 'motion.md'], 2400),
-    lookRules: safeReadSkillFile(['hyperframes', 'references', 'look.md'], 1800),
-    soundRules: safeReadSkillFile(['hyperframes', 'references', 'sound.md'], 1400),
-    launchRules: safeReadSkillFile(['hyperframes', 'references', 'types', 'launch.md'], 1600),
-    verticalRules: safeReadSkillFile(['hyperframes', 'references', 'types', 'vertical.md'], 1400),
-    threeDRules: safeReadSkillFile(['hyperframes', 'references', 'types', '3d.md'], 1400),
-    artDirection: safeReadSkillFile(['motion-art-direction', 'SKILL.md'], 1800),
-    animationPrinciples: safeReadSkillFile(['animation-principles', 'SKILL.md'], 1800),
-    shotComposition: safeReadSkillFile(['shot-composition', 'SKILL.md'], 1800),
-    logoAnimation: safeReadSkillFile(['logo-animation', 'SKILL.md'], 1500),
-    kineticTypography: safeReadSkillFile(['kinetic-typography', 'SKILL.md'], 1600),
-    colorMotion: safeReadSkillFile(['color-motion', 'SKILL.md'], 1600),
-    beatSync: safeReadSkillFile(['beat-sync-editing', 'SKILL.md'], 1400),
+    motionCraft: safeReadSkillFile(['hyperframes', 'references', 'motion.md'], 2000),
+    lookRules: safeReadSkillFile(['hyperframes', 'references', 'look.md'], 1500),
+    soundRules: safeReadSkillFile(['hyperframes', 'references', 'sound.md'], 1200),
+    launchRules: safeReadSkillFile(['hyperframes', 'references', 'types', 'launch.md'], 1400),
+    verticalRules: safeReadSkillFile(['hyperframes', 'references', 'types', 'vertical.md'], 1200),
+    threeDRules: safeReadSkillFile(['hyperframes', 'references', 'types', '3d.md'], 1200),
+    threeJSCinematic: safeReadSkillFile(['threejs-cinematic-scenes', 'SKILL.md'], 1800),
+    threeJSPostChain: safeReadSkillFile(['threejs-cinematic-scenes', 'references', 'post-chain.md'], 1400),
+    artDirection: safeReadSkillFile(['motion-art-direction', 'SKILL.md'], 1600),
+    animationPrinciples: safeReadSkillFile(['animation-principles', 'SKILL.md'], 1600),
+    shotComposition: safeReadSkillFile(['shot-composition', 'SKILL.md'], 1600),
+    logoAnimation: safeReadSkillFile(['logo-animation', 'SKILL.md'], 1400),
+    kineticTypography: safeReadSkillFile(['kinetic-typography', 'SKILL.md'], 1400),
+    colorMotion: safeReadSkillFile(['color-motion', 'SKILL.md'], 1400),
+    beatSync: safeReadSkillFile(['beat-sync-editing', 'SKILL.md'], 1200),
     shotcraftOpeningCards: listShotCards('opening', 12),
     shotcraftTypographyCards: listShotCards('typography', 18),
     shotcraftTransitionCards: listShotCards('transition', 14),
@@ -114,81 +117,101 @@ function loadSkillCache(): SkillSnippetCache {
   return cache;
 }
 
+export type AnimationSubPipeline = 'hyperframes-html' | 'coded-studio';
+
 export interface SelectedSkillsSummary {
   appliedSkills: string[];
+  subPipeline: AnimationSubPipeline;
+  useCinematicThreeJS: boolean;
   directorMandate: string;
 }
 
 /**
- * Selects only the highest-signal rules from installed skills (hyperframes, iart-ai motion pack,
- * video-shotcraft, kinetic-typography, ffmpeg-skill) tailored to the consumer's intent & aspect ratio.
+ * Selects exact skills & animation sub-pipeline based on consumer prompt, aspect ratio,
+ * 3D/cinematic signals, and attached logo/image role — all unified under Iportal Animation.
  */
 export function selectVideoSkillsContext(intent: VideoConsumerIntent): SelectedSkillsSummary {
   const c = loadSkillCache();
+  const promptLower = intent.directives.cleanedPrompt.toLowerCase();
+
+  const wantsThreeJSCinematic = Boolean(
+    intent.directives.wants3D ||
+      intent.object3dHint ||
+      intent.goalCategory === 'cinematic_story' ||
+      intent.goalCategory === 'product_ui_showcase' ||
+      /(?:\b3d\b|three\.?js|kosmos|planet|galaxy|shahar|city|crystal|olmos|architect|kiber|cyber|ai\b|futur|kinematograf|cinematic|kamera|camera)/i.test(
+        promptLower
+      )
+  );
+
+  // CAD vector wireframe sketching / long explainers (>35s) / explicit quiz or chart use Canvas/3D Studio;
+  // rich commercial ads, brand/logo promos, product launches, stories & reels (<=35s) use HyperFrames HTML5+GSAP+ThreeJS!
+  const isLongOrCadOrChart =
+    intent.goalCategory === 'brand_identity_draft' ||
+    intent.userImageRole === 'logo_cad_construction' ||
+    intent.durationSec > 35 ||
+    Boolean(intent.directives.factCount && intent.directives.factCount >= 5) ||
+    /(?:diagramma|chart|grafik|quiz|savol[- ]?javob|\bvs\b|taqqosla|chizma|vektor|simmetriya|maket)/i.test(promptLower);
+
+  const subPipeline: AnimationSubPipeline = isLongOrCadOrChart ? 'coded-studio' : 'hyperframes-html';
+
   const applied: string[] = ['hyperframes', 'motion-art-direction', 'animation-principles', 'shot-composition', 'color-motion'];
 
   const lines: string[] = [
     'APPLIED STUDIO SKILLS (Mandatory Craft Rules):',
     '1. MOTION ART DIRECTION & PRINCIPLES:',
-    '- Arrive slow, leave clean: use expo.out / power4.out for entrances, power3.in for exits (exits 40-50% shorter than entrances), power2.inOut for camera moves.',
-    '- NEVER use identical fade+slide-up across every scene, and NEVER loop-pulse or bounce settled titles: once a headline lands, hold it rock steady (ShotCraft R1 >= 1.0s readability hold).',
-    '- Three Motion Layers per beat: Hero/Primary (sharp focal subject), Secondary (UI badges/cards staggered 40-80ms via R2 accelerating burst), Ambient (slow OKLCH mesh/shader drift + grain, 0.1-0.3x parallax).',
-    '- Kinetic Text Craft: mix mask-rise (overflow:hidden translateY(110%)->0), word blur-pull (blur 6px->0 with motion finishing 1/3 before blur settles), and marker highlight wipes.',
-    '2. COLOR MOTION & RENDER SAFETY:',
-    '- Restrained high-contrast OKLCH palette (1 primary + 1 high-lightness accent + unified tinted neutrals). Add subtle 3-4% radial ambient grain and avoid muddy RGB midpoints or banded flat gradients.',
+    '- Arrive slow, leave clean: expo.out / power4.out for entrances, power3.in for exits (exits 40-50% shorter), power2.inOut for camera moves.',
+    '- NEVER repeat the exact same slide-up card across every beat, and NEVER pulse settled titles (ShotCraft R1 >= 1.0s readability hold).',
+    '- Three Motion Layers per beat: Hero (focal subject), Secondary (cards/chips staggered 40-80ms via R2), Ambient (3D atmosphere / radial glow).',
+    '- Kinetic Text Craft: mix mask-rise (overflow:hidden baseline rise), blur-slide focus-pull, vertical slot-roll, and highlighter marker wipes.',
+    '2. COLOR MOTION & THEME COHESION:',
+    `- Match palette strictly to theme "${intent.themeId}" (${intent.tone}): 1 dominant ground + 1 vibrant high-contrast accent + tinted neutrals. NEVER switch an artisan/bakery/food theme to cold ocean blue!`,
   ];
 
   if (intent.aspectRatio === '9:16') {
     applied.push('hyperframes/vertical');
     lines.push(
       '3. VERTICAL 9:16 SAFE-ZONE & HOOK:',
-      '- Frame 0 MUST already be a vivid hook/thumbnail (never black, never a plain floating logo alone). Keep key typography/CTA within 80% title-safe zone (top >=12%, bottom >=20% margin for TikTok/Reels overlays).',
-      '- Use crisp stacked composition (1 hero focal point per frame, large display font >= 48px on 720x1280, cut beats every 2.0-3.2s).'
+      '- Frame 0 MUST already display a vivid hook (never blank, never a bare corner box). Keep ALL text, logos, and buttons centered strictly inside 100% of the safe box (`max-width: 100%`, zero horizontal overflow or clipping!).',
+      '- Bold display headings >= 46px, concise 2-5 word titles, 2.5-3.8s crisp beats.'
     );
   } else {
     lines.push(
       '3. LANDSCAPE/SQUARE COMPOSITION:',
-      '- Rule-of-thirds power-point staging (33%/67%) with generous negative space (90% action-safe, 80% title-safe).'
+      '- Balanced asymmetric or rule-of-thirds layout (33%/67%) with clean negative space inside 90%/80% safe zones.'
     );
   }
 
-  if (intent.userImageRole === 'brand_logo_hero' || intent.userImageRole === 'logo_cad_construction') {
+  if (intent.userImageRole === 'brand_logo_hero' || intent.userImageRole === 'logo_cad_construction' || intent.userImageRole === 'product_photo_feature') {
     applied.push('logo-animation', 'hyperframes/launch');
     lines.push(
-      '4. LOGO & BRAND REVEAL:',
-      '- Center hero logo lockup cleanly with clearspace, overshoot-and-settle (1.04 -> 1.00) or clean reveal, and land the brand sign-off hold (1.5-2.5s) in the closing scene.'
+      '4. BRAND LOGO & PRODUCT REVEAL:',
+      '- Showcase {{USER_LOGO}} cleanly centered with generous clearspace, spring settle (1.04 -> 1.00), and strong closing brand card (1.5-2.5s).'
     );
   }
 
-  if (intent.directives.wants3D || intent.object3dHint) {
-    applied.push('hyperframes/3d');
+  if (wantsThreeJSCinematic) {
+    applied.push('threejs-cinematic-scenes');
     lines.push(
-      '5. THREE.JS 3D CRAFT:',
-      '- Warm key light + cool rim light + sweeping environment highlight over dark satin stage; one crisp sculpted 3D hero with camera dolly/dive beats endless idle spinning.'
+      '5. THREE.JS CINEMATIC SCENES SKILL (Michael Heina Playbook):',
+      '- Use golden-hour 13deg warm key light (1.0, 0.76, 0.47) behind the hero + cool teal/blue rim shadow contrast + FogExp2 atmospheric depth + ACESFilmic tone mapping + smooth camera push-in + soft-knee metal roughness (~0.55) to avoid harsh specular streaks.',
+      c.threeJSCinematic ? `- Cinematic Lens & Grade reference loaded cleanly.` : ''
     );
   }
 
   if (c.shotcraftOpeningCards.length || c.shotcraftTypographyCards.length) {
     applied.push('video-shotcraft');
     lines.push(
-      `6. SHOT-CRAFT RECIPES (choose variety across scenes): opening=[${c.shotcraftOpeningCards.slice(0, 6).join(', ')}], type=[${c.shotcraftTypographyCards.slice(0, 6).join(', ')}], transitions=[${c.shotcraftTransitionCards.slice(0, 6).join(', ')}].`
+      `6. SHOT-CRAFT RECIPES: opening=[${c.shotcraftOpeningCards.slice(0, 6).join(', ')}], type=[${c.shotcraftTypographyCards.slice(0, 6).join(', ')}], transitions=[${c.shotcraftTransitionCards.slice(0, 6).join(', ')}].`
     );
   }
 
   applied.push('kinetic-typography', 'beat-sync-editing', 'ffmpeg-skill');
 
-  // If raw skill snippets exist on disk, add compact direct guidance lines from hyperframes motion craft
-  if (c.motionCraft) {
-    const perfLine = c.motionCraft
-      .split('\n')
-      .find((l) => l.includes('Transitions with a cause') || l.includes('Zoom through'));
-    if (perfLine) {
-      lines.push('- Use motivated transitions: blur-swap, iris circle reveal, colour-flood ground switch, and whip pan.');
-    }
-  }
-
   return {
     appliedSkills: Array.from(new Set(applied)),
-    directorMandate: lines.join('\n'),
+    subPipeline,
+    useCinematicThreeJS: wantsThreeJSCinematic,
+    directorMandate: lines.filter(Boolean).join('\n'),
   };
 }

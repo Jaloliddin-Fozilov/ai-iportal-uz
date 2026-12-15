@@ -160,6 +160,7 @@ function sanitizeCss(rawCss: string): string {
     .replace(/@import[^;]*;/gi, '')
     .replace(/url\s*\(\s*['"]?\s*https?:\/\/[^)]+\)/gi, 'none')
     .replace(/expression\s*\(/gi, 'blocked(')
+    .replace(/position\s*:\s*(?:fixed|absolute)\s*;?/gi, '')
     .slice(0, 6000);
 }
 
@@ -392,9 +393,10 @@ HTML/CSS DESIGN SYSTEM YOU CAN USE INSIDE EACH BEAT'S "html" STRING:
   .hf-bento (grid), .hf-bento-item, .hf-kpi, .hf-logo-frame, .hf-logo-lg, .hf-user-logo, .hf-quote-box.
 - CRITICAL ANTI-SLOP RULES:
   * Contrast & Legibility: If using a photo background, ALWAYS wrap dark scrim (.hf-card-scrim or dark gradient) behind text!
-  * Typography: Keep display titles crisp (2–6 impactful words per beat), all visible text in **${langName}**.
+  * Typography: Keep display titles crisp (2–5 impactful words per beat), all visible text in **${langName}**.
   * Beat Variety: Do NOT make every beat look like the same card! Vary layouts across hook, visual proof, kinetic quote/slot-roller, bento stats, and endcard!
-  * Safe Zone: Rely on our outer safe-zone wrapper (do not position elements outside frame edges).
+  * Layout Guard: Never wrap plain headline/button beats in giant dark boxes or offscreen/absolute coordinates. Keep everything centered inside .hf-center-stack, .hf-bento, or .hf-showcase-card!
+  * Palette Rule: Default strictly to theme "${intent.themeId}" palette ${JSON.stringify(fallback.palette)} unless prompt explicitly requests another color!
 
 RETURN STRICT VALID RFC-8259 JSON ONLY:
 {
@@ -402,14 +404,7 @@ RETURN STRICT VALID RFC-8259 JSON ONLY:
   "language": "${intent.language}",
   "voiceGender": "female" | "male",
   "hero3dKind": "none" | "torus_knot" | "crystal" | "globe" | "rings" | "prism",
-  "palette": {
-    "ground": "#0c0f17",
-    "groundAlt": "#161e2e",
-    "ink": "#f8fafc",
-    "muted": "#cbd5e1",
-    "accent": "#38bdf8",
-    "accentSoft": "rgba(56,189,248,0.22)"
-  },
+  "palette": ${JSON.stringify(fallback.palette)},
   "customCss": "optional extra CSS rules scoped neatly",
   "beats": [
     {
@@ -634,14 +629,22 @@ function buildHyperFramesDocument(params: {
     .hf-beat {
       position: absolute;
       inset: 0;
+      width: 100%;
+      max-width: 100%;
+      overflow: hidden;
       padding: ${safeTop} ${safeSide} ${safeBottom} ${safeSide};
-      display: flex;
+      display: none;
       flex-direction: column;
       align-items: center;
       justify-content: center;
       opacity: 0;
       visibility: hidden;
       will-change: transform, opacity, clip-path;
+    }
+    .hf-beat * {
+      max-width: 100%;
+      overflow-wrap: break-word;
+      word-wrap: break-word;
     }
     .hf-center-stack {
       width: 100%;
@@ -698,6 +701,9 @@ function buildHyperFramesDocument(params: {
       display: inline-flex;
       align-items: center;
       justify-content: center;
+      text-align: center;
+      white-space: normal;
+      max-width: 90%;
       padding: ${Math.round(16 * vScale)}px ${Math.round(34 * vScale)}px;
       border-radius: 999px;
       background: var(--accent);
@@ -904,7 +910,8 @@ function buildHyperFramesDocument(params: {
     const TOTAL_DURATION = ${totalDuration};
     const BEATS = ${JSON.stringify(timelineMeta)};
 
-    // Deterministic 3D / Orbital Ambient Stage (warm key + cool rim in WebGL when 3D requested, fast crisp 2D canvas rings otherwise!)
+    // Deterministic 3D / Orbital Stage powered by threejs-cinematic-scenes skill defaults
+    // (ACESFilmic tone mapping, 13deg golden-hour warm sun key behind hero + cool shadow rim + FogExp2)
     let render3D = null;
     try {
       const canvas = document.getElementById('hf-3d');
@@ -914,33 +921,38 @@ function buildHyperFramesDocument(params: {
         const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: false, preserveDrawingBuffer: true });
         renderer.setSize(w3d, h3d, false);
         renderer.setPixelRatio(1);
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.18;
 
         const scene = new THREE.Scene();
-        const camera = new THREE.PerspectiveCamera(42, ${width} / ${height}, 0.1, 100);
-        camera.position.set(0, 0.2, 6.2);
+        scene.fog = new THREE.FogExp2(new THREE.Color(${JSON.stringify(plan.palette.ground)}), 0.055);
+        const camera = new THREE.PerspectiveCamera(34, ${width} / ${height}, 0.1, 100);
+        camera.position.set(0, 0.25, 6.4);
 
-        const warmKey = new THREE.DirectionalLight(0xffeedd, 2.2);
-        warmKey.position.set(4, 5, 4);
-        scene.add(warmKey);
+        // 13-degree golden hour sun behind hero + cool sky shadow rim (from threejs-cinematic-scenes)
+        const sunKey = new THREE.DirectionalLight(0xffc278, 2.5);
+        sunKey.position.set(3.2, 1.4, -4.2);
+        scene.add(sunKey);
 
-        const coolRim = new THREE.DirectionalLight(0x38bdf8, 1.8);
-        coolRim.position.set(-5, -2, -3);
+        const coolRim = new THREE.DirectionalLight(0x99abbf, 1.65);
+        coolRim.position.set(-4.5, 3.0, 4.0);
         scene.add(coolRim);
 
-        const accentLight = new THREE.PointLight(new THREE.Color(ACCENT_HEX), 2.8, 18);
-        accentLight.position.set(0, -1.5, 3);
+        const accentLight = new THREE.PointLight(new THREE.Color(ACCENT_HEX), 2.4, 18);
+        accentLight.position.set(0, -1.2, 3.2);
         scene.add(accentLight);
 
-        const amb = new THREE.AmbientLight(0xffffff, 0.35);
+        const amb = new THREE.AmbientLight(0xdbeafe, 0.32);
         scene.add(amb);
 
         const heroGroup = new THREE.Group();
         scene.add(heroGroup);
 
+        // Soft-knee metalness/roughness to avoid blown glints (threejs-cinematic-scenes hero-materials.md)
         const mat = new THREE.MeshStandardMaterial({
           color: new THREE.Color(ACCENT_HEX),
-          roughness: 0.45,
-          metalness: 0.65,
+          roughness: 0.54,
+          metalness: 0.56,
         });
         const wireMat = new THREE.MeshBasicMaterial({
           color: new THREE.Color(ACCENT_HEX),
@@ -969,11 +981,14 @@ function buildHyperFramesDocument(params: {
         }
 
         render3D = (t) => {
-          heroGroup.rotation.y = t * 0.35;
-          heroGroup.rotation.x = Math.sin(t * 0.4) * 0.22;
-          heroGroup.position.y = Math.sin(t * 0.7) * 0.14;
-          camera.position.z = 6.3 - (t / Math.max(1, TOTAL_DURATION)) * 0.85;
-          accentLight.position.x = Math.cos(t * 0.6) * 3.5;
+          heroGroup.rotation.y = t * 0.32;
+          heroGroup.rotation.x = Math.sin(t * 0.38) * 0.18;
+          heroGroup.position.y = Math.sin(t * 0.65) * 0.12;
+          // Filmic slow dolly push + operator micro-sway
+          camera.position.z = 6.4 - (t / Math.max(1, TOTAL_DURATION)) * 0.95;
+          camera.position.x = Math.sin(t * 0.42) * 0.08;
+          camera.lookAt(0, 0, 0);
+          accentLight.position.x = Math.cos(t * 0.55) * 3.4;
           renderer.render(scene, camera);
         };
       } else if (HERO_3D_KIND !== 'none') {
@@ -1029,11 +1044,11 @@ function buildHyperFramesDocument(params: {
       0
     );
 
-    // Annotate mask-rise elements & slot-roll widgets deterministically
+    // Annotate mask-rise elements & slot-roll widgets deterministically (double-escaped regex!)
     document.querySelectorAll('[data-hf="mask-rise"]').forEach((el) => {
       const text = (el.textContent || '').trim();
       if (!text) return;
-      const words = text.split(/\s+/);
+      const words = text.split(/\\s+/);
       el.setAttribute('aria-label', text);
       el.innerHTML = words
         .map((w) => '<span class="hf-mask-line" style="display:inline-block;margin-right:0.24em;"><span>' + w + '</span></span>')
@@ -1059,28 +1074,29 @@ function buildHyperFramesDocument(params: {
         tl.to('#hf-root', { backgroundColor: beat.groundHex, duration: Math.min(0.6, dur * 0.25), ease: 'power2.inOut' }, Math.max(0, t0 - 0.1));
       }
 
-      // Transition IN (Frame 0 must already show hook sharply per vertical.md!)
+      // Transition IN (immediateRender: false on ALL beats > 0 so Beat N NEVER bleeds onto Frame 0!)
+      const isLaterBeat = bIdx > 0;
       if (bIdx === 0) {
-        tl.set(beatEl, { autoAlpha: 1, opacity: 1 }, 0);
+        tl.set(beatEl, { autoAlpha: 1, opacity: 1, display: 'flex' }, 0);
       } else if (beat.transition === 'iris') {
         tl.fromTo(
           beatEl,
-          { autoAlpha: 1, clipPath: 'circle(0% at 50% 50%)' },
-          { autoAlpha: 1, clipPath: 'circle(140% at 50% 50%)', duration: 0.48, ease: 'power3.out' },
+          { autoAlpha: 1, clipPath: 'circle(0% at 50% 50%)', immediateRender: false },
+          { autoAlpha: 1, clipPath: 'circle(140% at 50% 50%)', duration: 0.48, ease: 'power3.out', immediateRender: false },
           t0
         );
       } else if (beat.transition === 'whip') {
         tl.fromTo(
           beatEl,
-          { autoAlpha: 1, xPercent: 22, opacity: 0.25 },
-          { autoAlpha: 1, xPercent: 0, opacity: 1, duration: 0.36, ease: 'expo.out' },
+          { autoAlpha: 1, xPercent: 18, opacity: 0.25, immediateRender: false },
+          { autoAlpha: 1, xPercent: 0, opacity: 1, duration: 0.36, ease: 'expo.out', immediateRender: false },
           t0
         );
       } else {
         tl.fromTo(
           beatEl,
-          { autoAlpha: 0, scale: 0.95, y: 18 },
-          { autoAlpha: 1, scale: 1, y: 0, duration: 0.38, ease: 'power4.out' },
+          { autoAlpha: 0, scale: 0.95, y: 18, immediateRender: false },
+          { autoAlpha: 1, scale: 1, y: 0, duration: 0.38, ease: 'power4.out', immediateRender: false },
           t0
         );
       }
@@ -1091,11 +1107,11 @@ function buildHyperFramesDocument(params: {
       beatEl.querySelectorAll('[data-hf="logo-settle"]').forEach((el) => {
         tl.fromTo(
           el,
-          { opacity: bIdx === 0 ? 0.85 : 0, scale: 0.88, y: 12 },
-          { opacity: 1, scale: 1.04, y: 0, duration: 0.42, ease: 'power3.out' },
+          { opacity: bIdx === 0 ? 0.85 : 0, scale: 0.88, y: 12, immediateRender: !isLaterBeat },
+          { opacity: 1, scale: 1.04, y: 0, duration: 0.42, ease: 'power3.out', immediateRender: !isLaterBeat },
           elemBase
         );
-        tl.to(el, { scale: 1, duration: 0.18, ease: 'power2.out' }, elemBase + 0.42);
+        tl.to(el, { scale: 1, duration: 0.18, ease: 'power2.out', immediateRender: false }, elemBase + 0.42);
       });
 
       beatEl.querySelectorAll('[data-hf="mask-rise"]').forEach((el, k) => {
@@ -1103,8 +1119,8 @@ function buildHyperFramesDocument(params: {
         if (spans.length) {
           tl.fromTo(
             spans,
-            { yPercent: 108, opacity: bIdx === 0 ? 0.9 : 0 },
-            { yPercent: 0, opacity: 1, duration: 0.48, stagger: 0.055, ease: 'expo.out' },
+            { yPercent: 108, opacity: bIdx === 0 ? 0.9 : 0, immediateRender: !isLaterBeat },
+            { yPercent: 0, opacity: 1, duration: 0.48, stagger: 0.055, ease: 'expo.out', immediateRender: !isLaterBeat },
             elemBase + k * 0.08
           );
         }
@@ -1113,8 +1129,8 @@ function buildHyperFramesDocument(params: {
       beatEl.querySelectorAll('[data-hf="blur-slide"]').forEach((el, k) => {
         tl.fromTo(
           el,
-          { opacity: bIdx === 0 ? 0.82 : 0, y: 24, scale: 0.97 },
-          { opacity: 1, y: 0, scale: 1, duration: 0.42, ease: 'power4.out' },
+          { opacity: bIdx === 0 ? 0.82 : 0, y: 24, scale: 0.97, immediateRender: !isLaterBeat },
+          { opacity: 1, y: 0, scale: 1, duration: 0.42, ease: 'power4.out', immediateRender: !isLaterBeat },
           elemBase + 0.06 + k * 0.07
         );
       });
@@ -1122,8 +1138,8 @@ function buildHyperFramesDocument(params: {
       beatEl.querySelectorAll('[data-hf="marker-wipe"]').forEach((el, k) => {
         tl.fromTo(
           el,
-          { scaleX: 0.15, opacity: 0, transformOrigin: 'left center' },
-          { scaleX: 1, opacity: 1, duration: 0.45, ease: 'back.out(1.4)' },
+          { scaleX: 0.15, opacity: 0, transformOrigin: 'left center', immediateRender: !isLaterBeat },
+          { scaleX: 1, opacity: 1, duration: 0.45, ease: 'back.out(1.4)', immediateRender: !isLaterBeat },
           elemBase + 0.2 + k * 0.08
         );
       });
@@ -1133,8 +1149,8 @@ function buildHyperFramesDocument(params: {
         if (cards && cards.length) {
           tl.fromTo(
             cards,
-            { opacity: 0, y: 36, scale: 0.9 },
-            { opacity: 1, y: 0, scale: 1, duration: 0.44, stagger: { each: 0.09, ease: 'power2.in' }, ease: 'expo.out' },
+            { opacity: 0, y: 36, scale: 0.9, immediateRender: !isLaterBeat },
+            { opacity: 1, y: 0, scale: 1, duration: 0.44, stagger: { each: 0.09, ease: 'power2.in' }, ease: 'expo.out', immediateRender: !isLaterBeat },
             elemBase + 0.05
           );
         }
@@ -1148,7 +1164,7 @@ function buildHyperFramesDocument(params: {
           for (let s = 1; s < count; s++) {
             tl.to(
               reel,
-              { yPercent: -(s * 100) / count, duration: 0.42, ease: 'back.out(1.2)' },
+              { yPercent: -(s * 100) / count, duration: 0.42, ease: 'back.out(1.2)', immediateRender: false },
               elemBase + 0.35 + (s - 1) * stepDur
             );
           }
@@ -1165,6 +1181,7 @@ function buildHyperFramesDocument(params: {
             v: target,
             duration: 1.05,
             ease: 'power3.out',
+            immediateRender: false,
             onUpdate: () => { el.textContent = Math.round(state.v) + suffix; },
           },
           elemBase + 0.1
@@ -1174,30 +1191,31 @@ function buildHyperFramesDocument(params: {
       // Clean exit for non-final beats (40-50% shorter than entrances per motion.md!)
       if (bIdx < BEATS.length - 1) {
         const exitAt = t0 + dur - 0.25;
-        tl.to(beatEl, { autoAlpha: 0, scale: 1.03, y: -12, duration: 0.24, ease: 'power3.in' }, exitAt);
+        tl.to(beatEl, { autoAlpha: 0, scale: 1.03, y: -12, duration: 0.24, ease: 'power3.in', immediateRender: false }, exitAt);
       }
     });
 
     const capPill = document.getElementById('hf-caption-pill');
     const capWrap = document.getElementById('hf-captions');
-    function updateCaptions(t) {
-      let activeBeat = BEATS[BEATS.length - 1];
-      for (let i = 0; i < BEATS.length; i++) {
-        if (t >= BEATS[i].start && t < BEATS[i].start + BEATS[i].duration) {
-          activeBeat = BEATS[i];
-          break;
-        }
-      }
+    let lastCapKey = '';
+    function updateCaptions(t, activeBeatIdx) {
+      const activeBeat = BEATS[activeBeatIdx];
       if (!activeBeat || !activeBeat.words || !activeBeat.words.length) {
-        capWrap.style.display = 'none';
+        if (lastCapKey !== 'none') {
+          capWrap.style.display = 'none';
+          lastCapKey = 'none';
+        }
         return;
       }
-      capWrap.style.display = 'flex';
       const localP = Math.max(0, Math.min(1, (t - activeBeat.start) / Math.max(0.4, activeBeat.duration)));
       const activeIdx = Math.min(activeBeat.words.length - 1, Math.floor(localP * 1.08 * activeBeat.words.length));
-      // Show chunk of up to 10 words around active word so subtitles never overflow
       const winSize = ${isVertical ? 8 : 11};
       const winStart = Math.floor(activeIdx / winSize) * winSize;
+      const capKey = activeBeatIdx + ':' + winStart + ':' + activeIdx;
+      if (capKey === lastCapKey) return;
+      lastCapKey = capKey;
+
+      capWrap.style.display = 'flex';
       const slice = activeBeat.words.slice(winStart, winStart + winSize);
       capPill.innerHTML = slice
         .map((w, j) => {
@@ -1211,8 +1229,19 @@ function buildHyperFramesDocument(params: {
     window.__timelines = { main: tl };
     window.__hfSeek = (t) => {
       const clamped = Math.max(0, Math.min(TOTAL_DURATION, t));
+      let activeIdx = BEATS.length - 1;
+      for (let i = 0; i < BEATS.length; i++) {
+        if (clamped >= BEATS[i].start && clamped < BEATS[i].start + BEATS[i].duration) {
+          activeIdx = i;
+          break;
+        }
+      }
+      for (let i = 0; i < BEATS.length; i++) {
+        const el = document.getElementById('hf-beat-' + i);
+        if (el) el.style.display = i === activeIdx ? 'flex' : 'none';
+      }
       tl.seek(clamped, false);
-      updateCaptions(clamped);
+      updateCaptions(clamped, activeIdx);
       if (render3D) render3D(clamped);
     };
     window.__hfSeek(0);
@@ -1328,7 +1357,7 @@ export async function generateHyperFramesVideo(params: {
     width: outW,
     height: outH,
     totalDuration,
-    wantsWebGL3D: Boolean(intent.directives.wants3D || (plan.hero3dKind !== 'none' && plan.hero3dKind !== 'rings' && intent.object3dHint)),
+    wantsWebGL3D: skillsSummary.useCinematicThreeJS && plan.hero3dKind !== 'none',
     tokenMap: photoTokens,
     gsapJs,
   });
