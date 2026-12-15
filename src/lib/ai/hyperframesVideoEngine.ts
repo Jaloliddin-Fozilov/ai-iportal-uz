@@ -365,7 +365,7 @@ async function planHyperFramesComposition(params: {
   const langName =
     intent.language === 'en' ? 'English' : intent.language === 'ru' ? 'Russian' : 'Uzbek (clean Latin: oʻ, gʻ)';
   const isVertical = height > width;
-  const beatCount = targetSec <= 12 ? 4 : targetSec <= 22 ? 5 : 6;
+  const beatCount = targetSec <= 18 ? 4 : targetSec <= 28 ? 5 : 6;
 
   const systemPrompt = `You are a Principal Motion Director powered by HyperFrames, Video-ShotCraft & iart.ai Motion Design Skills.
 Output a STRICT JSON HyperCompositionPlan rendered in a real Chromium + GSAP + Three.js WebGL studio (${width}x${height}, ${isVertical ? '9:16 Vertical Reels' : '16:9 Landscape'}).
@@ -418,7 +418,7 @@ RETURN STRICT VALID RFC-8259 JSON ONLY:
       "durationSec": 3.4,
       "transition": "colour-flood",
       "groundHex": "#...",
-      "narration": "Crisp spoken voiceover sentence in ${langName} (8-13 words)",
+      "narration": "Punchy spoken sentence in ${langName} (6-9 crisp words, ~3 seconds)",
       "photoPrompt": "optional English photo description",
       "html": "<div class='...'>...</div>"
     }
@@ -522,10 +522,11 @@ function buildHyperFramesDocument(params: {
   width: number;
   height: number;
   totalDuration: number;
+  wantsWebGL3D: boolean;
   tokenMap: Record<string, string | null>;
   gsapJs: string;
 }): string {
-  const { plan, width, height, totalDuration, tokenMap, gsapJs } = params;
+  const { plan, width, height, totalDuration, wantsWebGL3D, tokenMap, gsapJs } = params;
   const isVertical = height > width;
   const scale = Math.min(width / 1280, height / 720);
   const vScale = isVertical ? Math.min(width / 720, height / 1280) : scale;
@@ -626,9 +627,9 @@ function buildHyperFramesDocument(params: {
       position: absolute;
       inset: 0;
       z-index: 90;
-      opacity: 0.036;
+      opacity: 0.22;
       pointer-events: none;
-      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+      background-image: radial-gradient(circle at 50% 50%, transparent 55%, rgba(0, 0, 0, 0.58) 100%);
     }
     .hf-beat {
       position: absolute;
@@ -640,7 +641,7 @@ function buildHyperFramesDocument(params: {
       justify-content: center;
       opacity: 0;
       visibility: hidden;
-      will-change: transform, opacity, clip-path, filter;
+      will-change: transform, opacity, clip-path;
     }
     .hf-center-stack {
       width: 100%;
@@ -711,13 +712,12 @@ function buildHyperFramesDocument(params: {
       height: ${Math.round((isVertical ? 156 : 170) * vScale)}px;
       border-radius: 32px;
       padding: 16px;
-      background: rgba(255, 255, 255, 0.08);
-      border: 1.5px solid rgba(255, 255, 255, 0.18);
+      background: rgba(15, 23, 42, 0.72);
+      border: 1.5px solid rgba(255, 255, 255, 0.22);
       box-shadow: 0 24px 60px rgba(0, 0, 0, 0.38);
       display: flex;
       align-items: center;
       justify-content: center;
-      backdrop-filter: blur(12px);
     }
     .hf-logo-frame.hf-logo-lg {
       width: ${Math.round((isVertical ? 210 : 220) * vScale)}px;
@@ -784,9 +784,8 @@ function buildHyperFramesDocument(params: {
     .hf-bento-item {
       padding: ${Math.round(24 * vScale)}px;
       border-radius: 24px;
-      background: rgba(255, 255, 255, 0.06);
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      backdrop-filter: blur(14px);
+      background: rgba(15, 23, 42, 0.74);
+      border: 1px solid rgba(255, 255, 255, 0.16);
       display: flex;
       flex-direction: column;
       gap: 10px;
@@ -863,9 +862,8 @@ function buildHyperFramesDocument(params: {
       gap: 6px;
       padding: ${Math.round(10 * vScale)}px ${Math.round(16 * vScale)}px;
       border-radius: 16px;
-      background: rgba(7, 10, 18, 0.78);
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      backdrop-filter: blur(10px);
+      background: rgba(7, 10, 18, 0.88);
+      border: 1px solid rgba(255, 255, 255, 0.16);
       max-width: ${isVertical ? '620px' : '900px'};
       text-align: center;
     }
@@ -901,17 +899,20 @@ function buildHyperFramesDocument(params: {
     import * as THREE from 'three';
 
     const HERO_3D_KIND = ${JSON.stringify(plan.hero3dKind)};
+    const USE_WEBGL_3D = ${JSON.stringify(wantsWebGL3D)};
     const ACCENT_HEX = ${JSON.stringify(plan.palette.accent)};
     const TOTAL_DURATION = ${totalDuration};
     const BEATS = ${JSON.stringify(timelineMeta)};
 
-    // Deterministic Three.js 3D Stage (warm key + cool rim lighting per hyperframes/types/3d.md)
+    // Deterministic 3D / Orbital Ambient Stage (warm key + cool rim in WebGL when 3D requested, fast crisp 2D canvas rings otherwise!)
     let render3D = null;
     try {
-      if (HERO_3D_KIND !== 'none') {
-        const canvas = document.getElementById('hf-3d');
-        const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, preserveDrawingBuffer: true });
-        renderer.setSize(${width}, ${height}, false);
+      const canvas = document.getElementById('hf-3d');
+      if (HERO_3D_KIND !== 'none' && USE_WEBGL_3D) {
+        const w3d = Math.max(240, Math.round(${width} * 0.42));
+        const h3d = Math.max(240, Math.round(${height} * 0.42));
+        const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: false, preserveDrawingBuffer: true });
+        renderer.setSize(w3d, h3d, false);
         renderer.setPixelRatio(1);
 
         const scene = new THREE.Scene();
@@ -949,46 +950,23 @@ function buildHyperFramesDocument(params: {
         });
 
         if (HERO_3D_KIND === 'torus_knot') {
-          const geo = new THREE.TorusKnotGeometry(1.15, 0.32, 128, 24);
-          heroGroup.add(new THREE.Mesh(geo, mat));
+          heroGroup.add(new THREE.Mesh(new THREE.TorusKnotGeometry(1.15, 0.32, 64, 16), mat));
         } else if (HERO_3D_KIND === 'crystal') {
-          const geo = new THREE.IcosahedronGeometry(1.45, 0);
-          heroGroup.add(new THREE.Mesh(geo, mat));
+          heroGroup.add(new THREE.Mesh(new THREE.IcosahedronGeometry(1.45, 0), mat));
           heroGroup.add(new THREE.Mesh(new THREE.IcosahedronGeometry(1.78, 1), wireMat));
         } else if (HERO_3D_KIND === 'globe') {
-          const geo = new THREE.IcosahedronGeometry(1.55, 2);
-          heroGroup.add(new THREE.Mesh(geo, wireMat));
-          heroGroup.add(new THREE.Mesh(new THREE.SphereGeometry(0.95, 24, 24), mat));
+          heroGroup.add(new THREE.Mesh(new THREE.IcosahedronGeometry(1.55, 2), wireMat));
+          heroGroup.add(new THREE.Mesh(new THREE.SphereGeometry(0.95, 20, 20), mat));
         } else if (HERO_3D_KIND === 'prism') {
-          const geo = new THREE.OctahedronGeometry(1.45, 0);
-          heroGroup.add(new THREE.Mesh(geo, mat));
+          heroGroup.add(new THREE.Mesh(new THREE.OctahedronGeometry(1.45, 0), mat));
         } else {
-          // Orbital architectural rings
           for (let r = 0; r < 3; r++) {
-            const rGeo = new THREE.TorusGeometry(1.15 + r * 0.42, 0.035, 16, 80);
-            const ring = new THREE.Mesh(rGeo, r % 2 === 0 ? mat : wireMat);
+            const ring = new THREE.Mesh(new THREE.TorusGeometry(1.15 + r * 0.42, 0.035, 12, 48), r % 2 === 0 ? mat : wireMat);
             ring.rotation.x = r * 0.65;
             ring.rotation.y = r * 0.42;
             heroGroup.add(ring);
           }
         }
-
-        // Gentle deterministic particles (seeded, zero Math.random)
-        const pCount = 90;
-        const positions = new Float32Array(pCount * 3);
-        for (let i = 0; i < pCount; i++) {
-          const s1 = Math.sin(i * 12.9898) * 43758.5453;
-          const s2 = Math.sin(i * 78.233) * 19283.1234;
-          const s3 = Math.sin(i * 45.164) * 91827.5123;
-          positions[i * 3] = ((s1 - Math.floor(s1)) - 0.5) * 9;
-          positions[i * 3 + 1] = ((s2 - Math.floor(s2)) - 0.5) * 9;
-          positions[i * 3 + 2] = ((s3 - Math.floor(s3)) - 0.5) * 5 - 1;
-        }
-        const pGeo = new THREE.BufferGeometry();
-        pGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-        const pMat = new THREE.PointsMaterial({ color: new THREE.Color(ACCENT_HEX), size: 0.045, transparent: true, opacity: 0.55 });
-        const stars = new THREE.Points(pGeo, pMat);
-        scene.add(stars);
 
         render3D = (t) => {
           heroGroup.rotation.y = t * 0.35;
@@ -996,8 +974,44 @@ function buildHyperFramesDocument(params: {
           heroGroup.position.y = Math.sin(t * 0.7) * 0.14;
           camera.position.z = 6.3 - (t / Math.max(1, TOTAL_DURATION)) * 0.85;
           accentLight.position.x = Math.cos(t * 0.6) * 3.5;
-          stars.rotation.y = -t * 0.08;
           renderer.render(scene, camera);
+        };
+      } else if (HERO_3D_KIND !== 'none') {
+        // Ultra-fast deterministic 2D Canvas orbital wireframe + parallax bokeh (<3ms/frame!)
+        canvas.width = ${width};
+        canvas.height = ${height};
+        const c2d = canvas.getContext('2d');
+        const pts = Array.from({ length: 28 }, (_, i) => ({
+          x: ((Math.sin(i * 19.3) * 43758.5) % 1 + 1) % 1,
+          y: ((Math.sin(i * 73.7) * 19283.4) % 1 + 1) % 1,
+          r: 1.5 + (i % 4) * 1.1,
+          sp: 0.04 + (i % 5) * 0.015,
+        }));
+        render3D = (t) => {
+          if (!c2d) return;
+          c2d.clearRect(0, 0, ${width}, ${height});
+          c2d.save();
+          const cx = ${width} * 0.5, cy = ${height} * 0.46;
+          c2d.strokeStyle = ACCENT_HEX;
+          for (let k = 0; k < 3; k++) {
+            c2d.globalAlpha = 0.14 - k * 0.03;
+            c2d.lineWidth = 1.5;
+            c2d.beginPath();
+            const rx = Math.min(${width}, ${height}) * (0.28 + k * 0.11);
+            const ry = rx * (0.52 + 0.08 * Math.sin(t * 0.4 + k));
+            c2d.ellipse(cx, cy, rx, ry, t * (k % 2 === 0 ? 0.12 : -0.09) + k * 0.5, 0, Math.PI * 2);
+            c2d.stroke();
+          }
+          c2d.fillStyle = ACCENT_HEX;
+          pts.forEach((pt, idx) => {
+            const px = ((pt.x + t * pt.sp * 0.15) % 1) * ${width};
+            const py = (((pt.y - t * pt.sp * 0.25) % 1) + 1) % 1 * ${height};
+            c2d.globalAlpha = 0.22 + 0.18 * Math.sin(t * 1.4 + idx);
+            c2d.beginPath();
+            c2d.arc(px, py, pt.r, 0, Math.PI * 2);
+            c2d.fill();
+          });
+          c2d.restore();
         };
       }
     } catch (e) {
@@ -1058,15 +1072,15 @@ function buildHyperFramesDocument(params: {
       } else if (beat.transition === 'whip') {
         tl.fromTo(
           beatEl,
-          { autoAlpha: 1, xPercent: 18, filter: 'blur(10px)' },
-          { autoAlpha: 1, xPercent: 0, filter: 'blur(0px)', duration: 0.38, ease: 'expo.out' },
+          { autoAlpha: 1, xPercent: 22, opacity: 0.25 },
+          { autoAlpha: 1, xPercent: 0, opacity: 1, duration: 0.36, ease: 'expo.out' },
           t0
         );
       } else {
         tl.fromTo(
           beatEl,
-          { autoAlpha: 0, filter: 'blur(8px)', scale: 0.97 },
-          { autoAlpha: 1, filter: 'blur(0px)', scale: 1, duration: 0.4, ease: 'power4.out' },
+          { autoAlpha: 0, scale: 0.95, y: 18 },
+          { autoAlpha: 1, scale: 1, y: 0, duration: 0.38, ease: 'power4.out' },
           t0
         );
       }
@@ -1099,14 +1113,9 @@ function buildHyperFramesDocument(params: {
       beatEl.querySelectorAll('[data-hf="blur-slide"]').forEach((el, k) => {
         tl.fromTo(
           el,
-          { opacity: bIdx === 0 ? 0.82 : 0, y: 22, filter: 'blur(8px)' },
-          { opacity: 1, y: 0, duration: 0.34, ease: 'power4.out' },
-          elemBase + 0.08 + k * 0.08
-        );
-        tl.to(
-          el,
-          { filter: 'blur(0px)', duration: 0.48, ease: 'power3.out' },
-          elemBase + 0.08 + k * 0.08
+          { opacity: bIdx === 0 ? 0.82 : 0, y: 24, scale: 0.97 },
+          { opacity: 1, y: 0, scale: 1, duration: 0.42, ease: 'power4.out' },
+          elemBase + 0.06 + k * 0.07
         );
       });
 
@@ -1164,8 +1173,8 @@ function buildHyperFramesDocument(params: {
 
       // Clean exit for non-final beats (40-50% shorter than entrances per motion.md!)
       if (bIdx < BEATS.length - 1) {
-        const exitAt = t0 + dur - 0.26;
-        tl.to(beatEl, { autoAlpha: 0, scale: 1.03, filter: 'blur(6px)', duration: 0.25, ease: 'power3.in' }, exitAt);
+        const exitAt = t0 + dur - 0.25;
+        tl.to(beatEl, { autoAlpha: 0, scale: 1.03, y: -12, duration: 0.24, ease: 'power3.in' }, exitAt);
       }
     });
 
@@ -1319,6 +1328,7 @@ export async function generateHyperFramesVideo(params: {
     width: outW,
     height: outH,
     totalDuration,
+    wantsWebGL3D: Boolean(intent.directives.wants3D || (plan.hero3dKind !== 'none' && plan.hero3dKind !== 'rings' && intent.object3dHint)),
     tokenMap: photoTokens,
     gsapJs,
   });
