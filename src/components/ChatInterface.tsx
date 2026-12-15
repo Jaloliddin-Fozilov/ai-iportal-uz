@@ -44,7 +44,7 @@ export const ChatInterface: React.FC = () => {
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [selectedModel, setSelectedModel] = useState<string>('iportal-ai');
   const [videoAspectRatio, setVideoAspectRatio] = useState<'16:9' | '9:16' | '1:1'>('16:9');
-  const [videoMode, setVideoMode] = useState<'auto' | 'ai-cinema' | 'motion-code'>('auto');
+  const [videoMode, setVideoMode] = useState<'auto' | 'hyperframes' | 'ai-cinema' | 'motion-code'>('auto');
   const [isStreaming, setIsStreaming] = useState(false);
   const [systemPrompt, setSystemPrompt] = useState('');
   const [abortController, setAbortController] = useState<AbortController | null>(null);

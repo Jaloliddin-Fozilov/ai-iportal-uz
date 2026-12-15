@@ -30,7 +30,7 @@ export type UserImageRole =
 
 export interface VideoConsumerIntent {
   goalCategory: VideoGoalCategory;
-  engineRecommendation: 'motion-code' | 'ai-cinema';
+  engineRecommendation: 'hyperframes' | 'motion-code' | 'ai-cinema';
   language: 'uz' | 'ru' | 'en';
   durationSec: number;
   aspectRatio: VideoAspectRatio;
@@ -123,7 +123,7 @@ function buildFallbackIntent(
   directives: ParsedVideoDirectives,
   requestedAspect: VideoAspectRatio,
   hasUserImage: boolean,
-  requestedMode: 'auto' | 'ai-cinema' | 'motion-code'
+  requestedMode: 'auto' | 'hyperframes' | 'ai-cinema' | 'motion-code'
 ): VideoConsumerIntent {
   const lower = prompt.toLowerCase();
   const isSimple = Boolean(directives.wantsSimple);
@@ -138,6 +138,7 @@ function buildFallbackIntent(
   else if (directives.factCount || /fakt|ma['ʻ‘’]?lumot|sabab|qadam/i.test(lower)) goalCategory = 'explainer_facts';
   else if (/dastur|sayt|ilova|saas|code|ai\b|texnolog/i.test(lower)) goalCategory = 'product_ui_showcase';
   else if (/yangilik|xabar|live|breaking/i.test(lower)) goalCategory = 'news_report';
+  else if (/hikoya|tarix|sayohat|story|journey|samarqand|buxoro/i.test(lower)) goalCategory = 'cinematic_story';
 
   let userImageRole: UserImageRole = 'none';
   if (hasUserImage) {
@@ -175,13 +176,16 @@ function buildFallbackIntent(
       ? ['cinema_cover', 'versus_battle', 'data_chart', 'bento_grid', 'story_endcard']
       : ['cinema_cover', 'scene_3d', 'bento_grid', 'spotlight_card', 'story_endcard'];
 
-  const engineRecommendation: 'motion-code' | 'ai-cinema' =
-    requestedMode === 'ai-cinema' || requestedMode === 'motion-code'
+  const dur = directives.duration || (directives.factCount ? Math.min(60, directives.factCount * 5 + 8) : 18);
+  const engineRecommendation: 'hyperframes' | 'motion-code' | 'ai-cinema' =
+    requestedMode === 'ai-cinema' || requestedMode === 'motion-code' || requestedMode === 'hyperframes'
       ? requestedMode
       : asksCinemaOnly && !hasUserImage
       ? 'ai-cinema'
       : hasUserImage && userImageRole === 'cinema_first_frame'
       ? 'ai-cinema'
+      : (goalCategory === 'commercial_ad' || goalCategory === 'product_ui_showcase' || (goalCategory === 'cinematic_story' && dur <= 35)) && !explicitDraft && dur <= 35
+      ? 'hyperframes'
       : 'motion-code';
 
   return {
@@ -214,7 +218,7 @@ export async function analyzeVideoIntentWithAI(params: {
   requestedAspectRatio?: VideoAspectRatio;
   requestedDuration?: number;
   requestedWithAudio?: boolean;
-  requestedMode?: 'auto' | 'ai-cinema' | 'motion-code';
+  requestedMode?: 'auto' | 'hyperframes' | 'ai-cinema' | 'motion-code';
   hasUserImage?: boolean;
   messages?: any[];
 }): Promise<VideoConsumerIntent> {
@@ -272,7 +276,10 @@ AVAILABLE LAYOUTS:
 Return STRICT JSON ONLY:
 {
   "goalCategory": "...",
-  "engineRecommendation": "motion-code" | "ai-cinema",
+  "engineRecommendation": "hyperframes" | "motion-code" | "ai-cinema",
+  // "hyperframes" = HTML5 + GSAP + Three.js WebGL + ShotCraft commercial/brand/product/social reels (<=35s, richest visuals & kinetic type!).
+  // "motion-code" = CAD blueprint/vector logo construction, charts, quizzes, or long explainers (>35s).
+  // "ai-cinema" = Pure realistic photo-to-video motion without overlays.
   "language": "uz" | "ru" | "en",
   "durationSec": 18,
   "tone": "warm_artisan" | "energetic" | "luxury" | "tech_sleek" | "architectural" | "playful" | "dramatic",
@@ -355,19 +362,25 @@ ${recentContext ? `Recent Chat Context:\n${recentContext}` : ''}`;
           ? requestedWithAudio
           : true;
 
-      let engineRec: 'motion-code' | 'ai-cinema' =
-        requestedMode === 'ai-cinema' || requestedMode === 'motion-code'
+      let engineRec: 'hyperframes' | 'motion-code' | 'ai-cinema' =
+        requestedMode === 'ai-cinema' || requestedMode === 'motion-code' || requestedMode === 'hyperframes'
           ? requestedMode
-          : directives.mode
+          : directives.mode === 'hyperframes' || directives.mode === 'ai-cinema'
           ? directives.mode
-          : parsed.engineRecommendation === 'ai-cinema' && !hasUserImage
-          ? 'ai-cinema'
           : userImageRole === 'cinema_first_frame'
           ? 'ai-cinema'
+          : parsed.engineRecommendation === 'ai-cinema' && !hasUserImage && !directives.mode
+          ? 'ai-cinema'
+          : (goalCategory === 'commercial_ad' || goalCategory === 'product_ui_showcase') && finalDuration <= 35
+          ? 'hyperframes'
+          : parsed.engineRecommendation === 'hyperframes' && finalDuration <= 35 && goalCategory !== 'brand_identity_draft'
+          ? 'hyperframes'
           : 'motion-code';
 
-      if (directives.wants3D || directives.factCount || goalCategory === 'commercial_ad' || goalCategory === 'brand_identity_draft') {
-        if (requestedMode === 'auto') engineRec = 'motion-code';
+      if (goalCategory === 'brand_identity_draft' && requestedMode === 'auto') {
+        engineRec = 'motion-code';
+      } else if ((directives.wants3D || directives.factCount) && requestedMode === 'auto' && engineRec === 'ai-cinema') {
+        engineRec = goalCategory === 'commercial_ad' && finalDuration <= 35 ? 'hyperframes' : 'motion-code';
       }
 
       return {

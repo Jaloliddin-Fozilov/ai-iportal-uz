@@ -7,12 +7,8 @@ import { LoadBalancer } from '../core/balancer';
 import { generateSpeech } from './audioService';
 import type { VideoAspectRatio } from './videoService';
 import type { VideoConsumerIntent } from './videoIntentArchitect';
-import {
-  render3DSceneObject,
-  draw3DBarColumn,
-  drawPerspectiveFloor3D,
-  type Object3DKind,
-} from './engine3d';
+import { render3DSceneObject, draw3DBarColumn, drawPerspectiveFloor3D, type Object3DKind } from './engine3d';
+import { selectVideoSkillsContext } from './videoSkillsLoader';
 import {
   renderStudioDraftOrConstruct,
   renderStudioArchReveal,
@@ -956,7 +952,9 @@ CREATIVE DIRECTION RULES:
        ? 'Showcase user uploaded product photo prominently inside "split_showcase" / "spotlight_card" alongside "bento_grid" & "story_endcard".'
        : 'Use recommended layouts tailored cleanly to the prompt!'
    })
-   - Recommended Layout Sequence: ${intent.recommendedLayouts.join(' -> ')}`
+   - Recommended Layout Sequence: ${intent.recommendedLayouts.join(' -> ')}
+
+${selectVideoSkillsContext(intent).directorMandate}`
       : hasUserImage
       ? 'CUSTOM USER LOGO/IMAGE ATTACHED! Follow the user prompt strictly to build the whole video around THEIR uploaded image/logo.'
       : wantsSimple
@@ -1262,13 +1260,64 @@ CREATIVE DIRECTION RULES:
   return buildFallbackCodedPlan(prompt, targetSec, lang, factCount);
 }
 
+export async function fetchAIPhotoBuffer(
+  imagePrompt: string,
+  width: number,
+  height: number,
+  seed: number
+): Promise<{ buffer: Buffer; mime: string } | null> {
+  const polKey = (LoadBalancer.selectKey('pollinations')?.key || process.env.POLLINATIONS_API_KEY || '').trim();
+  const reqW = width >= height ? 896 : 512;
+  const reqH = height > width ? 896 : width === height ? 512 : 512;
+  const encoded = encodeURIComponent(`${imagePrompt}, high aesthetic composition, clean lighting`);
+
+  const candidates: { url: string; headers: Record<string, string> }[] = [];
+  if (polKey) {
+    candidates.push({
+      url: `https://gen.pollinations.ai/image/${encoded}?width=${reqW}&height=${reqH}&model=flux&seed=${seed}&nologo=true`,
+      headers: { Authorization: `Bearer ${polKey}` },
+    });
+  }
+  candidates.push({
+    url: `https://image.pollinations.ai/prompt/${encoded}?width=${reqW}&height=${reqH}&model=turbo&seed=${seed}&nologo=true`,
+    headers: {},
+  });
+
+  for (const c of candidates) {
+    try {
+      const res = await fetch(c.url, {
+        headers: { 'User-Agent': 'Iportal-Animation/2.0', ...c.headers },
+        signal: AbortSignal.timeout(9500),
+      });
+      if (!res.ok) continue;
+      const ct = res.headers.get('content-type') || '';
+      if (!ct.includes('image')) continue;
+      const arrBuf = await res.arrayBuffer();
+      if (arrBuf.byteLength < 4000) continue;
+      const mime = ct.split(';')[0].trim() || 'image/jpeg';
+      return { buffer: Buffer.from(arrBuf), mime };
+    } catch {}
+  }
+  return null;
+}
+
+export async function fetchAIPhotoDataUri(
+  imagePrompt: string,
+  width: number,
+  height: number,
+  seed: number
+): Promise<string | null> {
+  const res = await fetchAIPhotoBuffer(imagePrompt, width, height, seed);
+  if (!res) return null;
+  return `data:${res.mime};base64,${res.buffer.toString('base64')}`;
+}
+
 async function fetchSceneBackgroundImages(
   scenes: CodedScene[],
   width: number,
   height: number
 ): Promise<Map<number, Image>> {
   const result = new Map<number, Image>();
-  const polKey = (LoadBalancer.selectKey('pollinations')?.key || process.env.POLLINATIONS_API_KEY || '').trim();
 
   const indices: number[] = [];
   for (let i = 0; i < scenes.length && indices.length < 5; i++) {
@@ -1276,43 +1325,14 @@ async function fetchSceneBackgroundImages(
   }
   if (indices.length === 0) return result;
 
-  const reqW = width >= height ? 896 : 512;
-  const reqH = height > width ? 896 : width === height ? 512 : 512;
-
   await Promise.all(
     indices.map(async (idx) => {
-      const prompt = scenes[idx].imagePrompt!;
-      const seed = 1000 + idx * 91;
-      const encoded = encodeURIComponent(`${prompt}, high aesthetic composition, clean lighting`);
-
-      const candidates: { url: string; headers: Record<string, string> }[] = [];
-      if (polKey) {
-        candidates.push({
-          url: `https://gen.pollinations.ai/image/${encoded}?width=${reqW}&height=${reqH}&model=flux&seed=${seed}&nologo=true`,
-          headers: { Authorization: `Bearer ${polKey}` },
-        });
-      }
-      candidates.push({
-        url: `https://image.pollinations.ai/prompt/${encoded}?width=${reqW}&height=${reqH}&model=turbo&seed=${seed}&nologo=true`,
-        headers: {},
-      });
-
-      for (const c of candidates) {
-        try {
-          const res = await fetch(c.url, {
-            headers: { 'User-Agent': 'Iportal-Animation/2.0', ...c.headers },
-            signal: AbortSignal.timeout(9000),
-          });
-          if (!res.ok) continue;
-          const ct = res.headers.get('content-type') || '';
-          if (!ct.includes('image')) continue;
-          const arrBuf = await res.arrayBuffer();
-          if (arrBuf.byteLength < 4000) continue;
-          const img = await loadImage(Buffer.from(arrBuf));
-          result.set(idx, img);
-          break;
-        } catch {}
-      }
+      const photo = await fetchAIPhotoBuffer(scenes[idx].imagePrompt!, width, height, 1000 + idx * 91);
+      if (!photo) return;
+      try {
+        const img = await loadImage(photo.buffer);
+        result.set(idx, img);
+      } catch {}
     })
   );
 
@@ -1335,17 +1355,31 @@ function getMediaDurationSec(filePath: string): number {
   }
 }
 
-async function synthesizeCodedAudioTrack(
-  plan: CodedVideoPlan,
-  videoDir: string,
-  jobId: string
-): Promise<{ audioPath: string | null; hasAudio: boolean }> {
+export interface AudioSceneTiming {
+  title: string;
+  narration?: string;
+  durationSec: number;
+}
+
+/**
+ * Generates synchronized per-scene voiceover (adjusting durationSec if spoken narration runs slightly longer),
+ * mixes warm ambient pad + broadband noise cut-whoosh SFX (per hyperframes sound.md — NO synthetic chimes)
+ * + final impact thump, and normalizes loudness to -15 LUFS social spec (per ffmpeg-skill).
+ */
+export async function synthesizeStudioAudioMix(params: {
+  scenes: AudioSceneTiming[];
+  language: 'uz' | 'ru' | 'en';
+  voiceGender: 'female' | 'male';
+  videoDir: string;
+  jobId: string;
+}): Promise<{ audioPath: string | null; hasAudio: boolean }> {
+  const { scenes, language, voiceGender, videoDir, jobId } = params;
   const voiceKey =
-    plan.language === 'ru'
+    language === 'ru'
       ? 'ru'
-      : plan.language === 'en'
+      : language === 'en'
       ? 'en'
-      : plan.voiceGender === 'male'
+      : voiceGender === 'male'
       ? 'uz-male'
       : 'uz-female';
 
@@ -1353,8 +1387,8 @@ async function synthesizeCodedAudioTrack(
   const paddedClips: string[] = [];
 
   try {
-    for (let i = 0; i < plan.scenes.length; i++) {
-      const scene = plan.scenes[i];
+    for (let i = 0; i < scenes.length; i++) {
+      const scene = scenes[i];
       const text = (scene.narration || scene.title || '').trim();
       const rawFile = runtimePath(videoDir, `${jobId}-tts-${i}.mp3`);
       const padFile = runtimePath(videoDir, `${jobId}-pad-${i}.m4a`);
@@ -1396,7 +1430,7 @@ async function synthesizeCodedAudioTrack(
           paddedClips.push(padFile);
           continue;
         } catch (ttsErr: any) {
-          console.warn(`[CodedVideo] Scene ${i} TTS failed, inserting silence:`, ttsErr?.message);
+          console.warn(`[StudioAudio] Scene ${i} TTS failed, inserting silence:`, ttsErr?.message);
         }
       }
 
@@ -1434,15 +1468,15 @@ async function synthesizeCodedAudioTrack(
     );
     tempFiles.push(speechTrack);
 
-    const totalDur = plan.scenes.reduce((acc, s) => acc + s.durationSec, 0);
+    const totalDur = scenes.reduce((acc, s) => acc + s.durationSec, 0);
     const mixedTrack = runtimePath(videoDir, `${jobId}-final-audio.m4a`);
 
-    // Compute exact transition boundary timestamps (ms) for subtle scene-cut chime SFX
+    // Broadband pink-noise whoosh at +33ms (1 frame after scene cut per HyperFrames sound.md)
     const cutOffsetsMs: number[] = [];
     let accSec = 0;
-    for (let i = 0; i < plan.scenes.length - 1; i++) {
-      accSec += plan.scenes[i].durationSec;
-      const ms = Math.max(80, Math.round(accSec * 1000) - 40);
+    for (let i = 0; i < scenes.length - 1; i++) {
+      accSec += scenes[i].durationSec;
+      const ms = Math.max(80, Math.round(accSec * 1000) + 33);
       cutOffsetsMs.push(ms);
     }
 
@@ -1450,20 +1484,30 @@ async function synthesizeCodedAudioTrack(
     const sfxChains: string[] = [];
     const sfxMixLabels: string[] = ['[bed]'];
 
-    cutOffsetsMs.slice(0, 12).forEach((ms, idx) => {
+    cutOffsetsMs.slice(0, 10).forEach((ms, idx) => {
       const inIdx = 4 + idx;
-      sfxInputs.push('-f', 'lavfi', '-i', 'sine=frequency=587.33:duration=0.22');
-      sfxChains.push(
-        `[${inIdx}:a]afade=t=in:st=0:d=0.015,afade=t=out:st=0.05:d=0.17,volume=0.07,adelay=${ms}|${ms}[sfx${idx}]`
-      );
+      const isLastImpact = idx === cutOffsetsMs.length - 1;
+      if (isLastImpact) {
+        // Warm sub-impact thump on finale lockup
+        sfxInputs.push('-f', 'lavfi', '-i', 'sine=frequency=86:duration=0.22');
+        sfxChains.push(
+          `[${inIdx}:a]lowpass=f=220,afade=t=in:st=0:d=0.01,afade=t=out:st=0.03:d=0.19,volume=0.18,adelay=${ms}|${ms}[sfx${idx}]`
+        );
+      } else {
+        // Airy pink-noise whoosh (bandpass 240Hz-1300Hz) — zero synthetic ding
+        sfxInputs.push('-f', 'lavfi', '-i', `anoisesrc=color=pink:duration=0.26:seed=${idx + 7}`);
+        sfxChains.push(
+          `[${inIdx}:a]highpass=f=240,lowpass=f=1300,afade=t=in:st=0:d=0.07,afade=t=out:st=0.09:d=0.17,volume=0.11,adelay=${ms}|${ms}[sfx${idx}]`
+        );
+      }
       sfxMixLabels.push(`[sfx${idx}]`);
     });
 
     const filterComplex = [
-      `[1:a][2:a][3:a]amix=inputs=3:duration=shortest,lowpass=f=420,volume=0.030,afade=t=in:st=0:d=0.6,afade=t=out:st=${Math.max(0, totalDur - 0.8).toFixed(2)}:d=0.8[bed]`,
+      `[1:a][2:a][3:a]amix=inputs=3:duration=shortest,lowpass=f=340,volume=0.024,afade=t=in:st=0:d=0.6,afade=t=out:st=${Math.max(0, totalDur - 0.8).toFixed(2)}:d=0.8[bed]`,
       ...sfxChains,
       `${sfxMixLabels.join('')}amix=inputs=${sfxMixLabels.length}:duration=first:normalize=0[bg]`,
-      `[0:a][bg]amix=inputs=2:duration=first:weights=1 0.55[out]`,
+      `[0:a][bg]amix=inputs=2:duration=first:weights=1 0.55,loudnorm=I=-15:TP=-1.5:LRA=11[out]`,
     ].join(';');
 
     execFileSync(
@@ -1493,6 +1537,10 @@ async function synthesizeCodedAudioTrack(
         'aac',
         '-b:a',
         '160k',
+        '-ar',
+        '44100',
+        '-ac',
+        '2',
         '-t',
         totalDur.toFixed(2),
         mixedTrack,
@@ -1502,13 +1550,47 @@ async function synthesizeCodedAudioTrack(
 
     return { audioPath: mixedTrack, hasAudio: true };
   } catch (err: any) {
-    console.warn('[CodedVideo] Audio pipeline failed cleanly, continuing muted:', err?.message);
+    console.warn('[StudioAudio] Audio pipeline failed cleanly, continuing muted:', err?.message);
     return { audioPath: null, hasAudio: false };
   } finally {
     for (const f of tempFiles) {
       removeRuntimeFile(f);
     }
   }
+}
+
+async function synthesizeCodedAudioTrack(
+  plan: CodedVideoPlan,
+  videoDir: string,
+  jobId: string
+): Promise<{ audioPath: string | null; hasAudio: boolean }> {
+  return synthesizeStudioAudioMix({
+    scenes: plan.scenes,
+    language: plan.language,
+    voiceGender: plan.voiceGender,
+    videoDir,
+    jobId,
+  });
+}
+
+export async function resolveUserImageDataUri(
+  imageUrl?: string,
+  imageDataUrl?: string
+): Promise<string | null> {
+  try {
+    if (imageDataUrl && imageDataUrl.startsWith('data:image/')) {
+      return imageDataUrl;
+    }
+    if (imageUrl && /^https?:\/\//i.test(imageUrl)) {
+      const res = await fetch(imageUrl, { signal: AbortSignal.timeout(10000) });
+      if (res.ok) {
+        const ct = (res.headers.get('content-type') || 'image/png').split(';')[0].trim();
+        const buf = Buffer.from(await res.arrayBuffer());
+        return `data:${ct};base64,${buf.toString('base64')}`;
+      }
+    }
+  } catch {}
+  return null;
 }
 
 function drawCoverImageWithKenBurns(
@@ -3684,6 +3766,12 @@ export async function generateCodedMotionVideo(params: {
     '22',
     '-pix_fmt',
     'yuv420p',
+    '-colorspace',
+    'bt709',
+    '-color_primaries',
+    'bt709',
+    '-color_trc',
+    'bt709',
     ...(audioPath ? ['-c:a', 'aac', '-b:a', '160k', '-shortest'] : ['-an']),
     '-movflags',
     '+faststart',

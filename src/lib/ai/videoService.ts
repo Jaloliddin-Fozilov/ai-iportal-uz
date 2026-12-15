@@ -12,6 +12,7 @@ import {
   type VideoMode,
 } from './videoPromptSynthesizer';
 import { generateCodedMotionVideo } from './codedVideoService';
+import { generateHyperFramesVideo } from './hyperframesVideoEngine';
 import { analyzeVideoIntentWithAI } from './videoIntentArchitect';
 
 export type VideoAspectRatio = '16:9' | '9:16' | '1:1';
@@ -645,13 +646,13 @@ async function executeVideoJob(job: VideoJob, params: VideoGenerationParams): Pr
     const directives = intent.directives;
     const resolvedAspect = intent.aspectRatio || job.aspectRatio;
     const resolvedMode: Exclude<VideoMode, 'auto'> =
-      params.mode === 'motion-code' || params.mode === 'ai-cinema'
+      params.mode === 'hyperframes' || params.mode === 'motion-code' || params.mode === 'ai-cinema'
         ? params.mode
         : intent.engineRecommendation;
 
     const defaultDurForMode =
-      resolvedMode === 'motion-code'
-        ? (directives.factCount ? Math.min(90, Math.round(directives.factCount * 5.5 + 8)) : intent.durationSec || 18.0)
+      resolvedMode === 'motion-code' || resolvedMode === 'hyperframes'
+        ? (directives.factCount ? Math.min(90, Math.round(directives.factCount * 5.5 + 8)) : intent.durationSec || 16.0)
         : 5.0;
     const resolvedDuration = directives.duration ?? params.duration ?? defaultDurForMode;
     const resolvedWithAudio = directives.withAudio !== undefined
@@ -665,9 +666,73 @@ async function executeVideoJob(job: VideoJob, params: VideoGenerationParams): Pr
     job.duration = resolvedDuration;
 
     // ──────────────────────────────────────────────────────────────
-    // PATH A: Unlimited CPU Code-to-Video Motion Graphics Engine
+    // PATH A1: HyperFrames Pro HTML5 + GSAP + Three.js Studio Engine
+    // (with instant fail-safe fallback to Coded Motion Graphics Studio)
     // ──────────────────────────────────────────────────────────────
-    if (resolvedMode === 'motion-code') {
+    if (resolvedMode === 'hyperframes') {
+      ensureVideoDir();
+      const hfDefaultW = resolvedAspect === '9:16' ? 720 : resolvedAspect === '1:1' ? 720 : 1280;
+      const hfDefaultH = resolvedAspect === '9:16' ? 1280 : resolvedAspect === '1:1' ? 720 : 720;
+      const hfW = targetWidth || hfDefaultW;
+      const hfH = targetHeight || hfDefaultH;
+      const hfDur = Math.min(Math.max(resolvedDuration || 16, 8), 35);
+
+      job.width = hfW;
+      job.height = hfH;
+      job.duration = hfDur;
+      job.enhancedPrompt = directives.cleanedPrompt;
+      job.stage = `HyperFrames Pro (${hfDur}s, ${hfW}×${hfH}) ishga tushmoqda...`;
+      job.progress = 18;
+      job.updatedAt = Date.now();
+      saveJobsToDisk();
+
+      try {
+        const hfRes = await generateHyperFramesVideo({
+          jobId: job.id,
+          prompt: params.prompt.trim(),
+          aspectRatio: resolvedAspect,
+          duration: hfDur,
+          width: hfW,
+          height: hfH,
+          withAudio: resolvedWithAudio,
+          imageUrl: params.imageUrl,
+          imageDataUrl: params.imageDataUrl,
+          intent,
+          videoDir: VIDEO_DIR,
+          onProgress: (prog, stg) => {
+            job.progress = prog;
+            job.stage = stg;
+            job.updatedAt = Date.now();
+            saveJobsToDisk();
+          },
+        });
+
+        job.status = 'completed';
+        job.progress = 100;
+        job.stage = 'Tayyor!';
+        job.engine = hfRes.engine;
+        job.hasAudio = hfRes.hasAudio;
+        job.duration = hfRes.duration;
+        job.width = hfRes.width;
+        job.height = hfRes.height;
+        job.videoUrl = `/api/v1/videos/file/${job.id}.mp4`;
+        job.updatedAt = Date.now();
+        saveJobsToDisk();
+        return job;
+      } catch (hfErr: any) {
+        console.warn('[VideoService] HyperFrames fallback to Iportal Animation Studio:', hfErr?.message);
+        job.mode = 'motion-code';
+        job.stage = 'Iportal Animation zaxira studiyasiga o‘tilmoqda...';
+        job.progress = 20;
+        job.updatedAt = Date.now();
+        saveJobsToDisk();
+      }
+    }
+
+    // ──────────────────────────────────────────────────────────────
+    // PATH A2: Unlimited CPU Code-to-Video Motion Graphics Engine
+    // ──────────────────────────────────────────────────────────────
+    if (resolvedMode === 'motion-code' || job.mode === 'motion-code') {
       ensureVideoDir();
       const codedDefaultW = resolvedAspect === '9:16' ? 720 : resolvedAspect === '1:1' ? 720 : 1280;
       const codedDefaultH = resolvedAspect === '9:16' ? 1280 : resolvedAspect === '1:1' ? 720 : 720;
@@ -1071,11 +1136,11 @@ export function createVideoJob(params: VideoGenerationParams): { job: VideoJob; 
   const id = `vid-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
   const directives = parseVideoPromptDirectives(params.prompt, params.aspectRatio);
   const initialMode: Exclude<VideoMode, 'auto'> =
-    params.mode === 'motion-code' || params.mode === 'ai-cinema'
+    params.mode === 'hyperframes' || params.mode === 'motion-code' || params.mode === 'ai-cinema'
       ? params.mode
       : directives.mode || 'ai-cinema';
   const defaultDur =
-    initialMode === 'motion-code'
+    initialMode === 'motion-code' || initialMode === 'hyperframes'
       ? (directives.factCount ? Math.min(90, Math.round(directives.factCount * 5.5 + 8)) : 16.0)
       : 5.0;
   const job: VideoJob = {

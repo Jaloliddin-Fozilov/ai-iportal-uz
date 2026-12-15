@@ -107,7 +107,8 @@ export async function POST(req: NextRequest) {
 
     const validAspect: VideoAspectRatio =
       aspectRatio === '9:16' || aspectRatio === '1:1' ? aspectRatio : '16:9';
-    const validMode = mode === 'motion-code' || mode === 'ai-cinema' ? mode : 'auto';
+    const validMode =
+      mode === 'hyperframes' || mode === 'motion-code' || mode === 'ai-cinema' ? mode : 'auto';
 
     const { job, promise } = createVideoJob({
       prompt: (typeof prompt === 'string' && prompt.trim()) || 'Animate this image with smooth cinematic motion',

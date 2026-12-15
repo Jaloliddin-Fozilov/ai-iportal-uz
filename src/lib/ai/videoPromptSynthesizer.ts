@@ -1,7 +1,7 @@
 import { masterRouter } from '../core/router';
 import type { VideoAspectRatio } from './videoService';
 
-export type VideoMode = 'auto' | 'ai-cinema' | 'motion-code';
+export type VideoMode = 'auto' | 'hyperframes' | 'ai-cinema' | 'motion-code';
 
 export interface ParsedVideoDirectives {
   cleanedPrompt: string;
@@ -182,10 +182,13 @@ export function parseVideoPromptDirectives(
   const wants3D = /(?:\b3d\b|three\.?js|3d\s*animat\w*|3d\s*obyekt\w*|3d\s*object\w*|3d\s*grafik\w*)/i.test(rawInput);
   const wantsSimple = /(?:oddiy\s*bo['ʻ‘’]?lsin|juda\s*oddiy|sodda\s*bo['ʻ‘’]?lsin|ortiqcha\s*bezaksiz|\bsimple\b|\bminimalist\b|попроще|простой\s*стиль)/i.test(rawInput);
 
-  // 9. Detect explicit mode hints (Coded Motion Graphics vs AI Cinema)
+  // 9. Detect explicit mode hints (HyperFrames Pro vs Coded Motion Studio vs AI Cinema)
+  const hyperHintRegex = /(?:\bhyperframes?\b|html\s*video|gsap|web\s*motion|pro\s*studio|shotcraft)/i;
   const motionHintRegex = /(?:\b3d\b|three\.?js|kod\s*(?:li|da|orqali)?\s*animat\w*|code\s*animation|coded\s*video|motion\s*(?:graphics|code|video)|remotion|infografika|infographic|grafik|chart|diagramma|statistika|prezentatsiya|slayd|slide|explainer|taqdimot|fakt\w*|fact\w*|emoji\w*|animat[oi]+n\w*|reklama|promo|taqqosla\w*|\bvs\b|versus|quiz|savol[- ]?javob|motivatsi\w*|iqtibos|quote|yangilik\w*|breaking\s*news|news\s*video|brend\w*|brand\w*|logo\w*|logotip\w*|chizma|vektor|vector|maket|device\s*mockup|анимация\s*кодом|инфографика|презентация|слайд|реклама|сравнение|логотип|бренд)/i;
   const cinemaHintRegex = /(?:ai\s*kino|kino\s*kadr|dron|drone|photorealistic|real\s*life|kinematografik)/i;
-  if (motionHintRegex.test(rawInput) || factCount || wants3D) {
+  if (hyperHintRegex.test(rawInput)) {
+    mode = 'hyperframes';
+  } else if (motionHintRegex.test(rawInput) || factCount || wants3D) {
     mode = 'motion-code';
   } else if (cinemaHintRegex.test(rawInput)) {
     mode = 'ai-cinema';
