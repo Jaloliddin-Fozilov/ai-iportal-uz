@@ -155,7 +155,13 @@ export function selectVideoSkillsContext(intent: VideoConsumerIntent): SelectedS
 
   const subPipeline: AnimationSubPipeline = isLongOrCadOrChart ? 'coded-studio' : 'hyperframes-html';
 
-  const applied: string[] = ['hyperframes', 'motion-art-direction', 'animation-principles', 'shot-composition', 'color-motion'];
+  const dynamicFirst: string[] = [];
+  if (wantsThreeJSCinematic) dynamicFirst.push('threejs-cinematic-scenes');
+  if (intent.userImageRole !== 'none') dynamicFirst.push('logo-animation');
+  if (c.shotcraftOpeningCards.length || c.shotcraftTypographyCards.length) dynamicFirst.push('video-shotcraft');
+  dynamicFirst.push('hyperframes', 'kinetic-typography', 'motion-art-direction', 'shot-composition', 'color-motion', 'animation-principles', 'beat-sync-editing', 'ffmpeg-skill');
+  if (intent.aspectRatio === '9:16') dynamicFirst.push('hyperframes/vertical');
+  if (intent.userImageRole === 'brand_logo_hero' || intent.userImageRole === 'logo_cad_construction') dynamicFirst.push('hyperframes/launch');
 
   const lines: string[] = [
     'APPLIED STUDIO SKILLS (Mandatory Craft Rules):',
@@ -169,7 +175,6 @@ export function selectVideoSkillsContext(intent: VideoConsumerIntent): SelectedS
   ];
 
   if (intent.aspectRatio === '9:16') {
-    applied.push('hyperframes/vertical');
     lines.push(
       '3. VERTICAL 9:16 SAFE-ZONE & HOOK:',
       '- Frame 0 MUST already display a vivid hook (never blank, never a bare corner box). Keep ALL text, logos, and buttons centered strictly inside 100% of the safe box (`max-width: 100%`, zero horizontal overflow or clipping!).',
@@ -182,8 +187,7 @@ export function selectVideoSkillsContext(intent: VideoConsumerIntent): SelectedS
     );
   }
 
-  if (intent.userImageRole === 'brand_logo_hero' || intent.userImageRole === 'logo_cad_construction' || intent.userImageRole === 'product_photo_feature') {
-    applied.push('logo-animation', 'hyperframes/launch');
+  if (intent.userImageRole !== 'none') {
     lines.push(
       '4. BRAND LOGO & PRODUCT REVEAL:',
       '- Showcase {{USER_LOGO}} cleanly centered with generous clearspace, spring settle (1.04 -> 1.00), and strong closing brand card (1.5-2.5s).'
@@ -191,25 +195,21 @@ export function selectVideoSkillsContext(intent: VideoConsumerIntent): SelectedS
   }
 
   if (wantsThreeJSCinematic) {
-    applied.push('threejs-cinematic-scenes');
     lines.push(
       '5. THREE.JS CINEMATIC SCENES SKILL (Michael Heina Playbook):',
-      '- Use golden-hour 13deg warm key light (1.0, 0.76, 0.47) behind the hero + cool teal/blue rim shadow contrast + FogExp2 atmospheric depth + ACESFilmic tone mapping + smooth camera push-in + soft-knee metal roughness (~0.55) to avoid harsh specular streaks.',
-      c.threeJSCinematic ? `- Cinematic Lens & Grade reference loaded cleanly.` : ''
+      '- Golden-hour 13deg warm key light (1.0, 0.76, 0.47) behind hero + cool shadow rim + FogExp2 depth + ACESFilmic tone mapping + smooth camera push-in + soft-knee roughness (~0.54).',
+      c.threeJSCinematic ? '- Cinematic Lens & Grade playbook loaded cleanly.' : ''
     );
   }
 
   if (c.shotcraftOpeningCards.length || c.shotcraftTypographyCards.length) {
-    applied.push('video-shotcraft');
     lines.push(
       `6. SHOT-CRAFT RECIPES: opening=[${c.shotcraftOpeningCards.slice(0, 6).join(', ')}], type=[${c.shotcraftTypographyCards.slice(0, 6).join(', ')}], transitions=[${c.shotcraftTransitionCards.slice(0, 6).join(', ')}].`
     );
   }
 
-  applied.push('kinetic-typography', 'beat-sync-editing', 'ffmpeg-skill');
-
   return {
-    appliedSkills: Array.from(new Set(applied)),
+    appliedSkills: Array.from(new Set(dynamicFirst)),
     subPipeline,
     useCinematicThreeJS: wantsThreeJSCinematic,
     directorMandate: lines.filter(Boolean).join('\n'),

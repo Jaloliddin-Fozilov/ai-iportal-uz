@@ -377,7 +377,7 @@ HTML/CSS DESIGN SYSTEM YOU CAN USE INSIDE EACH BEAT'S "html" STRING:
 - NO <script> tags, NO inline event handlers, NO external http:// URLs!
 - Write expressive HTML + inline <svg> illustrations/badges + semantic utility classes OR clean inline style attributes (only safe CSS properties & CSS variables: var(--ground), var(--ink), var(--muted), var(--accent), var(--accent-soft)).
 - ATTACHED ASSETS TOKENS:
-  * ${hasUserImage ? 'USER UPLOADED CUSTOM LOGO/IMAGE IS ATTACHED -> Insert <img src="{{USER_LOGO}}" class="hf-user-logo" alt="brand"/> inside .hf-logo-frame! Showcase their real logo prominently on opening OR finale lockup!' : 'No user image uploaded -> NEVER output {{USER_LOGO}}! Use crisp inline SVG emblems or typography.'}
+  * ${hasUserImage ? 'USER UPLOADED CUSTOM LOGO/IMAGE IS ATTACHED -> Insert <img src="{{USER_LOGO}}" class="hf-user-logo" alt="brand"/> inside .hf-logo-frame! Showcase their real logo prominently on opening OR finale lockup!' : 'No user image uploaded -> NEVER output {{USER_LOGO}} and NEVER draw a plain empty box with a single yellow dot/circle! Instead use crisp pill badges (.hf-badge) + bold kinetic headlines (.hf-display) + multi-card .hf-bento metrics!'}
   * If a beat benefits from real photography (food/bakery/cafe/city/architecture/product/nature), set "photoPrompt" in vivid English AND place <img src="{{PHOTO_0}}" class="hf-photo-cover"/> (use {{PHOTO_0}}, {{PHOTO_1}}, {{PHOTO_2}} cleanly matching beat order or photo index).
 - BUILT-IN MOTION PRIMITIVES (add data-hf="..." on elements so our deterministic GSAP timeline animates them at agency quality!):
   * data-hf="blur-slide" -> Video-ShotCraft displacement + blur focus-pull entrance!
@@ -916,9 +916,9 @@ function buildHyperFramesDocument(params: {
     try {
       const canvas = document.getElementById('hf-3d');
       if (HERO_3D_KIND !== 'none' && USE_WEBGL_3D) {
-        const w3d = Math.max(240, Math.round(${width} * 0.42));
-        const h3d = Math.max(240, Math.round(${height} * 0.42));
-        const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: false, preserveDrawingBuffer: true });
+        const w3d = Math.max(320, Math.round(${width} * 0.56));
+        const h3d = Math.max(320, Math.round(${height} * 0.56));
+        const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, preserveDrawingBuffer: true });
         renderer.setSize(w3d, h3d, false);
         renderer.setPixelRatio(1);
         renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -926,8 +926,10 @@ function buildHyperFramesDocument(params: {
 
         const scene = new THREE.Scene();
         scene.fog = new THREE.FogExp2(new THREE.Color(${JSON.stringify(plan.palette.ground)}), 0.055);
+        const isVert3D = ${height} > ${width};
+        const baseDist = isVert3D ? 8.8 : 6.4;
         const camera = new THREE.PerspectiveCamera(34, ${width} / ${height}, 0.1, 100);
-        camera.position.set(0, 0.25, 6.4);
+        camera.position.set(0, 0.25, baseDist);
 
         // 13-degree golden hour sun behind hero + cool sky shadow rim (from threejs-cinematic-scenes)
         const sunKey = new THREE.DirectionalLight(0xffc278, 2.5);
@@ -985,7 +987,7 @@ function buildHyperFramesDocument(params: {
           heroGroup.rotation.x = Math.sin(t * 0.38) * 0.18;
           heroGroup.position.y = Math.sin(t * 0.65) * 0.12;
           // Filmic slow dolly push + operator micro-sway
-          camera.position.z = 6.4 - (t / Math.max(1, TOTAL_DURATION)) * 0.95;
+          camera.position.z = baseDist - (t / Math.max(1, TOTAL_DURATION)) * 0.95;
           camera.position.x = Math.sin(t * 0.42) * 0.08;
           camera.lookAt(0, 0, 0);
           accentLight.position.x = Math.cos(t * 0.55) * 3.4;
@@ -1174,17 +1176,17 @@ function buildHyperFramesDocument(params: {
       beatEl.querySelectorAll('[data-hf="count-up"]').forEach((el) => {
         const target = parseFloat(el.getAttribute('data-target') || '100') || 100;
         const suffix = el.getAttribute('data-suffix') || '%';
-        const state = { v: 0 };
+        const state = { v: Math.round(target * 0.2) };
         tl.to(
           state,
           {
             v: target,
-            duration: 1.05,
+            duration: 0.72,
             ease: 'power3.out',
             immediateRender: false,
             onUpdate: () => { el.textContent = Math.round(state.v) + suffix; },
           },
-          elemBase + 0.1
+          elemBase + 0.06
         );
       });
 
