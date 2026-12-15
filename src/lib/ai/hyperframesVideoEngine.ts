@@ -348,7 +348,7 @@ function compileScreenplayBeatHtml(
       const cardsMarkup = metrics
         .map((m) => {
           const valRaw = m.value.trim();
-          const numMatch = valRaw.match(/^(\d+(?:\.\d+)?)\s*(%|x|\+|ta)?$/i);
+          const numMatch = valRaw.match(/^(\d+(?:\.\d+)?)(\s*(?:%|x|\+|ta))?$/i);
           const countAttr = numMatch
             ? ` data-hf="count-up" data-target="${escapeHtmlText(numMatch[1])}" data-suffix="${escapeHtmlText(numMatch[2] || '')}"`
             : '';

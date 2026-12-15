@@ -307,7 +307,7 @@ Return STRICT JSON ONLY:
   "object3dHint": "coffee_cup" | "torus_knot" | "rocket_craft" | "coin_stack" | "smartphone_3d" | "laptop_3d" | "trophy_cup" | "brain_neural" | "heart_pulse" | "hourglass_3d" | "compass_star" | "globe_network" | "city_blocks" | "crystal_cluster" | null,
   "markKindHint": "diamond_monogram" | "coffee_mark" | "rocket_mark" | "shield_mark" | "prism_mark" | "spark_mark",
   "brandName": "Short brand/store/topic name (2-22 chars)",
-  "keyMessage": "1 crisp proposition in target language",
+  "keyMessage": "1 crisp proposition in pure target language (pure Uzbek Latin: use bekat/yangi/ajoyib, NEVER Turkish durak/tazelik/harika)",
   "visualDirection": "Vivid English photography & scene description",
   "useEmojis": true | false,
   "minimalStyle": false

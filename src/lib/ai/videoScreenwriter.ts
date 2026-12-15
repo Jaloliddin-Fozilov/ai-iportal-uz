@@ -97,12 +97,28 @@ const VALID_3D = new Set<Hyper3DKind>(['none', 'torus_knot', 'crystal', 'globe',
 
 const BANNED_GENERIC_SLOP_RE = /^(?:brand\s*studio|uztrain|ai\s*platforma|studio\s*craft|kelajakka\s*qo['‘’]?shiling|yuklab\s*oling|endi\s*boshlang)$/i;
 
+function truncateWordsCleanly(text: string, maxLen: number): string {
+  if (text.length <= maxLen) return text;
+  const sub = text.slice(0, maxLen).trimEnd();
+  const lastSpace = sub.lastIndexOf(' ');
+  if (lastSpace >= Math.floor(maxLen * 0.55)) {
+    return sub.slice(0, lastSpace).trimEnd();
+  }
+  return sub;
+}
+
 function sanitizeCopy(raw: unknown, fallback: string, maxLen = 120): string {
-  if (typeof raw !== 'string') return fallback;
-  const cleaned = raw.replace(/\s+/g, ' ').trim();
-  if (!cleaned) return fallback;
-  if (BANNED_GENERIC_SLOP_RE.test(cleaned)) return fallback;
-  return cleaned.slice(0, maxLen);
+  if (typeof raw !== 'string') return truncateWordsCleanly(fallback, maxLen);
+  let cleaned = raw.replace(/\s+/g, ' ').trim();
+  if (!cleaned) return truncateWordsCleanly(fallback, maxLen);
+  if (BANNED_GENERIC_SLOP_RE.test(cleaned)) return truncateWordsCleanly(fallback, maxLen);
+  // Normalize accidental Turkish loanwords into pure Uzbek Latin
+  cleaned = cleaned
+    .replace(/\bdurak(?:lar)?i?\b/gi, 'bekatlari')
+    .replace(/\btazelik\b/gi, 'yangilik')
+    .replace(/\blezzetli\b/gi, 'mazali')
+    .replace(/\bharika\b/gi, 'ajoyib');
+  return truncateWordsCleanly(cleaned, maxLen);
 }
 
 function inferDefaultSubjectTitle(prompt: string, intent: VideoConsumerIntent): string {
@@ -238,9 +254,9 @@ function buildCohesiveFallbackScreenplay(
         durationSec: beatDur,
         transition: 'colour-flood',
         kicker: subject.toUpperCase().slice(0, 22),
-        headline: intent.keyMessage.slice(0, 44) || subject,
-        subline: 'Har bir kadr — aniq mazmun va jonli taassurot.',
-        narration: `Bugun ${subject} haqidagi eng muhim va qiziqarli jihatlarni birgalikda ko‘rib chiqamiz.`,
+        headline: truncateWordsCleanly(intent.keyMessage, 42) || subject,
+        subline: isMap ? 'Tarixiy shaharlar bo‘ylab tezkor safar' : 'Har bir bosqichda yuqori sifat va aniqlik',
+        narration: `Bugun ${subject} haqidagi eng qiziqarli faktlar va muhim jihatlarni ko‘rib chiqamiz.`,
         showUserLogo: hasUserImage,
       },
       {
@@ -250,8 +266,8 @@ function buildCohesiveFallbackScreenplay(
         durationSec: beatDur,
         transition: 'whip',
         kicker: isMap ? 'YO‘NALISH XARITASI' : 'ASOSIY TUZILMA',
-        headline: isMap ? 'Manzildan manzilga aniq yo‘l' : 'Bosqichma-bosqich tizimli yondashuv',
-        subline: 'Har bir qadam o‘zaro uzviy bog‘langan.',
+        headline: isMap ? 'Manzildan manzilga aniq yo‘l' : 'Uch qatlamli aqlli tizim',
+        subline: isMap ? 'Poytaxtdan ko‘hna Samarqand sari' : 'Har bir qadam aniq maqsadga xizmat qiladi',
         narration: isMap
           ? 'Avvalo yo‘nalishdagi asosiy bekatlar va ularning o‘ziga xos tarixiga e’tibor beraylik.'
           : 'Tizim uchta asosiy qatlam orqali aniq va tartibli natija yaratadi.',
@@ -264,9 +280,9 @@ function buildCohesiveFallbackScreenplay(
           : undefined,
         steps: !isMap
           ? [
-              { step: '01', title: 'Mazmunli g‘oya', detail: 'Mavzuga mos aniq ssenariy tuziladi' },
-              { step: '02', title: 'Vizual uyg‘unlik', detail: '3D sahna va matn bir ritmda ishlaydi' },
-              { step: '03', title: 'Tiniq natija', detail: 'Tomoshabin bir qarashda mohiyatni anglaydi' },
+              { step: '01', title: 'Tahlil va reja', detail: 'Vazifa chuqur o‘rganilib yo‘nalish belgilanadi' },
+              { step: '02', title: 'Tizimli ishlov', detail: 'Asosiy jarayonlar bir zumda bajariladi' },
+              { step: '03', title: 'Tayyor natija', detail: 'Foydalanuvchiga aniq va qulay yechim taqdim etiladi' },
             ]
           : undefined,
       },
@@ -276,16 +292,24 @@ function buildCohesiveFallbackScreenplay(
         archetype: isCountdown ? 'countdown_hook' : 'bento_metrics',
         durationSec: beatDur,
         transition: 'blur-swap',
-        kicker: 'ASOSIY QIYMAT',
-        headline: isCountdown ? 'Sanoqli soniyalarda tayyor' : 'Sifatni belgilovchi uch ustun',
-        subline: 'Raqamlar va dalillar bilan isbotlangan yondashuv.',
-        narration: 'Shu sababli har bir detal tomoshabin e’tiborini oxirigacha ushlab turadi.',
+        kicker: isMap ? 'SAFAR KO‘RSATKICHLARI' : 'ASOSIY KO‘RSATKICHLAR',
+        headline: isCountdown ? 'Sanoqli soniyalarda tayyor' : isMap ? 'Tezlik va qulaylik uyg‘unligi' : 'Natijani belgilovchi uch ustun',
+        subline: isMap ? 'Qisqa vaqtda boy tarixiy taassurot' : 'Aniq ko‘rsatkichlar bilan isbotlangan samaradorlik',
+        narration: isMap
+          ? 'Tezkor harakat va qulay sharoit tufayli butun safar maroqli va mazmunli o‘tadi.'
+          : 'Uchta asosiy ko‘rsatkich tizimning haqiqiy kuchini yaqqol ko‘rsatib turadi.',
         countdown: isCountdown ? { number: '30', unit: 'SONIYA', label: 'Tezkor ishga tushish' } : undefined,
-        metrics: [
-          { value: '100%', label: 'Aniq ssenariy', note: 'Boshi va oxiri bog‘langan hikoya' },
-          { value: '3 ta', label: 'Asosiy afzallik', note: 'Har bir karta mazmunni ochadi' },
-          { value: 'HD', label: 'Yuqori aniqlik', note: 'Matn va tasvir to‘liq mutanosib' },
-        ],
+        metrics: isMap
+          ? [
+              { value: '250 km/s', label: 'Maksimal tezlik', note: 'Shaharlar orasini tez bog‘laydi' },
+              { value: '2 soat', label: 'Safar vaqti', note: 'Qulay va sokin sayohat' },
+              { value: '3 ta', label: 'Tarixiy bekat', note: 'Boy meros va madaniyat' },
+            ]
+          : [
+              { value: '99%', label: 'Ishonchlilik', note: 'Barqaror va tezkor ishlash' },
+              { value: '3x', label: 'Yuqori tezlik', note: 'Vaqtingizni sezilarli tejaydi' },
+              { value: '24/7', label: 'Doimiy tayyorlik', note: 'Istalgan paytda uzluksiz xizmat' },
+            ],
       },
       {
         id: 'b3',
@@ -294,9 +318,11 @@ function buildCohesiveFallbackScreenplay(
         durationSec: beatDur,
         transition: 'iris',
         kicker: subject.toUpperCase().slice(0, 22),
-        headline: hasUserImage ? `${subject} bilan tanishing` : `${subject} — yangi nigoh`,
-        subline: intent.keyMessage.slice(0, 64),
-        narration: `Xulosa qilib aytganda, ${subject} sifat va mazmun uyg‘unligini namoyon etadi.`,
+        headline: hasUserImage ? `${subject} bilan tanishing` : isMap ? 'Yangi kashfiyotlar sari' : `${subject} — yangi bosqich`,
+        subline: truncateWordsCleanly(intent.keyMessage, 54) || subject,
+        narration: isMap
+          ? 'Shunday qilib, har bir bekat o‘z tarixi bilan unutilmas taassurot qoldiradi.'
+          : `Xulosa qilib aytganda, ${subject} zamonaviy yondashuv va aniqlikni birlashtiradi.`,
         showUserLogo: hasUserImage,
       },
     ],
@@ -315,11 +341,17 @@ function parseRelaxedScreenplayJson(raw: string): Record<string, unknown> | null
   try {
     return JSON.parse(slice) as Record<string, unknown>;
   } catch {
-    slice = slice
-      .replace(/,\s*([}\]])/g, '$1')
-      .replace(/[“”]/g, '"')
-      .replace(/[\x00-\x1F]+/g, ' ');
-    return JSON.parse(slice) as Record<string, unknown>;
+    try {
+      slice = slice
+        .replace(/(?<!:)\/\/[^\n]*/g, '')
+        .replace(/,\s*([}\]])/g, '$1')
+        .replace(/}\s*{/g, '},{')
+        .replace(/[\u201C\u201D]/g, "'")
+        .replace(/[\x00-\x1F]+/g, ' ');
+      return JSON.parse(slice) as Record<string, unknown>;
+    } catch {
+      return null;
+    }
   }
 }
 
@@ -375,7 +407,7 @@ MANDATORY STORYTELLING QUALITY RULES:
 
 ACTIVE STUDIO CRAFT SKILLS: ${skills.appliedSkills.join(', ')}
 
-Return STRICT VALID JSON ONLY (no markdown, no comments):
+Return STRICT VALID JSON ONLY (no markdown, no comments, and NEVER put unescaped double quotes inside string values — use «» or single apostrophes instead):
 {
   "title": "Short clean title (<=36 chars)",
   "voiceGender": "female" | "male",
@@ -386,12 +418,12 @@ Return STRICT VALID JSON ONLY (no markdown, no comments):
       "id": "b0",
       "role": "hook",
       "archetype": "hero_3d_title",
-      "durationSec": 3.5,
+      "durationSec": 3.2,
       "transition": "colour-flood",
       "kicker": "1-3 WORDS",
       "headline": "2-5 meaningful words in ${langName}",
       "subline": "1 short clarifying line",
-      "narration": "Natural spoken sentence (7-11 words in ${langName})",
+      "narration": "Crisp natural spoken sentence (6-9 words in ${langName})",
       "showUserLogo": ${hasUserImage}
     }
   ]
@@ -418,7 +450,10 @@ Has Uploaded User Logo/Photo: ${hasUserImage} (role: ${intent.userImageRole})`;
       });
       const raw = res?.response?.choices?.[0]?.message?.content?.trim() || '';
       const parsed = parseRelaxedScreenplayJson(raw);
-      if (!parsed || !Array.isArray(parsed?.beats) || parsed.beats.length < 2) continue;
+      if (!parsed || !Array.isArray(parsed?.beats) || parsed.beats.length < 2) {
+        console.warn(`[Screenwriter] Attempt ${attempt + 1} invalid/unparsed JSON. Snippet: ${raw.slice(0, 260)}`);
+        continue;
+      }
 
       const rawBeats = parsed.beats.slice(0, 6);
       const defaultDur = Number(Math.max(2.8, Math.min(6.5, targetSec / rawBeats.length)).toFixed(2));
