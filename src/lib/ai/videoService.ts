@@ -12,6 +12,7 @@ import {
   type VideoMode,
 } from './videoPromptSynthesizer';
 import { generateCodedMotionVideo } from './codedVideoService';
+import { analyzeVideoIntentWithAI } from './videoIntentArchitect';
 
 export type VideoAspectRatio = '16:9' | '9:16' | '1:1';
 export type { VideoMode };
@@ -627,26 +628,35 @@ async function executeVideoJob(job: VideoJob, params: VideoGenerationParams): Pr
   try {
     job.status = 'processing';
     job.progress = 15;
-    job.stage = 'Promptdan format, davomiylik va ovoz parametrlari aniqlanmoqda...';
+    job.stage = 'AI prompt mazmuni, shablon turi va ssenariy yo‘nalishini aniqlamoqda...';
     job.updatedAt = Date.now();
     saveJobsToDisk();
 
-    const directives = parseVideoPromptDirectives(params.prompt, job.aspectRatio);
-    const resolvedAspect = directives.aspectRatio || job.aspectRatio;
     const isI2VInput = Boolean(params.imageUrl || params.imageDataUrl);
+    const intent = await analyzeVideoIntentWithAI({
+      prompt: params.prompt,
+      requestedAspectRatio: job.aspectRatio,
+      requestedDuration: params.duration,
+      requestedWithAudio: params.withAudio,
+      requestedMode: params.mode || 'auto',
+      hasUserImage: isI2VInput,
+      messages: params.messages,
+    });
+    const directives = intent.directives;
+    const resolvedAspect = intent.aspectRatio || job.aspectRatio;
     const resolvedMode: Exclude<VideoMode, 'auto'> =
       params.mode === 'motion-code' || params.mode === 'ai-cinema'
         ? params.mode
-        : directives.mode || (isI2VInput ? 'ai-cinema' : 'ai-cinema');
+        : intent.engineRecommendation;
 
     const defaultDurForMode =
       resolvedMode === 'motion-code'
-        ? (directives.factCount ? Math.min(90, Math.round(directives.factCount * 5.5 + 8)) : 16.0)
+        ? (directives.factCount ? Math.min(90, Math.round(directives.factCount * 5.5 + 8)) : intent.durationSec || 18.0)
         : 5.0;
     const resolvedDuration = directives.duration ?? params.duration ?? defaultDurForMode;
     const resolvedWithAudio = directives.withAudio !== undefined
       ? directives.withAudio
-      : (params.withAudio !== undefined ? params.withAudio : true);
+      : (params.withAudio !== undefined ? params.withAudio : intent.withAudio);
     const targetWidth = directives.targetWidth || params.width;
     const targetHeight = directives.targetHeight || params.height;
 
@@ -684,11 +694,12 @@ async function executeVideoJob(job: VideoJob, params: VideoGenerationParams): Pr
         withAudio: resolvedWithAudio,
         targetLanguage: directives.targetLanguage,
         factCount: directives.factCount,
-        wantsEmoji: directives.wantsEmoji,
+        wantsEmoji: directives.wantsEmoji ?? intent.useEmojis,
         wants3D: directives.wants3D,
-        wantsSimple: directives.wantsSimple,
+        wantsSimple: directives.wantsSimple ?? intent.minimalStyle,
         imageUrl: params.imageUrl,
         imageDataUrl: params.imageDataUrl,
+        intent,
         videoDir: VIDEO_DIR,
         onProgress: (prog, stg) => {
           job.progress = prog;

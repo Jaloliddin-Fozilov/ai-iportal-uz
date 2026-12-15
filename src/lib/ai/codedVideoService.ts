@@ -6,6 +6,7 @@ import { masterRouter } from '../core/router';
 import { LoadBalancer } from '../core/balancer';
 import { generateSpeech } from './audioService';
 import type { VideoAspectRatio } from './videoService';
+import type { VideoConsumerIntent } from './videoIntentArchitect';
 import {
   render3DSceneObject,
   draw3DBarColumn,
@@ -880,6 +881,7 @@ export async function planCodedVideoScenes(params: {
   wants3D?: boolean;
   wantsSimple?: boolean;
   hasUserImage?: boolean;
+  intent?: VideoConsumerIntent;
 }): Promise<CodedVideoPlan> {
   const {
     prompt,
@@ -891,6 +893,7 @@ export async function planCodedVideoScenes(params: {
     wants3D,
     wantsSimple,
     hasUserImage,
+    intent,
   } = params;
   const lang = targetLanguage || detectLanguageSimple(prompt);
   const langName = lang === 'en' ? 'English' : lang === 'ru' ? 'Russian' : 'Uzbek (clean Latin script: oʻ, gʻ)';
@@ -938,11 +941,27 @@ TEXT ANIMS ("textAnim"): "word_pop" | "split_slide" | "type_reveal" | "mega_call
 
 CREATIVE DIRECTION RULES:
 1. ${
-    hasUserImage
-      ? 'CUSTOM USER LOGO/IMAGE ATTACHED! Follow the user prompt strictly to build the whole video around THEIR uploaded image/logo: if brand/logo/design/UI/app/chizma -> MUST use "studio-alabaster" (or requested theme) with "blueprint_draft" -> "vector_construct" ("pen") -> "vector_construct" ("reflect") -> "arch_reveal" -> "device_showcase"! If product/photo/story -> showcase their image inside "cinema_cover", "split_showcase", "spotlight_card", "device_showcase" paired with "bento_grid"/"data_chart"/"scene_3d" matching their prompt!'
+    intent
+      ? `FOLLOW VERIFIED AI CONSUMER INTENT BRIEF:
+   - Goal Category: "${intent.goalCategory}" | Tone: "${intent.tone}" | Brand Name: "${intent.brandName}"
+   - Core Message: "${intent.keyMessage}"
+   - Visual Photography Direction: "${intent.visualDirection}"
+   - Theme: "${intent.themeId}" | Particles: "${intent.particleStyle}"
+   - Uploaded Image Role: "${intent.userImageRole}" (${
+     intent.userImageRole === 'brand_logo_hero'
+       ? 'USER UPLOADED THEIR SHOP/BRAND LOGO FOR A COMMERCIAL AD! Feature appetizing/authentic photography ("imagePrompt" matching visualDirection!), strong selling points, "brandName", and crisp CTA. NEVER output "blueprint_draft", "vector_construct", "arch_reveal", or "device_showcase" CAD wireframe scenes!'
+       : intent.userImageRole === 'logo_cad_construction'
+       ? 'USER WANTS CAD VECTOR LOGO CONSTRUCTION & APP MOCKUP! Choreograph "blueprint_draft" -> "vector_construct" ("pen") -> "vector_construct" ("reflect") -> "arch_reveal" -> "device_showcase"!'
+       : intent.userImageRole === 'product_photo_feature'
+       ? 'Showcase user uploaded product photo prominently inside "split_showcase" / "spotlight_card" alongside "bento_grid" & "story_endcard".'
+       : 'Use recommended layouts tailored cleanly to the prompt!'
+   })
+   - Recommended Layout Sequence: ${intent.recommendedLayouts.join(' -> ')}`
+      : hasUserImage
+      ? 'CUSTOM USER LOGO/IMAGE ATTACHED! Follow the user prompt strictly to build the whole video around THEIR uploaded image/logo.'
       : wantsSimple
       ? 'MINIMAL MODE: Clean spacious layout, theme "clean-minimal-light" or "studio-alabaster", particleStyle "none", floatingEmojis:[].'
-      : 'DIRECTOR CHOREOGRAPHY: If user asks for brand/logo/identity/app/UI/design/architecture OR high-craft showcase: use the "studio-alabaster" theme and choreograph "blueprint_draft" -> "vector_construct" ("pen") -> "vector_construct" ("reflect") -> "arch_reveal" ("reveal") -> "device_showcase" -> "arch_reveal" ("blueprint")! Otherwise craft a rich high-retention multi-angle story mixing "scene_3d", "cinema_cover", "split_showcase", "data_chart" ("bars3d"), "device_showcase", "vector_construct" with concrete numbers ("statValue") and frosted "chips" (NO cliché discount coupons!).'
+      : 'DIRECTOR CHOREOGRAPHY: Match exact consumer goal. Use "blueprint_draft"/"vector_construct"/"device_showcase" ONLY for logo design/app UI; for shops, bakeries, products, restaurants, science, or storytelling mix "cinema_cover", "split_showcase", "bento_grid", "data_chart", "scene_3d", "spotlight_card", "story_endcard" with vivid "imagePrompt" in English and frosted "chips" (NO cliché discount coupons!).'
   }
 2. ${
     wantsSimple
@@ -1144,9 +1163,30 @@ CREATIVE DIRECTION RULES:
         s.durationSec = Number(Math.max(3.5, s.durationSec * factor).toFixed(2));
       }
 
-      // Ensure rich creative 3D or Studio Craft presence (and honor uploaded user logo/image cleanly)
-      const wantsBrandOrLogoCraft =
-        /(?:brend|brand|logo|logotip|chizma|vektor|maket|ilova|app\b|interfeys|dizayn|design|identity|kompaniya|firma|belgi|ikonka)/i.test(prompt);
+      // Ensure scene selection honors Stage-1 AI Consumer Intent (CAD craft ONLY for logo_cad_construction / brand_identity_draft, NEVER overriding commercials/bakeries!)
+      const shouldForceCadCraft = intent
+        ? intent.userImageRole === 'logo_cad_construction' || intent.goalCategory === 'brand_identity_draft'
+        : hasUserImage && /(?:chizma|vektor|simmetriya|pen\b|blueprint|konstruksiya|maket|app\s*icon)/i.test(prompt);
+      const isCommercialWithLogo = intent?.userImageRole === 'brand_logo_hero' || intent?.goalCategory === 'commercial_ad';
+
+      // If LLM accidentally emitted wireframe CAD scenes during a non-CAD commercial ad (e.g. bakery promo), swap cleanly to commercial layouts!
+      if (isCommercialWithLogo && !shouldForceCadCraft) {
+        const commercialSwaps: CodedSceneType[] = ['cinema_cover', 'split_showcase', 'bento_grid', 'spotlight_card', 'story_endcard'];
+        scenes.forEach((sc, i) => {
+          if (
+            sc.type === 'blueprint_draft' ||
+            sc.type === 'vector_construct' ||
+            sc.type === 'arch_reveal' ||
+            sc.type === 'device_showcase'
+          ) {
+            sc.type = i === 0 ? 'cinema_cover' : i === scenes.length - 1 ? 'story_endcard' : commercialSwaps[i % commercialSwaps.length];
+            if (!sc.imagePrompt && intent?.visualDirection) {
+              sc.imagePrompt = intent.visualDirection;
+            }
+          }
+        });
+      }
+
       let hasStudioCraft = scenes.some(
         (s) =>
           s.type === 'blueprint_draft' ||
@@ -1154,7 +1194,7 @@ CREATIVE DIRECTION RULES:
           s.type === 'arch_reveal' ||
           s.type === 'device_showcase'
       );
-      if (hasUserImage && wantsBrandOrLogoCraft && !hasStudioCraft && scenes.length >= 3) {
+      if (shouldForceCadCraft && !hasStudioCraft && scenes.length >= 3) {
         scenes[0].type = 'blueprint_draft';
         scenes[0].stageMode = 'guides';
         scenes[1].type = 'vector_construct';
@@ -1168,7 +1208,7 @@ CREATIVE DIRECTION RULES:
         }
         hasStudioCraft = true;
       }
-      if (!wantsSimple && scenes.length >= 2 && !hasStudioCraft) {
+      if (!wantsSimple && scenes.length >= 2 && !hasStudioCraft && !isCommercialWithLogo) {
         const inferredObj = infer3DObjectFromTopic(prompt);
         const hasDedicated3D = scenes.some((s) => s.type === 'scene_3d');
         if (!hasDedicated3D && (wants3D || scenes.length >= 3)) {
@@ -1188,7 +1228,9 @@ CREATIVE DIRECTION RULES:
       }
 
       const explicitLightReq = /\b(light|white|minimal|oq\s*fon|och\s*rang|oddiy|sodda)\b/i.test(prompt);
-      let chosenTheme: CodedThemeId = validThemes.has(parsed.theme)
+      let chosenTheme: CodedThemeId = intent?.themeId && validThemes.has(intent.themeId)
+        ? intent.themeId
+        : validThemes.has(parsed.theme)
         ? parsed.theme
         : pickThemeFromPrompt(prompt);
       if (!wantsSimple && !explicitLightReq && chosenTheme !== 'studio-alabaster' && THEMES[chosenTheme]?.isLight) {
@@ -1200,14 +1242,16 @@ CREATIVE DIRECTION RULES:
 
       return {
         theme: chosenTheme,
-        particleStyle: validParticles.has(parsed.particleStyle)
+        particleStyle: intent?.particleStyle && validParticles.has(intent.particleStyle)
+          ? intent.particleStyle
+          : validParticles.has(parsed.particleStyle)
           ? parsed.particleStyle
           : THEMES[chosenTheme].isLight
           ? 'dots'
           : 'bokeh',
         language: lang,
         voiceGender: parsed.voiceGender === 'male' ? 'male' : 'female',
-        topicTitle: typeof parsed.topicTitle === 'string' && parsed.topicTitle.trim() ? parsed.topicTitle.slice(0, 52) : extractCleanTopic(prompt),
+        topicTitle: intent?.brandName || (typeof parsed.topicTitle === 'string' && parsed.topicTitle.trim() ? parsed.topicTitle.slice(0, 52) : extractCleanTopic(prompt)),
         scenes,
       };
     } catch (err: any) {
@@ -2113,6 +2157,90 @@ function drawKineticTitle(params: {
   return lines.length * lineH;
 }
 
+function drawBrandLogoMedallion(
+  ctx: SKRSContext2D,
+  logoImg: Image,
+  cx: number,
+  cy: number,
+  boxSize: number,
+  scale: number,
+  theme: ThemePalette,
+  p: number,
+  tGlobal: number
+): void {
+  const enter = easeOutBack(clamp01((p - 0.02) / 0.22));
+  const bob = Math.sin(tGlobal * 2.1) * 4 * scale;
+  const s = 0.85 + 0.15 * clamp01(enter);
+
+  ctx.save();
+  ctx.globalAlpha = clamp01(enter * 1.2);
+  ctx.translate(cx, cy + bob);
+  ctx.scale(s, s);
+
+  // Soft radial glow halo behind logo badge
+  const glow = ctx.createRadialGradient(0, 0, boxSize * 0.2, 0, 0, boxSize * 0.85);
+  glow.addColorStop(0, `${theme.primary}55`);
+  glow.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(0, 0, boxSize * 0.85, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Crisp frosted/cream emblem plate so both transparent and white logos gleam
+  const r = 28 * scale;
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.36)';
+  ctx.shadowBlur = 24 * scale;
+  ctx.shadowOffsetY = 10 * scale;
+  ctx.fillStyle = '#fffdf8';
+  roundRectPath(ctx, -boxSize / 2, -boxSize / 2, boxSize, boxSize, r);
+  ctx.fill();
+  ctx.shadowBlur = 0;
+
+  ctx.strokeStyle = theme.primary;
+  ctx.lineWidth = 2.6 * scale;
+  roundRectPath(ctx, -boxSize / 2, -boxSize / 2, boxSize, boxSize, r);
+  ctx.stroke();
+
+  const iw = Math.max(1, logoImg.width || 1);
+  const ih = Math.max(1, logoImg.height || 1);
+  const padRatio = 0.82;
+  const ratio = Math.min((boxSize * padRatio) / iw, (boxSize * padRatio) / ih);
+  const dw = iw * ratio;
+  const dh = ih * ratio;
+  ctx.drawImage(logoImg, -dw / 2, -dh / 2, dw, dh);
+  ctx.restore();
+}
+
+function drawCornerLogoStamp(
+  ctx: SKRSContext2D,
+  logoImg: Image,
+  rx: number,
+  ty: number,
+  size: number,
+  scale: number,
+  theme: ThemePalette
+): void {
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.35)';
+  ctx.shadowBlur = 12 * scale;
+  ctx.fillStyle = '#fffdf8';
+  roundRectPath(ctx, rx - size, ty, size, size, 16 * scale);
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = theme.primary;
+  ctx.lineWidth = 1.8 * scale;
+  roundRectPath(ctx, rx - size, ty, size, size, 16 * scale);
+  ctx.stroke();
+
+  const iw = Math.max(1, logoImg.width || 1);
+  const ih = Math.max(1, logoImg.height || 1);
+  const ratio = Math.min((size * 0.80) / iw, (size * 0.80) / ih);
+  const dw = iw * ratio;
+  const dh = ih * ratio;
+  ctx.drawImage(logoImg, rx - size / 2 - dw / 2, ty + size / 2 - dh / 2, dw, dh);
+  ctx.restore();
+}
+
 function drawSceneContent(
   ctx: SKRSContext2D,
   scene: CodedScene,
@@ -2322,8 +2450,13 @@ function drawSceneContent(
     const cx = isLeft ? padX : w / 2;
     let curY = align === 'bottom-left' ? h * (isPortrait ? 0.50 : 0.44) : h * 0.28;
 
-    // On bright light themes OR when user attached their own custom logo, render clean framed hero above center/left text
-    if ((userLogo && !scene.object3d) || (theme.isLight && bgImage && isPortrait)) {
+    // When user uploaded their own brand logo/image, showcase it cleanly as a hero medallion!
+    if (userLogo && !scene.object3d) {
+      const mSize = Math.min(maxW, h) * (isPortrait ? 0.28 : 0.24);
+      const mcY = isPortrait ? h * 0.24 : h * 0.28;
+      drawBrandLogoMedallion(ctx, userLogo, cx === padX ? cx + mSize / 2 : cx, mcY, mSize, scale, theme, p, tGlobal);
+      curY = Math.max(curY, mcY + mSize / 2 + 28 * scale);
+    } else if (theme.isLight && bgImage && isPortrait) {
       const fW = maxW;
       const fH = h * 0.28;
       const fY = h * 0.10;
@@ -2331,16 +2464,7 @@ function drawSceneContent(
       roundRectPath(ctx, padX, fY, fW, fH, 22 * scale);
       ctx.save();
       ctx.clip();
-      if (userLogo && !scene.object3d) {
-        ctx.fillStyle = theme.cardBg;
-        ctx.fillRect(padX, fY, fW, fH);
-        const iw = Math.max(1, userLogo.width || 1);
-        const ih = Math.max(1, userLogo.height || 1);
-        const r = Math.min((fW * 0.65) / iw, (fH * 0.72) / ih);
-        const dw = iw * r;
-        const dh = ih * r;
-        ctx.drawImage(userLogo, padX + (fW - dw) / 2, fY + (fH - dh) / 2, dw, dh);
-      } else if (bgImage) {
+      if (bgImage) {
         drawCoverImageWithKenBurns(ctx, bgImage, padX, fY, fW, fH, tGlobal, p);
       }
       ctx.restore();
@@ -2458,6 +2582,11 @@ function drawSceneContent(
       });
     } else if (bgImage) {
       drawCoverImageWithKenBurns(ctx, bgImage, imgX, imgY, imgW, imgH, tGlobal, p);
+      if (userLogo) {
+        drawCornerLogoStamp(ctx, userLogo, imgX + imgW - 14 * scale, imgY + 14 * scale, 64 * scale, scale, theme);
+      }
+    } else if (userLogo) {
+      drawBrandLogoMedallion(ctx, userLogo, imgX + imgW / 2, imgY + imgH / 2, Math.min(imgW, imgH) * 0.72, scale, theme, p, tGlobal);
     } else {
       const g = ctx.createLinearGradient(imgX, imgY, imgX + imgW, imgY + imgH);
       g.addColorStop(0, theme.primary);
@@ -3087,6 +3216,9 @@ function drawSceneContent(
         roundRectPath(ctx, fx, curY, fw, stageH, 24 * scale);
         ctx.stroke();
         drawCardSheen(ctx, fx, curY, fw, stageH, 24 * scale, tGlobal, theme);
+        if (userLogo) {
+          drawCornerLogoStamp(ctx, userLogo, fx + fw - 14 * scale, curY + 14 * scale, 62 * scale, scale, theme);
+        }
         if (scene.statValue) {
           ctx.fillStyle = theme.primary;
           roundRectPath(ctx, fx + 14 * scale, curY + 14 * scale, 108 * scale, 36 * scale, 18 * scale);
@@ -3098,6 +3230,8 @@ function drawSceneContent(
           ctx.fillText(scene.statValue, fx + 68 * scale, curY + 32 * scale);
         }
         ctx.restore();
+      } else if (userLogo) {
+        drawBrandLogoMedallion(ctx, userLogo, w / 2, curY + stageH / 2, Math.min(maxW, stageH) * 0.85, scale, theme, p, tGlobal);
       } else {
         const displayStat = scene.statValue || scene.emoji || '✨';
         drawKineticStatRing(ctx, displayStat, w / 2, curY + stageH / 2, stageH * 0.42, p, tGlobal, scale, theme);
@@ -3233,9 +3367,11 @@ function drawSceneContent(
     return;
   }
 
-  // 11. STORY_ENDCARD — Hero Emblem / 3D Portal + Bold Closing Callout
+  // 11. STORY_ENDCARD — Hero Brand Logo Medallion / 3D Portal + Bold Closing Callout
   const emblemY = contentTopY + Math.min(availH * 0.28, 130 * scale);
-  if (scene.object3d) {
+  if (userLogo && !scene.object3d) {
+    drawBrandLogoMedallion(ctx, userLogo, w / 2, emblemY, Math.min(maxW, availH * 0.44) * 0.78, scale, theme, p, tGlobal);
+  } else if (scene.object3d) {
     render3DSceneObject(ctx, {
       objectKind: scene.object3d,
       centerX: w / 2,
@@ -3453,6 +3589,7 @@ export async function generateCodedMotionVideo(params: {
   wantsSimple?: boolean;
   imageUrl?: string;
   imageDataUrl?: string;
+  intent?: VideoConsumerIntent;
   videoDir: string;
   onProgress?: (progress: number, stage: string) => void;
 }): Promise<{
@@ -3479,6 +3616,7 @@ export async function generateCodedMotionVideo(params: {
     wantsSimple,
     imageUrl,
     imageDataUrl,
+    intent,
     videoDir,
     onProgress,
   } = params;
@@ -3500,6 +3638,7 @@ export async function generateCodedMotionVideo(params: {
     wants3D,
     wantsSimple,
     hasUserImage: Boolean(userLogo),
+    intent,
   });
   const theme = THEMES[plan.theme] || THEMES['ocean-deep'];
 
@@ -3596,10 +3735,9 @@ export async function generateCodedMotionVideo(params: {
         active.scene.type === 'vector_construct' ||
         active.scene.type === 'arch_reveal' ||
         active.scene.type === 'device_showcase';
-      const bgImg = userLogo || bgImages.get(active.idx) || bgImages.get(0);
+      const bgImg = bgImages.get(active.idx) || bgImages.get(0) || (intent?.userImageRole === 'product_photo_feature' ? userLogo : undefined);
       const useFullPhotoBackdrop =
         !isStudioCraftScene &&
-        !userLogo &&
         active.scene.type !== 'split_showcase' &&
         active.scene.type !== 'code_showcase' &&
         !theme.isLight;
@@ -3624,7 +3762,7 @@ export async function generateCodedMotionVideo(params: {
 
       if (active.idx > 0 && transRaw < 1) {
         const prev = boundaries[active.idx - 1];
-        const prevBgImg = userLogo || bgImages.get(prev.idx) || bgImages.get(0);
+        const prevBgImg = bgImages.get(prev.idx) || bgImages.get(0) || (intent?.userImageRole === 'product_photo_feature' ? userLogo : undefined);
         const outAlpha = clamp01(1 - enterT);
         ctx.save();
         ctx.globalAlpha = outAlpha;
