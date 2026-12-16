@@ -1,4 +1,7 @@
 import type { VideoAspectRatio } from '@/lib/ai/videoService';
+import type { StudioTemplateId } from './templates';
+
+export type { StudioTemplateId };
 
 export type StudioTransition = 'iris' | 'whip' | 'blur-swap' | 'colour-flood';
 export type Studio3DKind = 'none' | 'torus_knot' | 'crystal' | 'globe' | 'rings' | 'prism';
@@ -114,6 +117,7 @@ export interface StudioProject {
   voiceGender: 'female' | 'male';
   hero3dKind: Studio3DKind;
   cinematicLook: StudioCinematicLook;
+  templateId?: StudioTemplateId;
   themeId: string;
   palette: StudioPalette;
   userLogoDataUrl?: string | null;

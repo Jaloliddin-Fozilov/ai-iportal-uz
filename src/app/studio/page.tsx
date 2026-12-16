@@ -20,7 +20,9 @@ import {
   X,
 } from 'lucide-react';
 import type { VideoAspectRatio } from '@/lib/ai/videoService';
-import type { StudioImageRole } from '@/lib/studio/types';
+import type { StudioImageRole, StudioTemplateId } from '@/lib/studio/types';
+import { getStudioTemplate } from '@/lib/studio/templates';
+import { TemplateGallery } from '@/components/studio/TemplateGallery';
 import {
   extractFilesFromClipboard,
   getStudioAuthHeaders,
@@ -93,6 +95,7 @@ export default function StudioHomePage() {
   const router = useRouter();
   const [prompt, setPrompt] = useState('');
   const [aspectRatio, setAspectRatio] = useState<VideoAspectRatio>('16:9');
+  const [selectedTemplateId, setSelectedTemplateId] = useState<StudioTemplateId | 'auto'>('auto');
   const [durationSec, setDurationSec] = useState<number>(18);
   const [withAudio, setWithAudio] = useState<boolean>(true);
   const [attachedFile, setAttachedFile] = useState<ParsedStudioFile | null>(null);
@@ -156,6 +159,7 @@ export default function StudioHomePage() {
             `Yuklangan "${attachedFile?.name || 'fayl'}" asosida professional video tayyorla`,
           aspectRatio,
           duration: durationSec,
+          templateId: selectedTemplateId,
           imageDataUrl: attachedFile?.kind === 'image' ? attachedFile.dataUrl : undefined,
           imageRole,
           fileTextContext: attachedFile?.kind === 'text' ? attachedFile.textContent : undefined,
@@ -171,11 +175,13 @@ export default function StudioHomePage() {
     }
   };
 
-  const handleCreateBlank = async () => {
+  const handleCreateBlank = async (overrideTemplateId?: StudioTemplateId) => {
     if (creating || creatingBlank) return;
     setCreatingBlank(true);
     setError(null);
     try {
+      const tplChoice =
+        overrideTemplateId || (selectedTemplateId !== 'auto' ? selectedTemplateId : 'cinema-3d');
       const res = await fetch('/api/v1/videos/studio', {
         method: 'POST',
         headers: {
@@ -185,6 +191,7 @@ export default function StudioHomePage() {
         body: JSON.stringify({
           mode: 'blank',
           aspectRatio,
+          templateId: tplChoice,
         }),
       });
       const data = await res.json();
@@ -247,7 +254,7 @@ export default function StudioHomePage() {
           <button
             type="button"
             disabled={creating || creatingBlank}
-            onClick={handleCreateBlank}
+            onClick={() => handleCreateBlank()}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#191d28] hover:bg-[#232939] border border-[#2c3345] text-xs font-semibold text-slate-200 cursor-pointer"
           >
             {creatingBlank ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5 text-emerald-400" />}
@@ -388,6 +395,24 @@ export default function StudioHomePage() {
                   <span>{withAudio ? 'Diktor ovozi' : 'Ovozsiz'}</span>
                 </button>
 
+                {/* Selected Template Indicator Pill */}
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#161922] border border-[#262c3b] text-[11px] font-semibold text-slate-200">
+                  <span
+                    className="w-2.5 h-2.5 rounded-full"
+                    style={{
+                      backgroundColor:
+                        selectedTemplateId === 'auto'
+                          ? '#10b981'
+                          : getStudioTemplate(selectedTemplateId).palette.accent,
+                    }}
+                  />
+                  <span>
+                    {selectedTemplateId === 'auto'
+                      ? 'Shablon: Avto'
+                      : getStudioTemplate(selectedTemplateId).name}
+                  </span>
+                </span>
+
                 {/* File Attach */}
                 <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#161922] hover:bg-[#1e2330] border border-[#252a38] text-[11px] font-semibold text-slate-300 cursor-pointer">
                   <Paperclip className="w-3.5 h-3.5 text-emerald-400" />
@@ -430,7 +455,28 @@ export default function StudioHomePage() {
             )}
           </form>
 
-          {/* Quick Starter Templates */}
+          {/* 14 Professional Visual Templates Gallery */}
+          <section className="space-y-3 pt-2">
+            <div className="flex flex-wrap items-end justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-bold text-white tracking-tight">
+                  Professional Video Shablonlari (14 ta dizayn tizimi)
+                </h2>
+                <p className="text-[11px] text-slate-400">
+                  Har bir shablon o‘zining alohida foni, shrifti, karta uslubi va animatsiya xarakteriga ega. Tanlab prompt yozing yoki darhol tahrirni boshlang.
+                </p>
+              </div>
+            </div>
+
+            <TemplateGallery
+              allowAuto
+              selectedId={selectedTemplateId}
+              onSelect={(id) => setSelectedTemplateId(id)}
+              onQuickStartTemplate={(tplId) => handleCreateBlank(tplId)}
+            />
+          </section>
+
+          {/* Quick Prompt Ideas */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
             {STARTER_TEMPLATES.map((tpl) => (
               <button

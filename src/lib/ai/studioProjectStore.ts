@@ -18,8 +18,15 @@ import {
   type StudioCameraMove,
   type StudioImageRole,
   type StudioProject,
+  type StudioTemplateId,
   type StudioTransition,
 } from '../studio/types';
+import {
+  getStudioTemplate,
+  isValidStudioTemplateId,
+  pickTemplateForPrompt,
+  STUDIO_TEMPLATES,
+} from '../studio/templates';
 
 const globalForStudio = globalThis as unknown as {
   __iportalStudioProjects?: Map<string, StudioProject>;
@@ -153,6 +160,7 @@ export async function createStudioProjectFromPrompt(params: {
   aspectRatio?: VideoAspectRatio;
   durationSec?: number;
   withAudio?: boolean;
+  templateId?: StudioTemplateId | 'auto';
   imageUrl?: string;
   imageDataUrl?: string;
   imageRole?: StudioImageRole;
@@ -167,6 +175,7 @@ export async function createStudioProjectFromPrompt(params: {
     aspectRatio = '16:9',
     durationSec,
     withAudio = true,
+    templateId,
     imageUrl,
     imageDataUrl,
     imageRole = 'auto',
@@ -204,7 +213,10 @@ export async function createStudioProjectFromPrompt(params: {
   const dims = getDimensionsForAspect(resolvedAspect);
   const targetSec = Math.min(Math.max(durationSec || intent.durationSec || 16, 10), 45);
   const skillsSummary = selectVideoSkillsContext(intent);
-  const themePreset = STUDIO_THEME_PRESETS[intent.themeId] || STUDIO_THEME_PRESETS['ocean-deep'];
+  const resolvedTemplate = isValidStudioTemplateId(templateId)
+    ? getStudioTemplate(templateId)
+    : pickTemplateForPrompt(prompt, resolvedAspect);
+  const activePalette = resolvedTemplate.palette || (STUDIO_THEME_PRESETS[intent.themeId] || STUDIO_THEME_PRESETS['ocean-deep']).palette;
 
   const screenplay = await writeVideoScreenplayWithAI({
     prompt: promptWithFile,
@@ -213,7 +225,7 @@ export async function createStudioProjectFromPrompt(params: {
     targetSec,
     width: dims.width,
     height: dims.height,
-    palette: themePreset.palette,
+    palette: activePalette,
   });
 
   // If user attached a non-logo scene/product/sample photo, showcase it cleanly inside beat 1!
@@ -288,15 +300,16 @@ export async function createStudioProjectFromPrompt(params: {
     height: dims.height,
     language: screenplay.language,
     voiceGender: screenplay.voiceGender,
-    hero3dKind: screenplay.hero3dKind === 'none' ? 'rings' : screenplay.hero3dKind,
-    cinematicLook: screenplay.cinematicLook,
-    themeId: intent.themeId || 'ocean-deep',
-    palette: screenplay.palette,
+    templateId: resolvedTemplate.id,
+    hero3dKind: resolvedTemplate.hero3dKind,
+    cinematicLook: resolvedTemplate.cinematicLook,
+    themeId: resolvedTemplate.themeId,
+    palette: resolvedTemplate.palette,
     userLogoDataUrl: treatAsBrandLogo ? uploadedDataUrl : null,
-    bgMusicPreset: existing?.bgMusicPreset || 'ambient-modern',
+    bgMusicPreset: existing?.bgMusicPreset || resolvedTemplate.bgMusicPreset,
     bgMusicVolume: existing?.bgMusicVolume ?? 0.16,
     captionsEnabled: existing?.captionsEnabled ?? true,
-    captionStyle: existing?.captionStyle || 'karaoke-pill',
+    captionStyle: existing?.captionStyle || resolvedTemplate.captionStyle,
     watermarkText: existing?.watermarkText ?? 'ai.iportal.uz',
     appliedSkills: skillsSummary.appliedSkills,
     narrativeSummary: screenplay.narrativeSummary,
@@ -395,7 +408,8 @@ The user is chatting with you in the right-hand Assistant panel to either:
 2. "action": "edit" — Improve, rewrite, add, reorder, or customize beats in the CURRENT project (e.g., "matnlarni kuchliroq qil", "2-sahnaga shu rasmni qo'y", "3D prizma qil", "oxiriga xulosa qo'sh", "rangni issiq terrakota qil").
 
 Current project:
-- Title: "${project.title}" | Aspect: ${project.aspectRatio} | Theme: ${project.themeId} | Hero3D: ${project.hero3dKind}
+- Title: "${project.title}" | Aspect: ${project.aspectRatio} | Template: ${project.templateId || 'cinema-3d'} | Theme: ${project.themeId} | Hero3D: ${project.hero3dKind}
+- Available Templates: ${STUDIO_TEMPLATES.map((t) => `${t.id} (${t.name})`).join(', ')}
 - Beats (${project.beats.length}): ${JSON.stringify(compactBeats)}
 - Active selected beat index: ${selectedBeatIdx}
 - Has user attachment now: ${attachmentKind ? `${attachmentKind} (${attachmentName || 'file'}, role preference: ${attachmentRole})` : 'none'}
@@ -407,6 +421,7 @@ Return STRICT JSON ONLY:
   "regeneratePrompt": "If action=regenerate, clean full video prompt to build from scratch",
   "projectPatch": {
     "title": "optional updated title",
+    "templateId": "optional template id from Available Templates above (switches full visual design system!)",
     "themeId": "optional ocean-deep|warm-terracotta|cyber-emerald|royal-violet|editorial-noir|crimson-impact|studio-alabaster",
     "hero3dKind": "optional globe|prism|crystal|rings|torus_knot|none",
     "bgMusicPreset": "optional none|ambient-modern|epic-cinema|energetic-beat|warm-acoustic"
@@ -498,15 +513,30 @@ Return STRICT JSON ONLY:
   let nextBeats = [...project.beats];
   const projPatch = (decision.projectPatch || {}) as Record<string, unknown>;
   const nextTitle = typeof projPatch.title === 'string' && projPatch.title.trim() ? projPatch.title.trim() : project.title;
+  const switchedTpl =
+    typeof projPatch.templateId === 'string' && isValidStudioTemplateId(projPatch.templateId)
+      ? getStudioTemplate(projPatch.templateId)
+      : null;
+  const nextTemplateId = switchedTpl ? switchedTpl.id : project.templateId || 'cinema-3d';
   const nextThemeId =
     typeof projPatch.themeId === 'string' && STUDIO_THEME_PRESETS[projPatch.themeId]
       ? projPatch.themeId
+      : switchedTpl
+      ? switchedTpl.themeId
       : project.themeId;
-  const nextPalette = STUDIO_THEME_PRESETS[nextThemeId]?.palette || project.palette;
+  const nextPalette =
+    typeof projPatch.themeId === 'string' && STUDIO_THEME_PRESETS[projPatch.themeId]
+      ? STUDIO_THEME_PRESETS[projPatch.themeId].palette
+      : switchedTpl
+      ? switchedTpl.palette
+      : project.palette;
   const nextHero3d =
     typeof projPatch.hero3dKind === 'string'
       ? (projPatch.hero3dKind as Studio3DKind)
+      : switchedTpl
+      ? switchedTpl.hero3dKind
       : project.hero3dKind;
+  const nextCaptionStyle = switchedTpl ? switchedTpl.captionStyle : project.captionStyle;
   let nextLogo = project.userLogoDataUrl;
 
   if (attachmentKind === 'image' && attachmentDataUrl && attachmentRole === 'brand_logo') {
@@ -621,9 +651,11 @@ Return STRICT JSON ONLY:
 
   const updated = updateStudioProjectForOwner(project.id, ownerId, {
     title: nextTitle,
+    templateId: nextTemplateId,
     themeId: nextThemeId,
     palette: nextPalette,
     hero3dKind: nextHero3d,
+    captionStyle: nextCaptionStyle,
     userLogoDataUrl: nextLogo,
     beats: nextBeats,
     assistantHistory: [...(project.assistantHistory || []), userHistoryItem, assistantMsg].slice(-30),
@@ -640,46 +672,48 @@ export function createBlankStudioProject(params: {
   ownerId: string;
   aspectRatio?: VideoAspectRatio;
   title?: string;
+  templateId?: StudioTemplateId;
 }): StudioProject {
   const aspect = params.aspectRatio || '16:9';
   const dims = getDimensionsForAspect(aspect);
-  const preset = STUDIO_THEME_PRESETS['ocean-deep'];
+  const tpl = getStudioTemplate(params.templateId || 'cinema-3d');
   const now = Date.now();
   const projectId = `stu-${now}-${Math.random().toString(16).slice(2, 8)}`;
 
   const project: StudioProject = {
     id: projectId,
     ownerId: params.ownerId,
-    title: params.title?.trim() || 'Yangi Video Loyiha',
+    title: params.title?.trim() || `${tpl.name} Loyiha`,
     prompt: 'Custom timeline project',
     aspectRatio: aspect,
     width: dims.width,
     height: dims.height,
     language: 'uz',
     voiceGender: 'female',
-    hero3dKind: 'rings',
-    cinematicLook: 'golden-hour-cinema',
-    themeId: 'ocean-deep',
-    palette: preset.palette,
+    templateId: tpl.id,
+    hero3dKind: tpl.hero3dKind,
+    cinematicLook: tpl.cinematicLook,
+    themeId: tpl.themeId,
+    palette: tpl.palette,
     userLogoDataUrl: null,
-    bgMusicPreset: 'ambient-modern',
+    bgMusicPreset: tpl.bgMusicPreset,
     bgMusicVolume: 0.16,
     captionsEnabled: true,
-    captionStyle: 'karaoke-pill',
+    captionStyle: tpl.captionStyle,
     watermarkText: 'ai.iportal.uz',
-    appliedSkills: ['hyperframes', 'threejs-3d', 'kinetic-typography'],
-    narrativeSummary: 'Timeline dan boshlangan shaxsiy video loyiha.',
+    appliedSkills: [tpl.id, 'hyperframes', 'kinetic-typography'],
+    narrativeSummary: `${tpl.name} shabloni asosida boshlangan loyiha.`,
     beats: [
       {
         id: `beat-${now.toString(36)}-1`,
         role: 'hook',
         archetype: 'hero_3d_title',
         durationSec: 4.0,
-        transition: 'colour-flood',
+        transition: tpl.defaultTransition,
         cameraMove: 'push-in',
         kicker: '01 · KIRISH',
         headline: 'Yangi video sarlavhasi',
-        subline: 'Matnni o‘ng inspektordan yoki AI Rejissyor orqali tahrirlang.',
+        subline: 'Har bir sahnani o‘ng paneldan yoki AI Rejissyor orqali tahrirlang.',
         narration: 'Yangi loyihangiz tayyor. Har bir sahnani xohlaganingizcha o‘zgartiring.',
         audioDataUrl: null,
       },
@@ -688,16 +722,16 @@ export function createBlankStudioProject(params: {
         role: 'proof',
         archetype: 'bento_metrics',
         durationSec: 4.2,
-        transition: 'whip',
+        transition: tpl.defaultTransition,
         cameraMove: 'orbit-right',
         kicker: '02 · ASOSIY FAKTLAR',
         headline: 'Eng muhim ko‘rsatkichlar',
         subline: 'Aniq raqamlar ishonchni oshiradi.',
         narration: 'Raqamlar va qadamlarni oson tahrirlab, qurilmangizda MP4 qiling.',
         metrics: [
-          { value: '60 FPS', label: 'Silliq', note: 'Real vaqtda 3D preview' },
+          { value: '60 FPS', label: 'Silliq', note: 'Real vaqtda preview' },
           { value: '100%', label: 'Lokal GPU', note: 'Qurilmangizda tezkor eksport' },
-          { value: 'HD', label: 'Sifat', note: 'Audio va subtitrlar bilan' },
+          { value: '14+', label: 'Shablon', note: 'Turli professional uslublar' },
         ],
         audioDataUrl: null,
       },
@@ -706,7 +740,7 @@ export function createBlankStudioProject(params: {
         role: 'endcard',
         archetype: 'brand_logo_outro',
         durationSec: 3.5,
-        transition: 'iris',
+        transition: tpl.defaultTransition,
         cameraMove: 'settle',
         kicker: 'YAKUN',
         headline: 'Bugunoq boshlang',

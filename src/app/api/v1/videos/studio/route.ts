@@ -6,7 +6,8 @@ import {
 } from '@/lib/ai/studioProjectStore';
 import { resolveStudioOwnerId } from '@/lib/ai/studioAuth';
 import type { VideoAspectRatio } from '@/lib/ai/videoService';
-import type { StudioImageRole } from '@/lib/studio/types';
+import type { StudioImageRole, StudioTemplateId } from '@/lib/studio/types';
+import { isValidStudioTemplateId } from '@/lib/studio/templates';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -18,6 +19,7 @@ export async function GET(req: NextRequest) {
     id: p.id,
     title: p.title,
     aspectRatio: p.aspectRatio,
+    templateId: p.templateId || 'cinema-3d',
     beatCount: p.beats.length,
     totalDuration: Number(p.beats.reduce((a, b) => a + b.durationSec, 0).toFixed(1)),
     accent: p.palette?.accent || '#10b981',
@@ -34,11 +36,16 @@ export async function POST(req: NextRequest) {
     const aspect: VideoAspectRatio =
       body?.aspectRatio === '9:16' || body?.aspectRatio === '1:1' ? body.aspectRatio : '16:9';
 
+    const templateId: StudioTemplateId | undefined = isValidStudioTemplateId(body?.templateId)
+      ? body.templateId
+      : undefined;
+
     if (body?.mode === 'blank') {
       const project = createBlankStudioProject({
         ownerId,
         aspectRatio: aspect,
         title: typeof body?.title === 'string' ? body.title : undefined,
+        templateId,
       });
       return NextResponse.json({
         success: true,
@@ -63,6 +70,7 @@ export async function POST(req: NextRequest) {
       aspectRatio: aspect,
       durationSec: typeof body?.duration === 'number' ? body.duration : undefined,
       withAudio: body?.withAudio !== false,
+      templateId: templateId || 'auto',
       imageUrl: typeof body?.imageUrl === 'string' ? body.imageUrl : undefined,
       imageDataUrl: typeof body?.imageDataUrl === 'string' ? body.imageDataUrl : undefined,
       imageRole,

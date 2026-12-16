@@ -37,8 +37,11 @@ import {
   type StudioCaptionStyle,
   type StudioCinematicLook,
   type StudioProject,
+  type StudioTemplateId,
   type StudioTransition,
 } from '@/lib/studio/types';
+import { getStudioTemplate } from '@/lib/studio/templates';
+import { TemplateGallery } from './TemplateGallery';
 
 interface StudioInspectorProps {
   project: StudioProject;
@@ -761,6 +764,37 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
 
         {tab === 'style' && (
           <>
+            {/* Visual 14-Template Instant Switcher */}
+            <section className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-[0.08em] text-slate-400">
+                  Video Shabloni (14 ta)
+                </span>
+                <span className="text-[10px] font-semibold text-emerald-400">
+                  {getStudioTemplate(project.templateId).name}
+                </span>
+              </div>
+              <TemplateGallery
+                compact
+                selectedId={project.templateId || 'cinema-3d'}
+                onSelect={(id) => {
+                  if (id === 'auto') return;
+                  const tpl = getStudioTemplate(id as StudioTemplateId);
+                  onUpdateProject((p) => ({
+                    ...p,
+                    templateId: tpl.id,
+                    themeId: tpl.themeId,
+                    palette: tpl.palette,
+                    hero3dKind: tpl.hero3dKind,
+                    cinematicLook: tpl.cinematicLook,
+                    captionStyle: tpl.captionStyle,
+                    bgMusicPreset: tpl.bgMusicPreset,
+                    beats: p.beats.map((b) => ({ ...b, transition: tpl.defaultTransition })),
+                  }));
+                }}
+              />
+            </section>
+
             {/* Palette Swatch Grid */}
             <section className="space-y-2">
               <span className="block text-[10px] font-bold uppercase tracking-[0.08em] text-slate-400">

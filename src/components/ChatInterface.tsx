@@ -39,6 +39,7 @@ import { addImageToGallery, addVideoToGallery } from '@/lib/storage/clientGaller
 import { saveClientVideoBlob } from '@/lib/storage/clientVideoBlobStore';
 import { exportStudioProjectToMp4 } from '@/lib/studio/clientMp4Exporter';
 import { getStudioAuthHeaders } from '@/lib/studio/clientMediaHelper';
+import { getStudioTemplate, type StudioTemplateId } from '@/lib/studio/templates';
 
 type ChatMessageItemData = ChatSession['messages'][0];
 
@@ -50,6 +51,7 @@ export const ChatInterface: React.FC = () => {
   const [selectedModel, setSelectedModel] = useState<string>('iportal-ai');
   const [videoAspectRatio, setVideoAspectRatio] = useState<'16:9' | '9:16' | '1:1'>('16:9');
   const [videoMode, setVideoMode] = useState<'auto' | 'ai-cinema' | 'motion-code'>('auto');
+  const [videoTemplateId, setVideoTemplateId] = useState<StudioTemplateId | 'auto'>('auto');
   const [isStreaming, setIsStreaming] = useState(false);
   const [systemPrompt, setSystemPrompt] = useState('');
   const [abortController, setAbortController] = useState<AbortController | null>(null);
@@ -300,6 +302,7 @@ export const ChatInterface: React.FC = () => {
             imageUrl,
             imageDataUrl,
             aspectRatio: videoAspectRatio,
+            templateId: videoTemplateId,
             messages: contextMessages,
             withAudio: true,
           }),
@@ -344,7 +347,8 @@ export const ChatInterface: React.FC = () => {
         if (target) {
           const mb = (exported.blob.size / 1024 / 1024).toFixed(2);
           const renderSec = (exported.renderMs / 1000).toFixed(1);
-          target.content = `[🎬 ${proj.title || prompt}](${saved.url})\n\n[🎛️ Pro Video Studiyada tahrirlash](/studio/${studioData.projectId})\n\n**Ssenariy:** *${proj.narrativeSummary || prompt}*\n**Engine:** ${engineLabel} (${exported.width}×${exported.height} · ${exported.fps}fps · ${exported.durationSec}s · ${mb} MB) • **Sahna:** ${proj.beats?.length || 4} ta • Qurilmangizda ${renderSec}s ichida yaratildi`;
+          const tplName = getStudioTemplate(proj.templateId).name;
+          target.content = `[🎬 ${proj.title || prompt}](${saved.url})\n\n[🎛️ Pro Video Studiyada tahrirlash](/studio/${studioData.projectId})\n\n**Ssenariy:** *${proj.narrativeSummary || prompt}*\n**Shablon:** ${tplName} • **Engine:** ${engineLabel} (${exported.width}×${exported.height} · ${exported.fps}fps · ${exported.durationSec}s · ${mb} MB) • **Sahna:** ${proj.beats?.length || 4} ta • Qurilmangizda ${renderSec}s ichida yaratildi`;
           setSessions((prev) => {
             saveStoredSessions(prev);
             return [...prev];
@@ -1017,6 +1021,8 @@ export const ChatInterface: React.FC = () => {
                     onChangeVideoAspectRatio={setVideoAspectRatio}
                     videoMode={videoMode}
                     onChangeVideoMode={setVideoMode}
+                    videoTemplateId={videoTemplateId}
+                    onChangeVideoTemplateId={setVideoTemplateId}
                   />
                 </div>
 
@@ -1065,6 +1071,8 @@ export const ChatInterface: React.FC = () => {
                 onChangeVideoAspectRatio={setVideoAspectRatio}
                 videoMode={videoMode}
                 onChangeVideoMode={setVideoMode}
+                videoTemplateId={videoTemplateId}
+                onChangeVideoTemplateId={setVideoTemplateId}
               />
             </div>
           )}

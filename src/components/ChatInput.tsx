@@ -18,11 +18,19 @@ import {
   Loader2,
   Mic,
   MicOff,
-  Video
+  Video,
+  Palette,
+  Check
 } from 'lucide-react';
 import { ModelSelector } from './ModelSelector';
 import { ChatAttachment } from '@/lib/core/types';
 import { extractTextFromFile } from '@/lib/utils/fileParser';
+import {
+  getStudioTemplate,
+  STUDIO_TEMPLATES,
+  type StudioTemplateId,
+} from '@/lib/studio/templates';
+import { TemplatePreviewThumbnail } from './studio/TemplateGallery';
 
 interface ChatInputProps {
   onSendMessage: (message: string, attachments?: ChatAttachment[]) => void;
@@ -36,6 +44,8 @@ interface ChatInputProps {
   onChangeVideoAspectRatio?: (ratio: '16:9' | '9:16' | '1:1') => void;
   videoMode?: 'auto' | 'ai-cinema' | 'motion-code';
   onChangeVideoMode?: (mode: 'auto' | 'ai-cinema' | 'motion-code') => void;
+  videoTemplateId?: StudioTemplateId | 'auto';
+  onChangeVideoTemplateId?: (id: StudioTemplateId | 'auto') => void;
 }
 
 export const ChatInput: React.FC<ChatInputProps> = ({
@@ -50,9 +60,12 @@ export const ChatInput: React.FC<ChatInputProps> = ({
   onChangeVideoAspectRatio,
   videoMode = 'auto',
   onChangeVideoMode,
+  videoTemplateId = 'auto',
+  onChangeVideoTemplateId,
 }) => {
   const [input, setInput] = useState('');
   const [showSystemSettings, setShowSystemSettings] = useState(false);
+  const [showTemplatePicker, setShowTemplatePicker] = useState(false);
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [isDragging, setIsDragging] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
@@ -542,6 +555,87 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                   </button>
                 ))}
               </div>
+
+              {onChangeVideoTemplateId && videoMode !== 'ai-cinema' && (
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setShowTemplatePicker((v) => !v)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10px] font-bold transition-all cursor-pointer ${
+                      videoTemplateId !== 'auto'
+                        ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                        : 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200/70'
+                    }`}
+                    title="Video dizayn shablonini tanlash (14 ta professional shablon)"
+                  >
+                    <Palette className="w-3 h-3 text-emerald-600" />
+                    <span className="max-w-[110px] truncate">
+                      {videoTemplateId === 'auto'
+                        ? 'Shablon: Avto'
+                        : getStudioTemplate(videoTemplateId).name}
+                    </span>
+                  </button>
+
+                  {showTemplatePicker && (
+                    <>
+                      <div
+                        className="fixed inset-0 z-40"
+                        onClick={() => setShowTemplatePicker(false)}
+                      />
+                      <div className="absolute bottom-full left-0 sm:left-auto sm:right-0 mb-2 w-[310px] sm:w-[440px] max-h-[380px] overflow-y-auto rounded-2xl bg-[#111318] border border-slate-700 shadow-2xl p-3 z-50 text-left">
+                        <div className="flex items-center justify-between mb-2">
+                          <span className="text-[11px] font-bold text-white">
+                            Video Shabloni (14 ta dizayn)
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onChangeVideoTemplateId('auto');
+                              setShowTemplatePicker(false);
+                            }}
+                            className={`px-2 py-0.5 rounded-lg text-[10px] font-bold cursor-pointer ${
+                              videoTemplateId === 'auto'
+                                ? 'bg-emerald-500 text-slate-950'
+                                : 'bg-slate-800 text-slate-300 hover:text-white'
+                            }`}
+                          >
+                            Avto tanlov
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                          {STUDIO_TEMPLATES.map((tpl) => {
+                            const active = videoTemplateId === tpl.id;
+                            return (
+                              <button
+                                key={tpl.id}
+                                type="button"
+                                onClick={() => {
+                                  onChangeVideoTemplateId(tpl.id);
+                                  setShowTemplatePicker(false);
+                                }}
+                                className={`text-left rounded-xl border p-1.5 transition-all cursor-pointer ${
+                                  active
+                                    ? 'bg-emerald-500/15 border-emerald-400'
+                                    : 'bg-[#161922] border-[#262b38] hover:border-slate-500'
+                                }`}
+                              >
+                                <TemplatePreviewThumbnail tpl={tpl} compact />
+                                <div className="mt-1 flex items-center justify-between gap-1 px-0.5">
+                                  <span className="text-[10px] font-bold text-white truncate">
+                                    {tpl.name}
+                                  </span>
+                                  {active && <Check className="w-3 h-3 text-emerald-400 shrink-0" />}
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
             </div>
           )}
 

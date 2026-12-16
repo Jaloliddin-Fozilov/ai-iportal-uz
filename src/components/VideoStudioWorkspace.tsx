@@ -327,6 +327,7 @@ export const VideoStudioWorkspace: React.FC<{ projectId: string }> = ({ projectI
             aspectRatio: nextProj.aspectRatio,
             language: nextProj.language,
             voiceGender: nextProj.voiceGender,
+            templateId: nextProj.templateId,
             hero3dKind: nextProj.hero3dKind,
             cinematicLook: nextProj.cinematicLook,
             themeId: nextProj.themeId,

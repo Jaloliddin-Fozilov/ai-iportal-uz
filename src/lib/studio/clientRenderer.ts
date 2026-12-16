@@ -7,6 +7,7 @@ import type {
   Studio3DKind,
   StudioProject,
 } from './types';
+import { getStudioTemplate, type StudioTemplateDefinition } from './templates';
 
 function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
@@ -142,6 +143,21 @@ export class StudioCanvasCompositor {
 
   private imageCache = new Map<string, HTMLImageElement>();
   private videoCache = new Map<string, HTMLVideoElement>();
+  private activeTemplate: StudioTemplateDefinition = getStudioTemplate('cinema-3d');
+  private activeAccent = '#38bdf8';
+
+  private displayFont(sizePx: number, weight = 800): string {
+    const italic = this.activeTemplate.headlineItalic ? 'italic ' : '';
+    return `${italic}${weight} ${Math.round(sizePx)}px ${this.activeTemplate.fontDisplay}`;
+  }
+
+  private bodyFont(sizePx: number, weight = 500): string {
+    return `${weight} ${Math.round(sizePx)}px ${this.activeTemplate.fontBody}`;
+  }
+
+  private formatHeadline(text: string): string {
+    return this.activeTemplate.headlineUppercase ? (text || '').toUpperCase() : text || '';
+  }
 
   constructor() {
     this.glCanvas = document.createElement('canvas');
@@ -413,27 +429,15 @@ export class StudioCanvasCompositor {
         : 1;
     const beatAlpha = clamp(Math.min(enterAlpha, exitAlpha), 0, 1);
 
-    // 1. Ambient backdrop gradient + drifting accent blooms
+    const tpl = getStudioTemplate(project.templateId);
+    this.activeTemplate = tpl;
+    this.activeAccent = project.palette.accent;
+
+    // 1. Template-Specific Procedural Backdrop Engine
     ctx.save();
-    ctx.fillStyle = project.palette.ground;
-    ctx.fillRect(0, 0, W, H);
+    this.drawTemplateBackdrop(ctx, project, tpl, tSec, W, H, vScale);
 
-    const meshShiftX = Math.sin(tSec * 0.25) * W * 0.08;
-    const meshShiftY = Math.cos(tSec * 0.2) * H * 0.06;
-
-    const g1 = ctx.createRadialGradient(W * 0.24 + meshShiftX, H * 0.24 + meshShiftY, 0, W * 0.24 + meshShiftX, H * 0.24 + meshShiftY, Math.max(W, H) * 0.55);
-    g1.addColorStop(0, project.palette.accentSoft);
-    g1.addColorStop(1, 'transparent');
-    ctx.fillStyle = g1;
-    ctx.fillRect(0, 0, W, H);
-
-    const g2 = ctx.createRadialGradient(W * 0.78 - meshShiftX, H * 0.74 - meshShiftY, 0, W * 0.78 - meshShiftX, H * 0.74 - meshShiftY, Math.max(W, H) * 0.6);
-    g2.addColorStop(0, project.palette.accentSoft);
-    g2.addColorStop(1, 'transparent');
-    ctx.fillStyle = g2;
-    ctx.fillRect(0, 0, W, H);
-
-    // 2. Real-time Three.js Cinema 3D Layer (skip heavy occlusion check only if needed; always glows softly behind glass!)
+    // 2. Real-time Three.js Cinema 3D Layer
     if (project.hero3dKind !== 'none') {
       this.ensureThreeScene(project);
       if (this.renderer && this.scene && this.camera && this.heroGroup && this.outerOrbit && this.motes) {
@@ -467,22 +471,24 @@ export class StudioCanvasCompositor {
         if (this.accentLight) this.accentLight.position.x = Math.cos(tSec * 0.5) * 3.4;
         this.renderer.render(this.scene, this.camera);
 
-        ctx.globalAlpha = 0.76;
+        ctx.globalAlpha = tpl.id === 'luxury-gold' ? 0.55 : 0.72;
         ctx.drawImage(this.glCanvas, 0, 0, W, H);
         ctx.globalAlpha = 1;
       }
     }
 
-    // 3. Subtle horizontal anamorphic lens flare streak
-    const flareY = H * (isVert ? 0.38 : 0.44);
-    const flareGrad = ctx.createLinearGradient(W * 0.08, flareY, W * 0.92, flareY);
-    flareGrad.addColorStop(0, 'transparent');
-    flareGrad.addColorStop(0.32, project.palette.accentSoft);
-    flareGrad.addColorStop(0.5, 'rgba(255, 224, 178, 0.26)');
-    flareGrad.addColorStop(0.68, project.palette.accentSoft);
-    flareGrad.addColorStop(1, 'transparent');
-    ctx.fillStyle = flareGrad;
-    ctx.fillRect(W * 0.08, flareY - 3 * vScale, W * 0.84, 6 * vScale);
+    // 3. Cinema Anamorphic Flare (only on Cinema 3D & Neon Reels)
+    if (tpl.id === 'cinema-3d' || tpl.id === 'neon-reels') {
+      const flareY = H * (isVert ? 0.38 : 0.44);
+      const flareGrad = ctx.createLinearGradient(W * 0.08, flareY, W * 0.92, flareY);
+      flareGrad.addColorStop(0, 'transparent');
+      flareGrad.addColorStop(0.32, project.palette.accentSoft);
+      flareGrad.addColorStop(0.5, 'rgba(255, 224, 178, 0.24)');
+      flareGrad.addColorStop(0.68, project.palette.accentSoft);
+      flareGrad.addColorStop(1, 'transparent');
+      ctx.fillStyle = flareGrad;
+      ctx.fillRect(W * 0.08, flareY - 3 * vScale, W * 0.84, 6 * vScale);
+    }
 
     // 4. Beat Content Layer with real cinema transitions
     const transDur = 0.44;
@@ -550,13 +556,15 @@ export class StudioCanvasCompositor {
       ctx.restore();
     }
 
-    // 5. Film Vignette + Subtle Progress Hairline + Watermark + Live Karaoke Captions
+    // 5. Film Vignette + Template Signature Chrome Overlay + Progress Bar + Watermark + Captions
     const isLightTheme = isLightColor(project.palette.ground);
     const vig = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.34, W / 2, H / 2, Math.max(W, H) * 0.75);
     vig.addColorStop(0, 'transparent');
-    vig.addColorStop(1, isLightTheme ? 'rgba(15, 23, 42, 0.12)' : 'rgba(0, 0, 0, 0.46)');
+    vig.addColorStop(1, isLightTheme ? 'rgba(15, 23, 42, 0.08)' : 'rgba(0, 0, 0, 0.44)');
     ctx.fillStyle = vig;
     ctx.fillRect(0, 0, W, H);
+
+    this.drawTemplateChromeOverlay(ctx, project, tpl, tSec, totalDur, active.idx, spans.length, W, H, vScale);
 
     // Sleek cinema top progress bar
     const globalProg = clamp(tSec / Math.max(0.1, totalDur), 0, 1);
@@ -600,6 +608,497 @@ export class StudioCanvasCompositor {
     ctx.restore();
   }
 
+  private drawTemplateBackdrop(
+    ctx: CanvasRenderingContext2D,
+    project: StudioProject,
+    tpl: StudioTemplateDefinition,
+    tSec: number,
+    W: number,
+    H: number,
+    vScale: number
+  ) {
+    const { palette } = project;
+    ctx.fillStyle = palette.ground;
+    ctx.fillRect(0, 0, W, H);
+
+    const shiftX = Math.sin(tSec * 0.26) * W * 0.07;
+    const shiftY = Math.cos(tSec * 0.21) * H * 0.05;
+
+    switch (tpl.backdropStyle) {
+      case 'keynote-halo': {
+        const halo = ctx.createRadialGradient(W * 0.5, H * 0.18, 0, W * 0.5, H * 0.25, Math.max(W, H) * 0.7);
+        halo.addColorStop(0, 'rgba(255, 255, 255, 0.92)');
+        halo.addColorStop(0.55, palette.accentSoft);
+        halo.addColorStop(1, 'transparent');
+        ctx.fillStyle = halo;
+        ctx.fillRect(0, 0, W, H);
+        break;
+      }
+
+      case 'paper-dots': {
+        // Warm newspaper/editorial halftone dot matrix + subtle warm glow
+        ctx.fillStyle = 'rgba(24, 24, 27, 0.06)';
+        const step = Math.max(18, Math.round(24 * vScale));
+        for (let y = step / 2; y < H; y += step) {
+          for (let x = step / 2; x < W; x += step) {
+            ctx.fillRect(x, y, 1.8 * vScale, 1.8 * vScale);
+          }
+        }
+        // Subtle diagonal paper highlight band
+        const band = ctx.createLinearGradient(0, 0, W, H);
+        band.addColorStop(0, 'rgba(255, 255, 255, 0.35)');
+        band.addColorStop(0.5, 'transparent');
+        band.addColorStop(1, 'rgba(225, 29, 72, 0.05)');
+        ctx.fillStyle = band;
+        ctx.fillRect(0, 0, W, H);
+        break;
+      }
+
+      case 'swiss-grid': {
+        // Architectural Swiss graphic design grid lines + geometric corner color block
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.07)';
+        ctx.lineWidth = 1;
+        const cols = 6;
+        const rows = 4;
+        for (let c = 1; c < cols; c++) {
+          const x = (W / cols) * c;
+          ctx.beginPath();
+          ctx.moveTo(x, 0);
+          ctx.lineTo(x, H);
+          ctx.stroke();
+        }
+        for (let r = 1; r < rows; r++) {
+          const y = (H / rows) * r;
+          ctx.beginPath();
+          ctx.moveTo(0, y);
+          ctx.lineTo(W, y);
+          ctx.stroke();
+        }
+        // Bold geometric Swiss corner accent bar
+        ctx.fillStyle = palette.accent;
+        ctx.globalAlpha = 0.12;
+        ctx.fillRect(W * 0.72 + shiftX * 0.25, 0, W * 0.28, H * 0.22);
+        ctx.globalAlpha = 1;
+        break;
+      }
+
+      case 'cyber-matrix': {
+        // Technical ortho grid + animated horizontal radar sweep
+        const step = Math.max(36, Math.round(48 * vScale));
+        ctx.strokeStyle = 'rgba(0, 229, 160, 0.075)';
+        ctx.lineWidth = 1;
+        for (let x = 0; x < W; x += step) {
+          ctx.beginPath();
+          ctx.moveTo(x, 0);
+          ctx.lineTo(x, H);
+          ctx.stroke();
+        }
+        for (let y = 0; y < H; y += step) {
+          ctx.beginPath();
+          ctx.moveTo(0, y);
+          ctx.lineTo(W, y);
+          ctx.stroke();
+        }
+        const scanY = ((tSec * 90 * vScale) % (H + 140)) - 70;
+        const scan = ctx.createLinearGradient(0, scanY - 60, 0, scanY + 60);
+        scan.addColorStop(0, 'transparent');
+        scan.addColorStop(0.5, 'rgba(0, 229, 160, 0.14)');
+        scan.addColorStop(1, 'transparent');
+        ctx.fillStyle = scan;
+        ctx.fillRect(0, scanY - 60, W, 120);
+        break;
+      }
+
+      case 'gold-bokeh': {
+        // Warm luxury espresso bloom + gently drifting golden dust bokeh orbs
+        const glow = ctx.createRadialGradient(W * 0.5, H * 0.45, 0, W * 0.5, H * 0.45, Math.max(W, H) * 0.65);
+        glow.addColorStop(0, 'rgba(212, 175, 55, 0.14)');
+        glow.addColorStop(1, 'transparent');
+        ctx.fillStyle = glow;
+        ctx.fillRect(0, 0, W, H);
+
+        for (let i = 0; i < 24; i++) {
+          const px = ((Math.sin(i * 19.7) * 0.5 + 0.5) * W + Math.sin(tSec * 0.4 + i) * 18) % W;
+          const py = (H - ((tSec * (14 + (i % 5) * 6) + i * 73) % (H + 40))) + 20;
+          const r = (2 + (i % 4) * 2.2) * vScale;
+          ctx.beginPath();
+          ctx.arc(px, py, r, 0, Math.PI * 2);
+          ctx.fillStyle = i % 3 === 0 ? 'rgba(254, 243, 199, 0.34)' : 'rgba(212, 175, 55, 0.24)';
+          ctx.fill();
+        }
+        break;
+      }
+
+      case 'neon-beams': {
+        // Electric diagonal violet/cyan laser beams
+        const g1 = ctx.createRadialGradient(W * 0.2, H * 0.2 + shiftY, 0, W * 0.2, H * 0.2, Math.max(W, H) * 0.55);
+        g1.addColorStop(0, 'rgba(217, 70, 239, 0.3)');
+        g1.addColorStop(1, 'transparent');
+        ctx.fillStyle = g1;
+        ctx.fillRect(0, 0, W, H);
+
+        const g2 = ctx.createRadialGradient(W * 0.85, H * 0.78 - shiftY, 0, W * 0.85, H * 0.78, Math.max(W, H) * 0.55);
+        g2.addColorStop(0, 'rgba(56, 189, 248, 0.24)');
+        g2.addColorStop(1, 'transparent');
+        ctx.fillStyle = g2;
+        ctx.fillRect(0, 0, W, H);
+
+        ctx.save();
+        ctx.translate(W / 2, H / 2);
+        ctx.rotate(-0.32 + Math.sin(tSec * 0.3) * 0.03);
+        const beam = ctx.createLinearGradient(-W, 0, W, 0);
+        beam.addColorStop(0, 'transparent');
+        beam.addColorStop(0.5, 'rgba(217, 70, 239, 0.18)');
+        beam.addColorStop(1, 'transparent');
+        ctx.fillStyle = beam;
+        ctx.fillRect(-W, -55 * vScale, W * 2, 110 * vScale);
+        ctx.restore();
+        break;
+      }
+
+      case 'bento-dots': {
+        // Clean SaaS investor pitch dot-grid + subtle top-center aura
+        const topAura = ctx.createRadialGradient(W * 0.5, 0, 0, W * 0.5, 0, Math.max(W, H) * 0.62);
+        topAura.addColorStop(0, palette.accentSoft);
+        topAura.addColorStop(1, 'transparent');
+        ctx.fillStyle = topAura;
+        ctx.fillRect(0, 0, W, H);
+
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.14)';
+        const step = Math.max(22, Math.round(28 * vScale));
+        for (let y = step; y < H; y += step) {
+          for (let x = step; x < W; x += step) {
+            ctx.fillRect(x, y, 1.6 * vScale, 1.6 * vScale);
+          }
+        }
+        break;
+      }
+
+      case 'vhs-scanlines': {
+        // Warm analog dark gradient + CRT horizontal scanlines
+        const glow = ctx.createRadialGradient(W * 0.5, H * 0.45, 0, W * 0.5, H * 0.45, Math.max(W, H) * 0.72);
+        glow.addColorStop(0, 'rgba(251, 146, 60, 0.18)');
+        glow.addColorStop(1, 'rgba(10, 6, 12, 0.85)');
+        ctx.fillStyle = glow;
+        ctx.fillRect(0, 0, W, H);
+
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
+        const lineStep = Math.max(4, Math.round(5 * vScale));
+        for (let y = 0; y < H; y += lineStep) {
+          ctx.fillRect(0, y, W, Math.max(1.5, 2 * vScale));
+        }
+        break;
+      }
+
+      case 'organic-waves': {
+        // Flowing topographic curved silk ribbons
+        const bgGrad = ctx.createLinearGradient(0, 0, W, H);
+        bgGrad.addColorStop(0, palette.ground);
+        bgGrad.addColorStop(1, palette.groundAlt);
+        ctx.fillStyle = bgGrad;
+        ctx.fillRect(0, 0, W, H);
+
+        ctx.save();
+        for (let w = 0; w < 5; w++) {
+          ctx.beginPath();
+          const baseY = H * (0.2 + w * 0.16);
+          ctx.moveTo(0, baseY);
+          for (let x = 0; x <= W; x += 36) {
+            const y = baseY + Math.sin(x * 0.0045 + tSec * 0.55 + w * 1.1) * (34 * vScale);
+            ctx.lineTo(x, y);
+          }
+          ctx.strokeStyle = w % 2 === 0 ? 'rgba(226, 183, 119, 0.16)' : 'rgba(197, 214, 204, 0.1)';
+          ctx.lineWidth = 1.8 * vScale;
+          ctx.stroke();
+        }
+        ctx.restore();
+        break;
+      }
+
+      case 'broadcast-studio': {
+        // Authoritative TV newsroom navy studio + subtle world latitude arcs + angled side stripes
+        const grad = ctx.createLinearGradient(0, 0, W, H);
+        grad.addColorStop(0, '#050e1e');
+        grad.addColorStop(0.55, '#0b1e3d');
+        grad.addColorStop(1, '#061124');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, W, H);
+
+        ctx.save();
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.09)';
+        ctx.lineWidth = 1.5;
+        for (let r = 1; r <= 4; r++) {
+          ctx.beginPath();
+          ctx.arc(W * 0.85, H * 0.5, r * 140 * vScale, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        // Left crimson energy slash
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.16)';
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(W * 0.16, 0);
+        ctx.lineTo(W * 0.06, H);
+        ctx.lineTo(0, H);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+        break;
+      }
+
+      case 'blueprint-cad': {
+        // Authentic engineering cobalt millimeter blueprint grid
+        const minor = Math.max(18, Math.round(22 * vScale));
+        const major = minor * 4;
+        ctx.strokeStyle = 'rgba(147, 197, 253, 0.08)';
+        ctx.lineWidth = 1;
+        for (let x = 0; x < W; x += minor) {
+          ctx.beginPath();
+          ctx.moveTo(x, 0);
+          ctx.lineTo(x, H);
+          ctx.stroke();
+        }
+        for (let y = 0; y < H; y += minor) {
+          ctx.beginPath();
+          ctx.moveTo(0, y);
+          ctx.lineTo(W, y);
+          ctx.stroke();
+        }
+        ctx.strokeStyle = 'rgba(147, 197, 253, 0.18)';
+        ctx.lineWidth = 1.2;
+        for (let x = 0; x < W; x += major) {
+          ctx.beginPath();
+          ctx.moveTo(x, 0);
+          ctx.lineTo(x, H);
+          ctx.stroke();
+        }
+        for (let y = 0; y < H; y += major) {
+          ctx.beginPath();
+          ctx.moveTo(0, y);
+          ctx.lineTo(W, y);
+          ctx.stroke();
+        }
+        break;
+      }
+
+      case 'pastel-mesh': {
+        // Warm luminous pastel floating gradient spheres
+        const o1 = ctx.createRadialGradient(W * 0.2 + shiftX, H * 0.22 + shiftY, 0, W * 0.2 + shiftX, H * 0.22 + shiftY, Math.max(W, H) * 0.55);
+        o1.addColorStop(0, 'rgba(244, 114, 182, 0.2)');
+        o1.addColorStop(1, 'transparent');
+        ctx.fillStyle = o1;
+        ctx.fillRect(0, 0, W, H);
+
+        const o2 = ctx.createRadialGradient(W * 0.82 - shiftX, H * 0.72 - shiftY, 0, W * 0.82 - shiftX, H * 0.72 - shiftY, Math.max(W, H) * 0.58);
+        o2.addColorStop(0, 'rgba(251, 191, 36, 0.18)');
+        o2.addColorStop(1, 'transparent');
+        ctx.fillStyle = o2;
+        ctx.fillRect(0, 0, W, H);
+
+        const o3 = ctx.createRadialGradient(W * 0.5, H * 0.88, 0, W * 0.5, H * 0.88, Math.max(W, H) * 0.45);
+        o3.addColorStop(0, 'rgba(167, 139, 250, 0.15)');
+        o3.addColorStop(1, 'transparent');
+        ctx.fillStyle = o3;
+        ctx.fillRect(0, 0, W, H);
+        break;
+      }
+
+      case 'sport-stripes': {
+        // High-octane aggressive diagonal kinetic speed stripes
+        ctx.save();
+        const travel = (tSec * 120 * vScale) % (220 * vScale);
+        ctx.translate(W / 2, H / 2);
+        ctx.rotate(-0.42);
+        for (let i = -8; i <= 8; i++) {
+          const sx = i * 160 * vScale + travel;
+          ctx.fillStyle = i % 2 === 0 ? 'rgba(244, 63, 94, 0.11)' : 'rgba(255, 255, 255, 0.03)';
+          ctx.fillRect(sx, -Math.max(W, H), 38 * vScale, Math.max(W, H) * 2);
+        }
+        ctx.restore();
+        break;
+      }
+
+      case 'cinema-bloom':
+      default: {
+        const g1 = ctx.createRadialGradient(
+          W * 0.24 + shiftX,
+          H * 0.24 + shiftY,
+          0,
+          W * 0.24 + shiftX,
+          H * 0.24 + shiftY,
+          Math.max(W, H) * 0.55
+        );
+        g1.addColorStop(0, palette.accentSoft);
+        g1.addColorStop(1, 'transparent');
+        ctx.fillStyle = g1;
+        ctx.fillRect(0, 0, W, H);
+
+        const g2 = ctx.createRadialGradient(
+          W * 0.78 - shiftX,
+          H * 0.74 - shiftY,
+          0,
+          W * 0.78 - shiftX,
+          H * 0.74 - shiftY,
+          Math.max(W, H) * 0.6
+        );
+        g2.addColorStop(0, palette.accentSoft);
+        g2.addColorStop(1, 'transparent');
+        ctx.fillStyle = g2;
+        ctx.fillRect(0, 0, W, H);
+        break;
+      }
+    }
+  }
+
+  private drawTemplateChromeOverlay(
+    ctx: CanvasRenderingContext2D,
+    project: StudioProject,
+    tpl: StudioTemplateDefinition,
+    tSec: number,
+    _totalDur: number,
+    activeIdx: number,
+    totalBeats: number,
+    W: number,
+    H: number,
+    vScale: number
+  ) {
+    const { palette } = project;
+    const m = Math.round(22 * vScale);
+    ctx.save();
+
+    if (tpl.id === 'cyber-hud') {
+      // Corner L-brackets + live REC telemetry
+      const bl = 26 * vScale;
+      ctx.strokeStyle = palette.accent;
+      ctx.lineWidth = 2 * vScale;
+      ctx.globalAlpha = 0.75;
+      const corners = [
+        [m, m, 1, 1],
+        [W - m, m, -1, 1],
+        [m, H - m, 1, -1],
+        [W - m, H - m, -1, -1],
+      ];
+      corners.forEach(([x, y, dx, dy]) => {
+        ctx.beginPath();
+        ctx.moveTo(x + dx * bl, y);
+        ctx.lineTo(x, y);
+        ctx.lineTo(x, y + dy * bl);
+        ctx.stroke();
+      });
+      ctx.font = `700 ${Math.round(12 * vScale)}px ${tpl.fontMono}`;
+      ctx.fillStyle = palette.accent;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.fillText(
+        `SYS // ${String(activeIdx + 1).padStart(2, '0')}-${String(totalBeats).padStart(2, '0')}  •  T+${tSec.toFixed(1)}S`,
+        m + 14 * vScale,
+        m + 8 * vScale
+      );
+    } else if (tpl.id === 'luxury-gold') {
+      // Double champagne-gold hairline frame
+      ctx.strokeStyle = palette.accent;
+      ctx.globalAlpha = 0.48;
+      ctx.lineWidth = 1.2 * vScale;
+      ctx.strokeRect(m, m, W - m * 2, H - m * 2);
+      ctx.globalAlpha = 0.24;
+      ctx.strokeRect(m + 6 * vScale, m + 6 * vScale, W - (m + 6 * vScale) * 2, H - (m + 6 * vScale) * 2);
+    } else if (tpl.id === 'swiss-brutalist') {
+      // Top architectural index + sharp rule
+      ctx.strokeStyle = 'rgba(250, 250, 249, 0.28)';
+      ctx.lineWidth = 1.5 * vScale;
+      ctx.beginPath();
+      ctx.moveTo(m, m + 28 * vScale);
+      ctx.lineTo(W - m, m + 28 * vScale);
+      ctx.stroke();
+
+      ctx.font = `800 ${Math.round(13 * vScale)}px ${tpl.fontMono}`;
+      ctx.fillStyle = palette.accent;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.fillText(
+        `NO.${String(activeIdx + 1).padStart(2, '0')} / ${String(totalBeats).padStart(2, '0')}`,
+        m,
+        m + 6 * vScale
+      );
+    } else if (tpl.id === 'retro-vhs') {
+      // Authentic 90s camcorder OSD
+      const blink = Math.floor(tSec * 2) % 2 === 0;
+      ctx.font = `700 ${Math.round(15 * vScale)}px ${tpl.fontMono}`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.fillStyle = '#fef3c7';
+      ctx.globalAlpha = 0.85;
+      ctx.fillText(blink ? 'PLAY ►' : 'PLAY  ', m + 6 * vScale, m + 4 * vScale);
+      const mins = String(Math.floor(tSec / 60)).padStart(2, '0');
+      const secs = String(Math.floor(tSec % 60)).padStart(2, '0');
+      const frames = String(Math.floor((tSec % 1) * 24)).padStart(2, '0');
+      ctx.fillStyle = palette.accent;
+      ctx.fillText(`SP  00:${mins}:${secs}:${frames}`, m + 6 * vScale, m + 26 * vScale);
+    } else if (tpl.id === 'news-broadcast') {
+      // Live TV broadcast top-left bug
+      const bx = m + 4 * vScale;
+      const by = m + 2 * vScale;
+      const bh = 28 * vScale;
+      const bw = 112 * vScale;
+      ctx.fillStyle = '#dc2626';
+      ctx.fillRect(bx, by, bw, bh);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `800 ${Math.round(13 * vScale)}px ${tpl.fontDisplay}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('● EFIR', bx + bw * 0.5, by + bh / 2 + 1);
+
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+      ctx.fillRect(bx + bw, by, 108 * vScale, bh);
+      ctx.fillStyle = '#e2e8f0';
+      ctx.font = `700 ${Math.round(11 * vScale)}px ${tpl.fontMono}`;
+      ctx.fillText(`BLOK 0${activeIdx + 1}`, bx + bw + 54 * vScale, by + bh / 2 + 1);
+    } else if (tpl.id === 'blueprint-cad') {
+      // Technical CAD outer frame + engineering spec stamp
+      ctx.strokeStyle = 'rgba(147, 197, 253, 0.45)';
+      ctx.lineWidth = 1.5 * vScale;
+      ctx.strokeRect(m, m, W - m * 2, H - m * 2);
+      ctx.font = `600 ${Math.round(11 * vScale)}px ${tpl.fontMono}`;
+      ctx.fillStyle = 'rgba(186, 230, 253, 0.78)';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.fillText(
+        `DWG // ${project.width}x${project.height} · SHEET 0${activeIdx + 1}/0${totalBeats}`,
+        m + 12 * vScale,
+        m + 8 * vScale
+      );
+    } else if (tpl.id === 'vox-editorial') {
+      // Editorial top hairline rule + chapter counter
+      ctx.strokeStyle = 'rgba(24, 24, 27, 0.25)';
+      ctx.lineWidth = 1.5 * vScale;
+      ctx.beginPath();
+      ctx.moveTo(m, m + 26 * vScale);
+      ctx.lineTo(W - m, m + 26 * vScale);
+      ctx.stroke();
+
+      ctx.font = `700 ${Math.round(12 * vScale)}px ${tpl.fontMono}`;
+      ctx.fillStyle = '#18181b';
+      ctx.globalAlpha = 0.7;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.fillText(`0${activeIdx + 1} / 0${totalBeats}`, m, m + 4 * vScale);
+    } else if (tpl.id === 'sport-impact') {
+      // Slanted kinetic chevron slashes top-left
+      ctx.fillStyle = palette.accent;
+      for (let i = 0; i < 3; i++) {
+        const sx = m + i * 16 * vScale;
+        ctx.beginPath();
+        ctx.moveTo(sx + 8 * vScale, m);
+        ctx.lineTo(sx + 16 * vScale, m);
+        ctx.lineTo(sx + 8 * vScale, m + 22 * vScale);
+        ctx.lineTo(sx, m + 22 * vScale);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+
+    ctx.restore();
+  }
+
   private drawPillBadge(
     ctx: CanvasRenderingContext2D,
     text: string,
@@ -610,29 +1109,85 @@ export class StudioCanvasCompositor {
     align: 'center' | 'left' = 'center',
     solid = false
   ): number {
+    const tpl = this.activeTemplate;
     const label = (text || '').toUpperCase();
-    const fontSize = Math.round(15 * vScale);
-    ctx.font = `700 ${fontSize}px "Inter", system-ui, sans-serif`;
-    const tw = ctx.measureText(label).width;
+    const fontSize = Math.round(14.5 * vScale);
+    const useMono = tpl.cardStyle === 'hud-bracket' || tpl.cardStyle === 'blueprint-grid' || tpl.cardStyle === 'vhs-crt';
+    const displayLabel = useMono ? `[ ${label} ]` : label;
+
+    ctx.font = `700 ${fontSize}px ${useMono ? tpl.fontMono : tpl.fontBody}`;
+    const tw = ctx.measureText(displayLabel).width;
     const px = 18 * vScale;
     const h = 34 * vScale;
     const w = Math.min(tw + px * 2, project.width * 0.85);
     const rx = align === 'center' ? cx - w / 2 : cx;
 
     ctx.save();
-    roundRectPath(ctx, rx, y, w, h, h / 2);
-    ctx.fillStyle = solid ? project.palette.accent : project.palette.accentSoft;
+
+    if (tpl.cardStyle === 'luxury-hairline') {
+      // Minimal flanked champagne-gold lines
+      ctx.fillStyle = project.palette.accent;
+      ctx.textAlign = align === 'center' ? 'center' : 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, align === 'center' ? cx : rx, y + h / 2);
+      if (align === 'center') {
+        const lineW = 28 * vScale;
+        ctx.strokeStyle = project.palette.accent;
+        ctx.globalAlpha = 0.65;
+        ctx.lineWidth = 1.2 * vScale;
+        ctx.beginPath();
+        ctx.moveTo(cx - tw / 2 - 12 * vScale - lineW, y + h / 2);
+        ctx.lineTo(cx - tw / 2 - 12 * vScale, y + h / 2);
+        ctx.moveTo(cx + tw / 2 + 12 * vScale, y + h / 2);
+        ctx.lineTo(cx + tw / 2 + 12 * vScale + lineW, y + h / 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+      return h;
+    }
+
+    if (tpl.cardStyle === 'editorial-ink') {
+      // Vox highlighter yellow marker strip + crisp dark ink text
+      ctx.fillStyle = solid ? project.palette.accent : '#fde047';
+      ctx.fillRect(rx, y + 3 * vScale, w, h - 6 * vScale);
+      ctx.strokeStyle = '#18181b';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(rx, y + 3 * vScale, w, h - 6 * vScale);
+      ctx.fillStyle = solid ? '#ffffff' : '#18181b';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, rx + w / 2, y + h / 2 + 1, w - px);
+      ctx.restore();
+      return h;
+    }
+
+    const isSharp =
+      tpl.cardStyle === 'swiss-sharp' ||
+      tpl.cardStyle === 'broadcast-bar' ||
+      tpl.cardStyle === 'sport-slash' ||
+      tpl.cardStyle === 'hud-bracket' ||
+      tpl.cardStyle === 'blueprint-grid' ||
+      tpl.cardStyle === 'vhs-crt';
+    const radius = isSharp ? Math.min(4 * vScale, tpl.cardRadius * vScale) : h / 2;
+
+    roundRectPath(ctx, rx, y, w, h, radius);
+    const forceSolid = solid || tpl.cardStyle === 'swiss-sharp' || tpl.cardStyle === 'broadcast-bar' || tpl.cardStyle === 'sport-slash';
+    ctx.fillStyle = forceSolid ? project.palette.accent : project.palette.accentSoft;
     ctx.fill();
     ctx.lineWidth = 1.2;
     ctx.strokeStyle = project.palette.accent;
-    ctx.globalAlpha = solid ? 1 : 0.6;
+    ctx.globalAlpha = forceSolid ? 1 : 0.65;
     ctx.stroke();
 
     ctx.globalAlpha = 1;
-    ctx.fillStyle = solid ? '#0b0f17' : project.palette.accent;
+    ctx.fillStyle = forceSolid
+      ? isLightColor(project.palette.accent)
+        ? '#0b0f17'
+        : '#ffffff'
+      : project.palette.accent;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(label, rx + w / 2, y + h / 2 + 1, w - px);
+    ctx.fillText(displayLabel, rx + w / 2, y + h / 2 + 1, w - px);
     ctx.restore();
     return h;
   }
@@ -648,14 +1203,151 @@ export class StudioCanvasCompositor {
     bg?: string,
     lightMode = false
   ) {
-    const resolvedBg = bg || (lightMode ? 'rgba(255, 255, 255, 0.82)' : 'rgba(13, 21, 38, 0.76)');
-    const resolvedBorder =
-      borderColor || (lightMode ? 'rgba(15, 23, 42, 0.14)' : 'rgba(255, 255, 255, 0.18)');
+    const tpl = this.activeTemplate;
+    const rad = tpl.cardRadius === 0 ? 0 : Math.min(r, tpl.cardRadius * 1.4);
+
     ctx.save();
-    ctx.shadowColor = lightMode ? 'rgba(15, 23, 42, 0.10)' : 'rgba(0, 0, 0, 0.34)';
+
+    if (tpl.cardStyle === 'editorial-ink') {
+      // Vox hard offset black ink shadow + crisp warm paper fill
+      ctx.fillStyle = '#18181b';
+      roundRectPath(ctx, x + 6, y + 6, w, h, rad);
+      ctx.fill();
+      roundRectPath(ctx, x, y, w, h, rad);
+      ctx.fillStyle = bg || '#fffdf8';
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = borderColor || '#18181b';
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+
+    if (tpl.cardStyle === 'swiss-sharp') {
+      ctx.fillStyle = bg || '#161618';
+      ctx.fillRect(x, y, w, h);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = borderColor || 'rgba(250, 250, 249, 0.35)';
+      ctx.strokeRect(x, y, w, h);
+      ctx.fillStyle = this.activeAccent;
+      ctx.fillRect(x, y, w, 4);
+      ctx.restore();
+      return;
+    }
+
+    if (tpl.cardStyle === 'hud-bracket') {
+      roundRectPath(ctx, x, y, w, h, 3);
+      ctx.fillStyle = bg || 'rgba(6, 20, 30, 0.84)';
+      ctx.fill();
+      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = borderColor || 'rgba(0, 229, 160, 0.38)';
+      ctx.stroke();
+      // Glowing corner brackets
+      const bl = Math.min(18, w * 0.12, h * 0.22);
+      ctx.strokeStyle = this.activeAccent;
+      ctx.lineWidth = 2.2;
+      [
+        [x, y, 1, 1],
+        [x + w, y, -1, 1],
+        [x, y + h, 1, -1],
+        [x + w, y + h, -1, -1],
+      ].forEach(([cx, cy, dx, dy]) => {
+        ctx.beginPath();
+        ctx.moveTo(cx + dx * bl, cy);
+        ctx.lineTo(cx, cy);
+        ctx.lineTo(cx, cy + dy * bl);
+        ctx.stroke();
+      });
+      ctx.restore();
+      return;
+    }
+
+    if (tpl.cardStyle === 'luxury-hairline') {
+      roundRectPath(ctx, x, y, w, h, 4);
+      ctx.fillStyle = bg || 'rgba(20, 16, 13, 0.86)';
+      ctx.fill();
+      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = borderColor || 'rgba(212, 175, 55, 0.6)';
+      ctx.stroke();
+      ctx.lineWidth = 0.8;
+      ctx.strokeStyle = 'rgba(212, 175, 55, 0.24)';
+      ctx.strokeRect(x + 5, y + 5, w - 10, h - 10);
+      ctx.restore();
+      return;
+    }
+
+    if (tpl.cardStyle === 'neon-glow') {
+      ctx.shadowColor = this.activeAccent;
+      ctx.shadowBlur = 24;
+      roundRectPath(ctx, x, y, w, h, rad);
+      ctx.fillStyle = bg || 'rgba(22, 10, 42, 0.82)';
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = borderColor || this.activeAccent;
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+
+    if (tpl.cardStyle === 'minimal-flat') {
+      ctx.shadowColor = 'rgba(15, 23, 42, 0.08)';
+      ctx.shadowBlur = 32;
+      ctx.shadowOffsetY = 14;
+      roundRectPath(ctx, x, y, w, h, rad);
+      ctx.fillStyle = bg || '#ffffff';
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.shadowOffsetY = 0;
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = borderColor || 'rgba(15, 23, 42, 0.1)';
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+
+    if (tpl.cardStyle === 'blueprint-grid') {
+      ctx.fillStyle = bg || 'rgba(12, 40, 74, 0.84)';
+      ctx.fillRect(x, y, w, h);
+      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = borderColor || 'rgba(147, 197, 253, 0.65)';
+      ctx.strokeRect(x, y, w, h);
+      ctx.restore();
+      return;
+    }
+
+    if (tpl.cardStyle === 'broadcast-bar' || tpl.cardStyle === 'sport-slash') {
+      roundRectPath(ctx, x, y, w, h, 4);
+      ctx.fillStyle = bg || (tpl.cardStyle === 'broadcast-bar' ? 'rgba(10, 25, 52, 0.9)' : 'rgba(18, 18, 24, 0.92)');
+      ctx.fill();
+      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = borderColor || 'rgba(255,255,255,0.16)';
+      ctx.stroke();
+      ctx.fillStyle = this.activeAccent;
+      ctx.fillRect(x, y, 5, h);
+      ctx.restore();
+      return;
+    }
+
+    // Default frosted glass / bento-clean / organic / pastel / vhs
+    const resolvedBg =
+      bg ||
+      (lightMode
+        ? tpl.cardStyle === 'pastel-pill'
+          ? 'rgba(255, 255, 255, 0.88)'
+          : 'rgba(255, 255, 255, 0.84)'
+        : 'rgba(13, 21, 38, 0.78)');
+    const resolvedBorder =
+      borderColor ||
+      (lightMode
+        ? tpl.cardStyle === 'pastel-pill'
+          ? 'rgba(219, 39, 119, 0.18)'
+          : 'rgba(15, 23, 42, 0.14)'
+        : 'rgba(255, 255, 255, 0.18)');
+    ctx.shadowColor = lightMode ? 'rgba(15, 23, 42, 0.09)' : 'rgba(0, 0, 0, 0.34)';
     ctx.shadowBlur = 28;
     ctx.shadowOffsetY = 12;
-    roundRectPath(ctx, x, y, w, h, r);
+    roundRectPath(ctx, x, y, w, h, rad);
     ctx.fillStyle = resolvedBg;
     ctx.fill();
     ctx.shadowBlur = 0;
@@ -783,11 +1475,11 @@ export class StudioCanvasCompositor {
       ).slice(0, 4);
 
       this.drawPillBadge(ctx, beat.kicker, cx, topSafe + 8 * vScale, project, vScale);
-      ctx.font = `800 ${Math.round((isVert ? 36 : 44) * vScale)}px "Inter", system-ui, sans-serif`;
+      ctx.font = this.displayFont((isVert ? 36 : 44) * vScale, 800);
       ctx.fillStyle = palette.ink;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
-      const headLines = wrapTextLines(ctx, beat.headline, contentW * 0.9, 2);
+      const headLines = wrapTextLines(ctx, this.formatHeadline(beat.headline), contentW * 0.9, 2);
       headLines.forEach((ln, i) => ctx.fillText(ln, cx, topSafe + 54 * vScale + i * 48 * vScale));
 
       // Animated SVG-like curved route path
@@ -881,11 +1573,11 @@ export class StudioCanvasCompositor {
       const isIso = beat.archetype === 'isometric_stack';
 
       this.drawPillBadge(ctx, beat.kicker, cx, topSafe + 8 * vScale, project, vScale);
-      ctx.font = `800 ${Math.round((isVert ? 34 : 44) * vScale)}px "Inter", system-ui, sans-serif`;
+      ctx.font = this.displayFont((isVert ? 34 : 44) * vScale, 800);
       ctx.fillStyle = palette.ink;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
-      const headLines = wrapTextLines(ctx, beat.headline, contentW * 0.9, 2);
+      const headLines = wrapTextLines(ctx, this.formatHeadline(beat.headline), contentW * 0.9, 2);
       headLines.forEach((ln, i) => ctx.fillText(ln, cx, topSafe + 54 * vScale + i * 44 * vScale));
 
       const startY = topSafe + (headLines.length > 1 ? 156 : 118) * vScale;
@@ -964,11 +1656,11 @@ export class StudioCanvasCompositor {
       ).slice(0, 3);
 
       this.drawPillBadge(ctx, beat.kicker, cx, topSafe + 8 * vScale, project, vScale);
-      ctx.font = `800 ${Math.round((isVert ? 34 : 44) * vScale)}px "Inter", system-ui, sans-serif`;
+      ctx.font = this.displayFont((isVert ? 34 : 44) * vScale, 800);
       ctx.fillStyle = palette.ink;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
-      const headLines = wrapTextLines(ctx, beat.headline, contentW * 0.9, 2);
+      const headLines = wrapTextLines(ctx, this.formatHeadline(beat.headline), contentW * 0.9, 2);
       headLines.forEach((ln, i) => ctx.fillText(ln, cx, topSafe + 54 * vScale + i * 44 * vScale));
 
       const startY = topSafe + (headLines.length > 1 ? 162 : 122) * vScale;
@@ -1047,11 +1739,11 @@ export class StudioCanvasCompositor {
       ctx.fillText(cd.unit.toUpperCase(), cx, ringY + 32 * vScale);
       ctx.restore();
 
-      ctx.font = `800 ${Math.round((isVert ? 38 : 48) * vScale)}px "Inter", system-ui, sans-serif`;
+      ctx.font = this.displayFont((isVert ? 38 : 48) * vScale, 800);
       ctx.fillStyle = palette.ink;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
-      const headLines = wrapTextLines(ctx, beat.headline, contentW * 0.9, 2);
+      const headLines = wrapTextLines(ctx, this.formatHeadline(beat.headline), contentW * 0.9, 2);
       headLines.forEach((ln, i) => ctx.fillText(ln, cx, centerY + 38 * vScale + i * 50 * vScale));
 
       ctx.font = `500 ${Math.round(24 * vScale)}px "Inter", system-ui, sans-serif`;
@@ -1070,11 +1762,11 @@ export class StudioCanvasCompositor {
       };
 
       this.drawPillBadge(ctx, beat.kicker, cx, topSafe + 8 * vScale, project, vScale);
-      ctx.font = `800 ${Math.round((isVert ? 34 : 44) * vScale)}px "Inter", system-ui, sans-serif`;
+      ctx.font = this.displayFont((isVert ? 34 : 44) * vScale, 800);
       ctx.fillStyle = palette.ink;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
-      const headLines = wrapTextLines(ctx, beat.headline, contentW * 0.9, 2);
+      const headLines = wrapTextLines(ctx, this.formatHeadline(beat.headline), contentW * 0.9, 2);
       headLines.forEach((ln, i) => ctx.fillText(ln, cx, topSafe + 54 * vScale + i * 44 * vScale));
 
       const startY = topSafe + (headLines.length > 1 ? 162 : 122) * vScale;
@@ -1123,14 +1815,14 @@ export class StudioCanvasCompositor {
       ctx.fillRect(x, y + 14 * vScale, 6 * vScale, boxH - 28 * vScale);
 
       this.drawPillBadge(ctx, beat.kicker, x + 36 * vScale, y + 30 * vScale, project, vScale * 0.9, 'left');
-      ctx.font = `800 ${Math.round((isVert ? 36 : 44) * vScale)}px "Inter", system-ui, sans-serif`;
+      ctx.font = this.displayFont((isVert ? 36 : 44) * vScale, 800);
       ctx.fillStyle = palette.ink;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'top';
-      const lines = wrapTextLines(ctx, beat.headline, boxW - 72 * vScale, 3);
+      const lines = wrapTextLines(ctx, this.formatHeadline(beat.headline), boxW - 72 * vScale, 3);
       lines.forEach((ln, i) => ctx.fillText(ln, x + 36 * vScale, y + 86 * vScale + i * 52 * vScale));
 
-      ctx.font = `500 ${Math.round(22 * vScale)}px "Inter", system-ui, sans-serif`;
+      ctx.font = this.bodyFont(22 * vScale, 500);
       ctx.fillStyle = palette.muted;
       const subLines = wrapTextLines(ctx, beat.subline, boxW - 72 * vScale, 2);
       subLines.forEach((ln, i) => ctx.fillText(ln, x + 36 * vScale, y + boxH - 72 * vScale + i * 26 * vScale));
@@ -1161,13 +1853,32 @@ export class StudioCanvasCompositor {
     }
 
     const headSize = Math.round((isVert ? 54 : 68) * vScale);
-    ctx.font = `800 ${headSize}px "Inter", system-ui, sans-serif`;
+    ctx.font = this.displayFont(headSize, 800);
     ctx.fillStyle = palette.ink;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
-    const headLines = wrapTextLines(ctx, beat.headline, contentW * 0.92, 3);
-    headLines.forEach((ln, i) => ctx.fillText(ln, cx, cursorY + i * (headSize * 1.1)));
-    cursorY += headLines.length * (headSize * 1.1) + 22 * vScale;
+    const formattedHead = this.formatHeadline(beat.headline);
+    const headLines = wrapTextLines(ctx, formattedHead, contentW * 0.92, 3);
+    headLines.forEach((ln, i) => {
+      const ly = cursorY + i * (headSize * 1.12);
+      if (this.activeTemplate.id === 'vox-editorial') {
+        const lw = ctx.measureText(ln).width + 20 * vScale;
+        ctx.save();
+        ctx.fillStyle = 'rgba(250, 204, 21, 0.52)';
+        ctx.fillRect(cx - lw / 2, ly + headSize * 0.72, lw, headSize * 0.28);
+        ctx.restore();
+      } else if (this.activeTemplate.id === 'retro-vhs') {
+        ctx.save();
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.45)';
+        ctx.fillText(ln, cx - 2.5 * vScale, ly);
+        ctx.fillStyle = 'rgba(244, 63, 94, 0.45)';
+        ctx.fillText(ln, cx + 2.5 * vScale, ly);
+        ctx.restore();
+      }
+      ctx.fillStyle = palette.ink;
+      ctx.fillText(ln, cx, ly);
+    });
+    cursorY += headLines.length * (headSize * 1.12) + 22 * vScale;
 
     if (beat.archetype === 'brand_logo_outro') {
       const ctaText = beat.subline || beat.headline;
