@@ -1,6 +1,7 @@
 'use client';
 
 import type { StudioBeat, StudioProject, StudioVoiceStyle } from './types';
+import { normalizeUzbekTextForTts } from './uzbekTtsNormalizer';
 
 const HF_EDGE_BASE =
   'https://huggingface.co/islomov/gapi-uz-gapiring-v2/resolve/main/edge/';
@@ -114,7 +115,8 @@ function splitText(text: string, limit = 160, hard = 240): string[] {
 }
 
 function pocketText(text: string, tags: string): string {
-  let t = Array.from(text.replace(APOSTROPHES, "'"))
+  const spoken = normalizeUzbekTextForTts(text);
+  let t = Array.from(spoken.replace(APOSTROPHES, "'"))
     .map((c) => (c in PUNCT_MAP ? PUNCT_MAP[c] : c))
     .join('');
   t = t.replace(/\s+[—–-]\s+|[—–]/g, ', ');

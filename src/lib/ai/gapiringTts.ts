@@ -4,6 +4,7 @@ import path from 'path';
 import crypto from 'crypto';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
+import { normalizeUzbekTextForTts } from '@/lib/studio/uzbekTtsNormalizer';
 
 const execFileAsync = promisify(execFile);
 
@@ -118,7 +119,8 @@ function splitUzbekText(text: string, limit = 160, hard = 240): string[] {
 }
 
 function formatPocketText(text: string, tags: string): string {
-  let t = Array.from(text.replace(APOSTROPHES, "'"))
+  const spoken = normalizeUzbekTextForTts(text);
+  let t = Array.from(spoken.replace(APOSTROPHES, "'"))
     .map((c) => (c in PUNCT_MAP ? PUNCT_MAP[c] : c))
     .join('');
   t = t.replace(/\s+[—–-]\s+|[—–]/g, ', ');
