@@ -8,6 +8,7 @@ import type {
   StudioProject,
 } from './types';
 import { getStudioTemplate, type StudioTemplateDefinition } from './templates';
+import { isReferenceTemplate, renderReferenceTemplateFrame } from './referenceRenderers';
 
 function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
@@ -432,6 +433,79 @@ export class StudioCanvasCompositor {
     const tpl = getStudioTemplate(project.templateId);
     this.activeTemplate = tpl;
     this.activeAccent = project.palette.accent;
+
+    // Fast path for the 6 Flagship Reference Motion-Design Templates!
+    if (isReferenceTemplate(project.templateId)) {
+      ctx.save();
+      const transDur = 0.42;
+      const transProg = active.idx === 0 ? 1 : clamp(localT / transDur, 0, 1);
+      const transEased = easeOutExpo(transProg);
+
+      ctx.fillStyle = project.palette.ground;
+      ctx.fillRect(0, 0, W, H);
+
+      ctx.save();
+      ctx.globalAlpha = beatAlpha;
+      if (active.idx > 0 && transProg < 1) {
+        if (beat.transition === 'whip') {
+          ctx.translate((1 - transEased) * W * 0.24, 0);
+        } else if (beat.transition === 'iris') {
+          const maxR = Math.hypot(W, H) * 0.65;
+          ctx.beginPath();
+          ctx.arc(W / 2, H / 2, Math.max(24, maxR * easeOutCubic(transProg)), 0, Math.PI * 2);
+          ctx.clip();
+        } else if (beat.transition === 'blur-swap') {
+          const s = 1.05 - 0.05 * transEased;
+          ctx.translate(W / 2, H / 2);
+          ctx.scale(s, s);
+          ctx.translate(-W / 2, -H / 2);
+        }
+      }
+
+      renderReferenceTemplateFrame({
+        ctx,
+        project,
+        beat,
+        beatIdx: active.idx,
+        totalBeats: spans.length,
+        tSec,
+        totalDur,
+        localT,
+        beatProg,
+        W,
+        H,
+        isVert,
+        vScale,
+        beatImg: beat.imageDataUrl ? this.imageCache.get(beat.imageDataUrl) : undefined,
+        logoImg: project.userLogoDataUrl ? this.imageCache.get(project.userLogoDataUrl) : undefined,
+      });
+      ctx.restore();
+
+      // Sleek top progress bar
+      const globalProg = clamp(tSec / Math.max(0.1, totalDur), 0, 1);
+      ctx.fillStyle = 'rgba(255,255,255,0.12)';
+      ctx.fillRect(0, 0, W, Math.max(2, 3 * vScale));
+      ctx.fillStyle = project.palette.accent;
+      ctx.fillRect(0, 0, W * globalProg, Math.max(2, 3 * vScale));
+
+      // Captions (matching viral reference style!)
+      if (project.captionsEnabled !== false) {
+        this.drawCaptions(ctx, project, beat, beatProg, W, H, isVert, vScale);
+      }
+
+      if (showSafeGuides) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([6, 6]);
+        const sx = W * (isVert ? 0.07 : 0.065);
+        const sy = H * (isVert ? 0.11 : 0.08);
+        ctx.strokeRect(sx, sy, W - sx * 2, H - sy - H * (isVert ? 0.19 : 0.15));
+        ctx.restore();
+      }
+      ctx.restore();
+      return;
+    }
 
     // 1. Template-Specific Procedural Backdrop Engine
     ctx.save();

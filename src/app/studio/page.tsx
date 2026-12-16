@@ -460,7 +460,7 @@ export default function StudioHomePage() {
             <div className="flex flex-wrap items-end justify-between gap-2">
               <div>
                 <h2 className="text-sm font-bold text-white tracking-tight">
-                  Professional Video Shablonlari (14 ta dizayn tizimi)
+                  Professional Video Shablonlari (20 ta dizayn · 6 ta Top Viral Pro)
                 </h2>
                 <p className="text-[11px] text-slate-400">
                   Har bir shablon o‘zining alohida foni, shrifti, karta uslubi va animatsiya xarakteriga ega. Tanlab prompt yozing yoki darhol tahrirni boshlang.

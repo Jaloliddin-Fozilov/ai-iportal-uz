@@ -8,6 +8,12 @@ import type {
 } from './types';
 
 export type StudioTemplateId =
+  | 'emerald-tech-explainer'
+  | 'crimson-editorial-reels'
+  | 'top-ranking-board'
+  | 'anthropic-saas-motion'
+  | 'cad-brand-blueprint'
+  | 'tower-stats-3d'
   | 'cinema-3d'
   | 'apple-keynote'
   | 'vox-editorial'
@@ -23,13 +29,14 @@ export type StudioTemplateId =
   | 'pastel-soft'
   | 'sport-impact';
 
-export type StudioTemplateCategory = 'all' | 'business' | 'social' | 'editorial' | 'brand';
+export type StudioTemplateCategory = 'all' | 'featured' | 'business' | 'social' | 'editorial' | 'brand';
 
 export interface StudioTemplateDefinition {
   id: StudioTemplateId;
   name: string;
   tagline: string;
-  category: Exclude<StudioTemplateCategory, 'all'>;
+  featured?: boolean;
+  category: Exclude<StudioTemplateCategory, 'all' | 'featured'>;
   categoryLabel: string;
   /** Visual rendering personality */
   fontDisplay: string;
@@ -39,6 +46,12 @@ export interface StudioTemplateDefinition {
   headlineUppercase?: boolean;
   cardRadius: number;
   cardStyle:
+    | 'emerald-glass'
+    | 'crimson-cut'
+    | 'billboard-frame'
+    | 'saas-multi'
+    | 'cad-vector'
+    | 'tower-pop'
     | 'frosted-glass'
     | 'minimal-flat'
     | 'editorial-ink'
@@ -54,6 +67,12 @@ export interface StudioTemplateDefinition {
     | 'pastel-pill'
     | 'sport-slash';
   backdropStyle:
+    | 'emerald-godrays'
+    | 'crimson-wedge'
+    | 'stadium-billboard'
+    | 'saas-choreography'
+    | 'cad-studio'
+    | 'tower-skyline'
     | 'cinema-bloom'
     | 'keynote-halo'
     | 'paper-dots'
@@ -81,7 +100,8 @@ export interface StudioTemplateDefinition {
 }
 
 export const STUDIO_TEMPLATE_CATEGORIES: { id: StudioTemplateCategory; label: string }[] = [
-  { id: 'all', label: 'Barchasi (14)' },
+  { id: 'all', label: 'Barchasi (20)' },
+  { id: 'featured', label: 'Top Pro (6)' },
   { id: 'business', label: 'Biznes & Tech' },
   { id: 'social', label: 'Reels & Viral' },
   { id: 'editorial', label: 'Hujjatli & Efir' },
@@ -89,6 +109,183 @@ export const STUDIO_TEMPLATE_CATEGORIES: { id: StudioTemplateCategory; label: st
 ];
 
 export const STUDIO_TEMPLATES: StudioTemplateDefinition[] = [
+  {
+    id: 'emerald-tech-explainer',
+    name: 'Tech Explainer Pro',
+    tagline: 'Oltin-zumrad nurlar, macOS terminal, jonli grafik va progress halqa',
+    featured: true,
+    category: 'business',
+    categoryLabel: 'Tech Pro',
+    fontDisplay: '-apple-system, BlinkMacSystemFont, "Inter", sans-serif',
+    fontBody: '"Inter", system-ui, sans-serif',
+    fontMono: '"JetBrains Mono", ui-monospace, monospace',
+    cardRadius: 20,
+    cardStyle: 'emerald-glass',
+    backdropStyle: 'emerald-godrays',
+    themeId: 'cyber-emerald',
+    hero3dKind: 'none',
+    cinematicLook: 'deep-space-telemetry',
+    defaultTransition: 'blur-swap',
+    bgMusicPreset: 'ambient-modern',
+    captionStyle: 'minimal-subtitle',
+    palette: {
+      ground: '#070e0a',
+      groundAlt: '#101d15',
+      ink: '#f8fafc',
+      muted: '#cbd5e1',
+      accent: '#f59e0b',
+      accentSoft: 'rgba(16, 185, 129, 0.24)',
+    },
+    matchHints: ['ai', 'qwen', 'claude', 'gpt', 'model', 'dastur', 'noutbuk', 'ram', 'server', 'tech', 'bepul', 'ilova', 'kod', 'texnologiya'],
+  },
+  {
+    id: 'crimson-editorial-reels',
+    name: 'Oq-Qizil Kinetic',
+    tagline: 'Oq fon, diagonal qizil zarba, serif+sans juftlik va yashil marker',
+    featured: true,
+    category: 'social',
+    categoryLabel: 'Viral Reels',
+    fontDisplay: '"Inter", "Helvetica Neue", sans-serif',
+    fontBody: '"Inter", system-ui, sans-serif',
+    fontMono: '"JetBrains Mono", ui-monospace, monospace',
+    cardRadius: 16,
+    cardStyle: 'crimson-cut',
+    backdropStyle: 'crimson-wedge',
+    themeId: 'studio-alabaster',
+    hero3dKind: 'none',
+    cinematicLook: 'editorial-documentary',
+    defaultTransition: 'whip',
+    bgMusicPreset: 'energetic-beat',
+    captionStyle: 'minimal-subtitle',
+    palette: {
+      ground: '#fafafa',
+      groundAlt: '#ffffff',
+      ink: '#111111',
+      muted: '#52525b',
+      accent: '#dc2626',
+      accentSoft: 'rgba(220, 38, 38, 0.14)',
+    },
+    matchHints: ['github', 'coding', 'reverse', 'dasturlash', 'reels', 'shorts', 'sir', 'qadam', 'funksiya', 'tutorial', 'dars'],
+  },
+  {
+    id: 'top-ranking-board',
+    name: 'Top Reyting Billboard',
+    tagline: 'Katta ramkali tablo, jonli taymer, #1 stikerlar va VS reyting duel',
+    featured: true,
+    category: 'social',
+    categoryLabel: 'Top 10 / Reyting',
+    fontDisplay: '"Inter", "Arial Black", sans-serif',
+    fontBody: '"Inter", system-ui, sans-serif',
+    fontMono: '"JetBrains Mono", ui-monospace, monospace',
+    headlineUppercase: true,
+    cardRadius: 18,
+    cardStyle: 'billboard-frame',
+    backdropStyle: 'stadium-billboard',
+    themeId: 'ocean-deep',
+    hero3dKind: 'none',
+    cinematicLook: 'golden-hour-cinema',
+    defaultTransition: 'whip',
+    bgMusicPreset: 'energetic-beat',
+    captionStyle: 'bold-reels',
+    palette: {
+      ground: '#0c1630',
+      groundAlt: '#15254d',
+      ink: '#ffffff',
+      muted: '#e2e8f0',
+      accent: '#facc15',
+      accentSoft: 'rgba(250, 204, 21, 0.24)',
+    },
+    matchHints: ['top', 'reyting', 'orin', 'kuchli', 'chempion', 'shaxmat', 'futbol', 'eng yaxshi', 'list', '10 ta', '5 ta', 'kim'],
+  },
+  {
+    id: 'anthropic-saas-motion',
+    name: 'SaaS Motion Deck',
+    tagline: 'Sahna-basahna rang almashuvi, Figma ramka, UI forma va kursor',
+    featured: true,
+    category: 'business',
+    categoryLabel: 'Startup Pro',
+    fontDisplay: 'Georgia, "Times New Roman", serif',
+    fontBody: '"Inter", system-ui, sans-serif',
+    fontMono: '"JetBrains Mono", ui-monospace, monospace',
+    cardRadius: 16,
+    cardStyle: 'saas-multi',
+    backdropStyle: 'saas-choreography',
+    themeId: 'warm-terracotta',
+    hero3dKind: 'none',
+    cinematicLook: 'editorial-documentary',
+    defaultTransition: 'colour-flood',
+    bgMusicPreset: 'ambient-modern',
+    captionStyle: 'minimal-subtitle',
+    palette: {
+      ground: '#0d1526',
+      groundAlt: '#f4f1ea',
+      ink: '#ffffff',
+      muted: '#cbd5e1',
+      accent: '#d97757',
+      accentSoft: 'rgba(217, 119, 87, 0.24)',
+    },
+    matchHints: ['startup', 'grant', 'token', 'api', 'obuna', 'kompaniya', 'ariza', 'forma', 'biznes', 'platforma', 'saas', 'invest'],
+  },
+  {
+    id: 'cad-brand-blueprint',
+    name: 'CAD Vector Studio',
+    tagline: 'Vektor chizma to‘ri, jonli Pen kursor, panel va 50/50 brend ochilish',
+    featured: true,
+    category: 'brand',
+    categoryLabel: 'Brend & Dizayn',
+    fontDisplay: '"Inter", "Helvetica Neue", sans-serif',
+    fontBody: '"Inter", system-ui, sans-serif',
+    fontMono: '"JetBrains Mono", ui-monospace, monospace',
+    headlineUppercase: true,
+    cardRadius: 10,
+    cardStyle: 'cad-vector',
+    backdropStyle: 'cad-studio',
+    themeId: 'studio-alabaster',
+    hero3dKind: 'none',
+    cinematicLook: 'editorial-documentary',
+    defaultTransition: 'iris',
+    bgMusicPreset: 'ambient-modern',
+    captionStyle: 'minimal-subtitle',
+    palette: {
+      ground: '#f0ede4',
+      groundAlt: '#ffffff',
+      ink: '#17383e',
+      muted: '#4d6b70',
+      accent: '#1d535c',
+      accentSoft: 'rgba(29, 83, 92, 0.14)',
+    },
+    matchHints: ['logo', 'brend', 'brand', 'dizayn', 'identika', 'vektor', 'cad', 'chizma', 'arxitektura', 'studiya', 'mark'],
+  },
+  {
+    id: 'tower-stats-3d',
+    name: '3D Minora & Duel',
+    tagline: 'Yorqin 3D blok minoralar, VS taqqoslash va jonli izoh paneli',
+    featured: true,
+    category: 'social',
+    categoryLabel: '3D Viral',
+    fontDisplay: '"Inter", "Arial Black", sans-serif',
+    fontBody: '"Inter", system-ui, sans-serif',
+    fontMono: '"JetBrains Mono", ui-monospace, monospace',
+    headlineUppercase: true,
+    cardRadius: 18,
+    cardStyle: 'tower-pop',
+    backdropStyle: 'tower-skyline',
+    themeId: 'ocean-deep',
+    hero3dKind: 'none',
+    cinematicLook: 'golden-hour-cinema',
+    defaultTransition: 'whip',
+    bgMusicPreset: 'energetic-beat',
+    captionStyle: 'bold-reels',
+    palette: {
+      ground: '#38bdf8',
+      groundAlt: '#fef3c7',
+      ink: '#ffffff',
+      muted: '#0f172a',
+      accent: '#facc15',
+      accentSoft: 'rgba(250, 204, 21, 0.28)',
+    },
+    matchHints: ['bozor', 'janjal', 'vs', 'duel', 'oyin', 'qavat', 'restoran', 'dokon', 'layk', 'coin', 'raqobat', 'musobaqa'],
+  },
   {
     id: 'cinema-3d',
     name: 'Kino 3D Studio',
@@ -531,21 +728,28 @@ export function pickTemplateForPrompt(
 
   if (best && bestScore > 0) return best;
 
-  // Deterministic variety fallback based on prompt hash + aspect ratio
+  // Deterministic variety fallback prioritizing the 6 flagship reference motion templates
   if (aspectRatio === '9:16') {
-    const verticalPool: StudioTemplateId[] = ['neon-reels', 'vox-editorial', 'sport-impact', 'pastel-soft', 'apple-keynote'];
+    const verticalPool: StudioTemplateId[] = [
+      'emerald-tech-explainer',
+      'crimson-editorial-reels',
+      'top-ranking-board',
+      'anthropic-saas-motion',
+      'tower-stats-3d',
+      'cad-brand-blueprint',
+    ];
     const h = Array.from(lower).reduce((s, c) => s + c.charCodeAt(0), 0);
     return STUDIO_TEMPLATE_MAP[verticalPool[h % verticalPool.length]];
   }
 
   const generalPool: StudioTemplateId[] = [
-    'corporate-bento',
+    'emerald-tech-explainer',
+    'anthropic-saas-motion',
+    'crimson-editorial-reels',
+    'cad-brand-blueprint',
+    'top-ranking-board',
     'apple-keynote',
     'vox-editorial',
-    'cinema-3d',
-    'nature-organic',
-    'swiss-brutalist',
-    'cyber-hud',
   ];
   const hash = Array.from(lower).reduce((s, c) => s + c.charCodeAt(0), 0);
   return STUDIO_TEMPLATE_MAP[generalPool[hash % generalPool.length]];

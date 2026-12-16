@@ -27,6 +27,36 @@ export const TemplatePreviewThumbnail: React.FC<TemplatePreviewThumbnailProps> =
 
   const bgPatternStyle: React.CSSProperties = (() => {
     switch (tpl.backdropStyle) {
+      case 'emerald-godrays':
+        return {
+          background:
+            'repeating-conic-gradient(from 0deg at 50% 50%, rgba(245,158,11,0.14) 0deg 8deg, transparent 8deg 20deg), radial-gradient(circle at 50% 50%, #152b1e, #050a07 78%)',
+        };
+      case 'crimson-wedge':
+        return {
+          background:
+            'linear-gradient(112deg, #fafafa 0%, #fafafa 60%, #dc2626 60.5%, #dc2626 84%, #fafafa 84.5%)',
+        };
+      case 'stadium-billboard':
+        return {
+          background: 'linear-gradient(180deg, #f3e8d2 0%, #e6d4b5 80%, #0f172a 80.5%)',
+        };
+      case 'saas-choreography':
+        return {
+          background:
+            'linear-gradient(135deg, #0c1428 0%, #0c1428 34%, #f4f1ea 34.5%, #f4f1ea 66%, #d97757 66.5%, #d97757 100%)',
+        };
+      case 'cad-studio':
+        return {
+          backgroundColor: '#f0ede4',
+          backgroundImage:
+            'linear-gradient(rgba(29,83,92,0.18) 1px, transparent 1px), linear-gradient(90deg, rgba(29,83,92,0.18) 1px, transparent 1px)',
+          backgroundSize: '14px 14px',
+        };
+      case 'tower-skyline':
+        return {
+          background: 'linear-gradient(180deg, #3b82f6 0%, #93c5fd 55%, #fde68a 75%, #334155 75.5%)',
+        };
       case 'paper-dots':
         return {
           backgroundColor: palette.ground,
@@ -130,6 +160,24 @@ export const TemplatePreviewThumbnail: React.FC<TemplatePreviewThumbnailProps> =
       {tpl.id === 'blueprint-cad' && (
         <div className="absolute inset-1.5 border border-sky-300/40 pointer-events-none" />
       )}
+      {tpl.id === 'top-ranking-board' && (
+        <div className="absolute inset-x-3 inset-y-2 rounded border-2 border-yellow-400 bg-[#0e1a36] pointer-events-none" />
+      )}
+      {tpl.id === 'cad-brand-blueprint' && (
+        <div className="absolute inset-x-4 inset-y-2 border border-[#1d535c]/40 bg-[#faf8f2]/90 shadow-xs pointer-events-none" />
+      )}
+      {tpl.id === 'tower-stats-3d' && (
+        <div className="absolute bottom-2 inset-x-4 flex items-end justify-center gap-2 pointer-events-none">
+          <div className="w-3 h-7 bg-emerald-500 border border-emerald-700" />
+          <div className="w-3 h-10 bg-violet-500 border border-violet-700" />
+          <div className="w-3 h-6 bg-amber-400 border border-amber-600" />
+        </div>
+      )}
+      {tpl.featured && (
+        <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-emerald-500 text-slate-950 text-[7px] font-black tracking-wider uppercase z-10 shadow">
+          PRO
+        </span>
+      )}
 
       {/* Mini Badge */}
       <div
@@ -158,13 +206,14 @@ export const TemplatePreviewThumbnail: React.FC<TemplatePreviewThumbnailProps> =
 
       {/* Mini Headline */}
       <div
-        className={`text-center leading-tight truncate max-w-full ${compact ? 'text-[10px]' : 'text-xs'}`}
+        className={`relative z-10 text-center leading-tight truncate max-w-full ${compact ? 'text-[10px]' : 'text-xs'}`}
         style={{
           fontFamily: tpl.fontDisplay,
           fontWeight: 800,
           fontStyle: tpl.headlineItalic ? 'italic' : 'normal',
           textTransform: tpl.headlineUppercase ? 'uppercase' : 'none',
-          color: palette.ink,
+          color: tpl.id === 'top-ranking-board' ? '#facc15' : palette.ink,
+          textShadow: tpl.id === 'tower-stats-3d' || tpl.id === 'top-ranking-board' ? '0 1px 3px rgba(0,0,0,0.9)' : undefined,
           textDecoration: tpl.id === 'vox-editorial' ? 'underline' : undefined,
           textDecorationColor: tpl.id === 'vox-editorial' ? '#facc15' : undefined,
           textDecorationThickness: tpl.id === 'vox-editorial' ? '3px' : undefined,
@@ -202,6 +251,8 @@ export const TemplateGallery: React.FC<TemplateGalleryProps> = ({
   const filtered =
     category === 'all'
       ? STUDIO_TEMPLATES
+      : category === 'featured'
+      ? STUDIO_TEMPLATES.filter((t) => Boolean(t.featured))
       : STUDIO_TEMPLATES.filter((t) => t.category === category);
 
   return (

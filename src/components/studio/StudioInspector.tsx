@@ -768,7 +768,7 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
             <section className="space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-bold uppercase tracking-[0.08em] text-slate-400">
-                  Video Shabloni (14 ta)
+                  Video Shabloni (20 ta)
                 </span>
                 <span className="text-[10px] font-semibold text-emerald-400">
                   {getStudioTemplate(project.templateId).name}

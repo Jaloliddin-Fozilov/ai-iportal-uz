@@ -585,7 +585,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                       <div className="absolute bottom-full left-0 sm:left-auto sm:right-0 mb-2 w-[310px] sm:w-[440px] max-h-[380px] overflow-y-auto rounded-2xl bg-[#111318] border border-slate-700 shadow-2xl p-3 z-50 text-left">
                         <div className="flex items-center justify-between mb-2">
                           <span className="text-[11px] font-bold text-white">
-                            Video Shabloni (14 ta dizayn)
+                            Video Shabloni (20 ta · 6 ta Top Pro)
                           </span>
                           <button
                             type="button"
