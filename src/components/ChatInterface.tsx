@@ -36,6 +36,8 @@ import {
 } from '@/lib/storage/clientChatStore';
 import { ChatAttachment } from '@/lib/core/types';
 import { addImageToGallery, addVideoToGallery } from '@/lib/storage/clientGalleryStore';
+import { saveClientVideoBlob } from '@/lib/storage/clientVideoBlobStore';
+import { exportStudioProjectToMp4 } from '@/lib/studio/clientMp4Exporter';
 import { getStudioAuthHeaders } from '@/lib/studio/clientMediaHelper';
 
 type ChatMessageItemData = ChatSession['messages'][0];
@@ -275,13 +277,20 @@ export const ChatInterface: React.FC = () => {
         ...(authToken ? { Authorization: `Bearer ${authToken}`, 'X-User-Token': authToken } : {}),
       };
 
-      // Unified Iportal Animation & Auto -> opens dedicated Video Studio (/studio/[projectId]) with 60fps Canvas+3D preview & Client GPU MP4 export!
-      if (videoMode !== 'ai-cinema') {
+      const setTargetProgress = (pct: number, stage: string) => {
         const target = session.messages.find((m) => m.id === assistantMessageId);
-        if (target) {
-          target.content = '🎬 AI Ssenariy, 3D sahnalar va diktor ovozi tayyorlanmoqda (Video Studio ochilmoqda)...';
+        if (!target) return;
+        const nextContent = `🎬 Generating: [${Math.max(1, Math.min(99, Math.round(pct)))}%] ${stage}`;
+        if (target.content !== nextContent) {
+          target.content = nextContent;
           setSessions((prev) => [...prev]);
         }
+      };
+
+      // User-device Client GPU video generation directly inside Chat!
+      // Server only drafts AI screenplay, beats, photos & TTS narration — video encoding happens 100% on user's device.
+      if (videoMode !== 'ai-cinema') {
+        setTargetProgress(8, 'AI ssenariy, 3D sahnalar va diktor ovozi tayyorlanmoqda...');
 
         const studioRes = await fetch('/api/v1/videos/studio', {
           method: 'POST',
@@ -297,19 +306,50 @@ export const ChatInterface: React.FC = () => {
         });
         const studioData = await studioRes.json();
         if (!studioRes.ok || !studioData.projectId || !studioData.project) {
-          throw new Error(studioData.error || 'Video Studio loyihasini tuzib bo‘lmadi.');
+          throw new Error(studioData.error || 'Video loyihasini tuzib bo‘lmadi.');
         }
 
         const proj = studioData.project;
-        const totalDur = Number((proj.beats || []).reduce((s: number, b: any) => s + (Number(b.durationSec) || 3.5), 0).toFixed(1));
+        setTargetProgress(24, 'Qurilmangiz GPU’sida video render boshlanmoqda...');
+
+        const exported = await exportStudioProjectToMp4({
+          project: proj,
+          fps: 30,
+          quality: 'hd',
+          onProgress: (pct, stage) => {
+            const mapped = 24 + Math.round(pct * 0.72);
+            setTargetProgress(mapped, stage);
+          },
+        });
+
+        setTargetProgress(98, 'Video qurilmangiz xotirasiga saqlanmoqda...');
+        const saved = await saveClientVideoBlob({
+          blob: exported.blob,
+          projectId: studioData.projectId,
+          title: proj.title || prompt,
+        });
+
+        const engineLabel =
+          exported.engine === 'webcodecs-h264' ? 'Client GPU MP4' : 'Client Device Video';
+
+        addVideoToGallery(
+          proj.title || prompt,
+          saved.url,
+          engineLabel,
+          proj.aspectRatio || videoAspectRatio,
+          true
+        );
+
+        const target = session.messages.find((m) => m.id === assistantMessageId);
         if (target) {
-          target.content = `[🎬 ${proj.title} — Pro Video Studiyada tahrirlash va yuklab olish](/studio/${studioData.projectId})\n\n**Ssenariy:** *${proj.narrativeSummary || prompt}*\n**Sahna soni:** ${proj.beats?.length || 4} ta • **Davomiylik:** ${totalDur}s • **Format:** ${proj.aspectRatio} (${proj.width}×${proj.height})\n**Skilar:** ${(proj.appliedSkills || []).slice(0, 4).join(' + ')}`;
+          const mb = (exported.blob.size / 1024 / 1024).toFixed(2);
+          const renderSec = (exported.renderMs / 1000).toFixed(1);
+          target.content = `[🎬 ${proj.title || prompt}](${saved.url})\n\n[🎛️ Pro Video Studiyada tahrirlash](/studio/${studioData.projectId})\n\n**Ssenariy:** *${proj.narrativeSummary || prompt}*\n**Engine:** ${engineLabel} (${exported.width}×${exported.height} · ${exported.fps}fps · ${exported.durationSec}s · ${mb} MB) • **Sahna:** ${proj.beats?.length || 4} ta • Qurilmangizda ${renderSec}s ichida yaratildi`;
           setSessions((prev) => {
             saveStoredSessions(prev);
             return [...prev];
           });
         }
-        router.push(`/studio/${studioData.projectId}`);
         return;
       }
 

@@ -168,7 +168,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
           </button>
 
-          {/* [Video Studio] */}
+          {/* [Chat Video Generator] */}
           {onOpenVideoMode && (
             <button
               onClick={() => {
@@ -183,13 +183,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
             >
               <Video className="w-4 h-4 text-indigo-600 group-hover:scale-110 transition-transform" />
               <div className="flex items-center justify-between w-full">
-                <span>Video Studio</span>
-                <span className="text-[10px] px-1.5 py-0.2 rounded-md bg-indigo-100 text-indigo-700 font-bold">HD+Audio</span>
+                <span>Chat Video</span>
+                <span className="text-[10px] px-1.5 py-0.2 rounded-md bg-indigo-100 text-indigo-700 font-bold">Client GPU</span>
               </div>
             </button>
           )}
 
-          {/* [Pro Video Timeline Studio] */}
+          {/* [Pro Video Studio NLE] */}
           <Link
             href="/studio"
             onClick={() => {
@@ -199,8 +199,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
           >
             <Video className="w-4 h-4 text-emerald-600 group-hover:scale-110 transition-transform" />
             <div className="flex items-center justify-between w-full">
-              <span>Pro Timeline Studio</span>
-              <span className="text-[10px] px-1.5 py-0.2 rounded-md bg-emerald-100 text-emerald-700 font-bold">Client GPU</span>
+              <span>Video Studio</span>
+              <span className="text-[10px] px-1.5 py-0.2 rounded-md bg-emerald-100 text-emerald-700 font-bold">Pro NLE</span>
             </div>
           </Link>
 

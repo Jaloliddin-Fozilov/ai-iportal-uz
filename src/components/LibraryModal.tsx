@@ -3,6 +3,62 @@
 import React, { useState, useEffect } from 'react';
 import { X, Image as ImageIcon, Video, Download, Trash2, Clock, Sparkles, AlertCircle, Eye } from 'lucide-react';
 import { getGalleryImages, deleteGalleryImage, GalleryImageItem } from '@/lib/storage/clientGalleryStore';
+import {
+  deleteClientVideoBlob,
+  isIndexedDbVideoUrl,
+  loadClientVideoBlob,
+} from '@/lib/storage/clientVideoBlobStore';
+
+const ResolvedVideoThumb: React.FC<{
+  src: string;
+  controls?: boolean;
+  autoPlay?: boolean;
+  className?: string;
+  hoverPlay?: boolean;
+}> = ({ src, controls = false, autoPlay = false, className = '', hoverPlay = false }) => {
+  const [resolved, setResolved] = useState<string | null>(isIndexedDbVideoUrl(src) ? null : src);
+
+  useEffect(() => {
+    if (!isIndexedDbVideoUrl(src)) {
+      setResolved(src);
+      return;
+    }
+    let active = true;
+    let objUrl: string | null = null;
+    loadClientVideoBlob(src).then((blob) => {
+      if (!active || !blob) return;
+      objUrl = URL.createObjectURL(blob);
+      setResolved(objUrl);
+    });
+    return () => {
+      active = false;
+      if (objUrl) URL.revokeObjectURL(objUrl);
+    };
+  }, [src]);
+
+  if (!resolved) {
+    return (
+      <div className="w-full h-full flex items-center justify-center bg-slate-900 text-slate-400 text-[11px]">
+        <Video className="w-5 h-5 animate-pulse" />
+      </div>
+    );
+  }
+
+  return (
+    <video
+      src={resolved}
+      controls={controls}
+      autoPlay={autoPlay}
+      muted={!controls}
+      playsInline
+      loop
+      preload="metadata"
+      onMouseEnter={hoverPlay ? (e) => e.currentTarget.play().catch(() => {}) : undefined}
+      onMouseLeave={hoverPlay ? (e) => e.currentTarget.pause() : undefined}
+      className={className}
+    />
+  );
+};
 
 interface LibraryModalProps {
   isOpen: boolean;
@@ -24,7 +80,11 @@ export const LibraryModal: React.FC<LibraryModalProps> = ({ isOpen, onClose, onS
 
   const handleDelete = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!confirm('Are you sure you want to delete this image from your library?')) return;
+    if (!confirm('Are you sure you want to delete this item from your library?')) return;
+    const item = images.find((x) => x.id === id);
+    if (item && isIndexedDbVideoUrl(item.url)) {
+      deleteClientVideoBlob(item.url).catch(() => {});
+    }
     deleteGalleryImage(id);
     setImages(getGalleryImages());
     if (selectedImage?.id === id) setSelectedImage(null);
@@ -32,11 +92,22 @@ export const LibraryModal: React.FC<LibraryModalProps> = ({ isOpen, onClose, onS
 
   const handleDownload = async (item: GalleryImageItem, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
-    const isVideo = item.mediaType === 'video' || item.url.includes('/api/v1/videos/file/') || /\.mp4(\?|$)/i.test(item.url);
-    const ext = isVideo ? 'mp4' : 'jpg';
+    const isVideo =
+      item.mediaType === 'video' ||
+      isIndexedDbVideoUrl(item.url) ||
+      item.url.includes('/api/v1/videos/file/') ||
+      /\.mp4(\?|$)/i.test(item.url);
+    let ext = isVideo ? 'mp4' : 'jpg';
     try {
-      const response = await fetch(item.url);
-      const blob = await response.blob();
+      let blob: Blob | null = null;
+      if (isIndexedDbVideoUrl(item.url)) {
+        blob = await loadClientVideoBlob(item.url);
+        if (blob?.type.includes('webm')) ext = 'webm';
+      } else {
+        const response = await fetch(item.url);
+        blob = await response.blob();
+      }
+      if (!blob) return;
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -46,7 +117,7 @@ export const LibraryModal: React.FC<LibraryModalProps> = ({ isOpen, onClose, onS
       document.body.removeChild(a);
       window.URL.revokeObjectURL(url);
     } catch {
-      window.open(item.url, '_blank');
+      if (!isIndexedDbVideoUrl(item.url)) window.open(item.url, '_blank');
     }
   };
 
@@ -116,7 +187,11 @@ export const LibraryModal: React.FC<LibraryModalProps> = ({ isOpen, onClose, onS
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
               {images.map((img) => {
                 const daysLeft = getDaysRemaining(img.createdAt);
-                const isVideo = img.mediaType === 'video' || img.url.includes('/api/v1/videos/file/') || /\.mp4(\?|$)/i.test(img.url);
+                const isVideo =
+                  img.mediaType === 'video' ||
+                  isIndexedDbVideoUrl(img.url) ||
+                  img.url.includes('/api/v1/videos/file/') ||
+                  /\.mp4(\?|$)/i.test(img.url);
                 return (
                   <div
                     key={img.id}
@@ -125,16 +200,7 @@ export const LibraryModal: React.FC<LibraryModalProps> = ({ isOpen, onClose, onS
                   >
                     <div className="relative aspect-square w-full overflow-hidden bg-slate-900">
                       {isVideo ? (
-                        <video
-                          src={img.url}
-                          muted
-                          playsInline
-                          loop
-                          preload="metadata"
-                          onMouseEnter={(e) => e.currentTarget.play().catch(() => {})}
-                          onMouseLeave={(e) => e.currentTarget.pause()}
-                          className="w-full h-full object-cover"
-                        />
+                        <ResolvedVideoThumb src={img.url} hoverPlay className="w-full h-full object-cover" />
                       ) : (
                         <img
                           src={img.url}
@@ -201,8 +267,16 @@ export const LibraryModal: React.FC<LibraryModalProps> = ({ isOpen, onClose, onS
               </button>
             </div>
             <div className="rounded-2xl overflow-hidden bg-black max-h-[70vh] flex items-center justify-center">
-              {(selectedImage.mediaType === 'video' || selectedImage.url.includes('/api/v1/videos/file/') || /\.mp4(\?|$)/i.test(selectedImage.url)) ? (
-                <video src={selectedImage.url} controls autoPlay playsInline loop className="max-h-[70vh] w-auto object-contain" />
+              {(selectedImage.mediaType === 'video' ||
+                isIndexedDbVideoUrl(selectedImage.url) ||
+                selectedImage.url.includes('/api/v1/videos/file/') ||
+                /\.mp4(\?|$)/i.test(selectedImage.url)) ? (
+                <ResolvedVideoThumb
+                  src={selectedImage.url}
+                  controls
+                  autoPlay
+                  className="max-h-[70vh] w-auto object-contain"
+                />
               ) : (
                 <img src={selectedImage.url} alt={selectedImage.prompt} className="max-h-[70vh] w-auto object-contain" />
               )}
@@ -214,7 +288,13 @@ export const LibraryModal: React.FC<LibraryModalProps> = ({ isOpen, onClose, onS
                 className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow-md cursor-pointer"
               >
                 <Download className="w-4 h-4" />
-                <span>{(selectedImage.mediaType === 'video' || selectedImage.url.includes('/api/v1/videos/file/')) ? 'Download Video (MP4)' : 'Download High-Res (JPG)'}</span>
+                <span>
+                  {selectedImage.mediaType === 'video' ||
+                  isIndexedDbVideoUrl(selectedImage.url) ||
+                  selectedImage.url.includes('/api/v1/videos/file/')
+                    ? 'Download Video (MP4)'
+                    : 'Download High-Res (JPG)'}
+                </span>
               </button>
             </div>
           </div>

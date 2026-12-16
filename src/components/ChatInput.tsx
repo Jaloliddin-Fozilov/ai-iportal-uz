@@ -502,9 +502,9 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                 <div className="flex items-center gap-0.5 bg-slate-100/90 border border-slate-200 rounded-full p-0.5 text-[10px] font-bold max-w-full overflow-x-auto">
                   {(
                     [
-                      { id: 'auto', label: 'Avto', shortLabel: 'Avto', title: 'Promptga qarab Iportal Cinema yoki Iportal Animation ni tanlaydi' },
-                      { id: 'ai-cinema', label: 'Iportal Cinema', shortLabel: 'Cinema', title: 'Iportal Cinema — kinematografik AI video (2–10s)' },
-                      { id: 'motion-code', label: 'Iportal Animation', shortLabel: 'Animation', title: 'Iportal Animation — HyperFrames, Three.js 3D va ShotCraft skillari asosida professional animatsiya (4–120s)' },
+                      { id: 'auto', label: 'Client GPU', shortLabel: 'GPU', title: 'Qurilmangizda (Client GPU) 3D, animatsiya va diktor ovozli MP4 video yaratadi' },
+                      { id: 'motion-code', label: 'Motion Studio', shortLabel: 'Motion', title: 'Qurilmangizda ssenariy + 3D animatsiya yaratadi va Studiyada tahrirlash imkonini beradi' },
+                      { id: 'ai-cinema', label: 'AI Cinema', shortLabel: 'Cinema', title: 'Cloud AI diffusion video klip (2–10s)' },
                     ] as const
                   ).map((m) => (
                     <button

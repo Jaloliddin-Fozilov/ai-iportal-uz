@@ -17,6 +17,15 @@ function easeOutExpo(t: number): number {
   return x >= 1 ? 1 : 1 - Math.pow(2, -10 * x);
 }
 
+function isLightColor(hex: string): boolean {
+  const clean = (hex || '').replace('#', '').trim();
+  if (clean.length !== 6) return false;
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return (r * 299 + g * 587 + b * 114) / 1000 > 155;
+}
+
 function easeOutCubic(t: number): number {
   const x = clamp(t, 0, 1);
   return 1 - Math.pow(1 - x, 3);
@@ -475,11 +484,33 @@ export class StudioCanvasCompositor {
     ctx.fillStyle = flareGrad;
     ctx.fillRect(W * 0.08, flareY - 3 * vScale, W * 0.84, 6 * vScale);
 
-    // 4. Beat Content Layer
+    // 4. Beat Content Layer with real cinema transitions
+    const transDur = 0.44;
+    const transProg = active.idx === 0 ? 1 : clamp(localT / transDur, 0, 1);
+    const transEased = easeOutExpo(transProg);
+
     ctx.save();
     ctx.globalAlpha = beatAlpha;
-    const enterSlideY = active.idx === 0 ? 0 : (1 - easeOutExpo(localT / 0.42)) * 22 * vScale;
-    ctx.translate(0, enterSlideY);
+
+    if (active.idx > 0 && transProg < 1) {
+      if (beat.transition === 'whip') {
+        const slideX = (1 - transEased) * W * 0.28;
+        ctx.translate(slideX, 0);
+      } else if (beat.transition === 'iris') {
+        const maxR = Math.hypot(W, H) * 0.65;
+        ctx.beginPath();
+        ctx.arc(W / 2, H / 2, Math.max(24, maxR * easeOutCubic(transProg)), 0, Math.PI * 2);
+        ctx.clip();
+      } else if (beat.transition === 'blur-swap') {
+        const s = 1.08 - 0.08 * transEased;
+        ctx.translate(W / 2, H / 2);
+        ctx.scale(s, s);
+        ctx.translate(-W / 2, -H / 2);
+      } else {
+        // colour-flood subtle lift
+        ctx.translate(0, (1 - transEased) * 26 * vScale);
+      }
+    }
 
     const padX = W * (isVert ? 0.07 : 0.065);
     const contentW = W - padX * 2;
@@ -503,12 +534,38 @@ export class StudioCanvasCompositor {
     });
     ctx.restore();
 
-    // 5. Film Vignette + Watermark + Live Karaoke Captions
-    const vig = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.32, W / 2, H / 2, Math.max(W, H) * 0.72);
+    // Colour-flood accent diagonal sweep overlay during transition
+    if (active.idx > 0 && beat.transition === 'colour-flood' && transProg < 0.85) {
+      const sweep = transProg / 0.85;
+      const bandW = W * 0.42;
+      const bandX = -bandW + sweep * (W + bandW * 2);
+      ctx.save();
+      ctx.globalAlpha = Math.sin(sweep * Math.PI) * 0.42;
+      const floodGrad = ctx.createLinearGradient(bandX, 0, bandX + bandW, 0);
+      floodGrad.addColorStop(0, 'transparent');
+      floodGrad.addColorStop(0.5, project.palette.accent);
+      floodGrad.addColorStop(1, 'transparent');
+      ctx.fillStyle = floodGrad;
+      ctx.fillRect(bandX, 0, bandW, H);
+      ctx.restore();
+    }
+
+    // 5. Film Vignette + Subtle Progress Hairline + Watermark + Live Karaoke Captions
+    const isLightTheme = isLightColor(project.palette.ground);
+    const vig = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.34, W / 2, H / 2, Math.max(W, H) * 0.75);
     vig.addColorStop(0, 'transparent');
-    vig.addColorStop(1, 'rgba(0, 0, 0, 0.45)');
+    vig.addColorStop(1, isLightTheme ? 'rgba(15, 23, 42, 0.12)' : 'rgba(0, 0, 0, 0.46)');
     ctx.fillStyle = vig;
     ctx.fillRect(0, 0, W, H);
+
+    // Sleek cinema top progress bar
+    const globalProg = clamp(tSec / Math.max(0.1, totalDur), 0, 1);
+    ctx.save();
+    ctx.fillStyle = isLightTheme ? 'rgba(15, 23, 42, 0.08)' : 'rgba(255, 255, 255, 0.08)';
+    ctx.fillRect(0, 0, W, Math.max(2, 3 * vScale));
+    ctx.fillStyle = project.palette.accent;
+    ctx.fillRect(0, 0, W * globalProg, Math.max(2, 3 * vScale));
+    ctx.restore();
 
     // Subtle top-right watermark (customizable or hidden when empty)
     const wm = project.watermarkText === undefined ? 'ai.iportal.uz' : project.watermarkText.trim();
@@ -587,20 +644,24 @@ export class StudioCanvasCompositor {
     w: number,
     h: number,
     r: number,
-    borderColor = 'rgba(255,255,255,0.18)',
-    bg = 'rgba(13, 21, 38, 0.72)'
+    borderColor?: string,
+    bg?: string,
+    lightMode = false
   ) {
+    const resolvedBg = bg || (lightMode ? 'rgba(255, 255, 255, 0.82)' : 'rgba(13, 21, 38, 0.76)');
+    const resolvedBorder =
+      borderColor || (lightMode ? 'rgba(15, 23, 42, 0.14)' : 'rgba(255, 255, 255, 0.18)');
     ctx.save();
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.34)';
+    ctx.shadowColor = lightMode ? 'rgba(15, 23, 42, 0.10)' : 'rgba(0, 0, 0, 0.34)';
     ctx.shadowBlur = 28;
     ctx.shadowOffsetY = 12;
     roundRectPath(ctx, x, y, w, h, r);
-    ctx.fillStyle = bg;
+    ctx.fillStyle = resolvedBg;
     ctx.fill();
     ctx.shadowBlur = 0;
     ctx.shadowOffsetY = 0;
     ctx.lineWidth = 1.4;
-    ctx.strokeStyle = borderColor;
+    ctx.strokeStyle = resolvedBorder;
     ctx.stroke();
     ctx.restore();
   }
@@ -625,6 +686,7 @@ export class StudioCanvasCompositor {
   ) {
     const { W, isVert, vScale, padX, contentW, topSafe, stageH, centerY, localT } = geo;
     const { palette } = project;
+    const isLight = isLightColor(palette.ground);
     const cx = W / 2;
 
     const logoImg = project.userLogoDataUrl ? this.imageCache.get(project.userLogoDataUrl) : undefined;
@@ -792,7 +854,7 @@ export class StudioCanvasCompositor {
         ctx.save();
         ctx.globalAlpha *= cardProg;
         ctx.translate(0, (1 - cardProg) * 26 * vScale);
-        this.drawFrostedCard(ctx, x, y, cardW, cardH, 22 * vScale);
+        this.drawFrostedCard(ctx, x, y, cardW, cardH, 22 * vScale, undefined, undefined, isLight);
         this.drawPillBadge(ctx, st.tag, x + 20 * vScale, y + 18 * vScale, project, vScale * 0.85, 'left');
         ctx.font = `800 ${Math.round((isVert ? 24 : 25) * vScale)}px "Inter", system-ui, sans-serif`;
         ctx.fillStyle = palette.ink;
@@ -849,7 +911,7 @@ export class StudioCanvasCompositor {
           ctx.translate(0, (1 - cardProg) * 26 * vScale);
         }
 
-        this.drawFrostedCard(ctx, x, y, cardW, cardH, 20 * vScale);
+        this.drawFrostedCard(ctx, x, y, cardW, cardH, 20 * vScale, undefined, undefined, isLight);
         // Accent left/top edge bar
         ctx.fillStyle = palette.accent;
         roundRectPath(ctx, x, y + 10 * vScale, 5 * vScale, cardH - 20 * vScale, 3);
@@ -924,7 +986,7 @@ export class StudioCanvasCompositor {
         ctx.save();
         ctx.globalAlpha *= cardProg;
         ctx.translate(0, (1 - cardProg) * 28 * vScale);
-        this.drawFrostedCard(ctx, x, y, cardW, cardH, 24 * vScale);
+        this.drawFrostedCard(ctx, x, y, cardW, cardH, 24 * vScale, undefined, undefined, isLight);
 
         this.drawPillBadge(ctx, m.label, x + 22 * vScale, y + 20 * vScale, project, vScale * 0.82, 'left');
 
@@ -1034,7 +1096,9 @@ export class StudioCanvasCompositor {
           cardW,
           cardH,
           24 * vScale,
-          side.accentBorder ? palette.accent : 'rgba(255,255,255,0.16)'
+          side.accentBorder ? palette.accent : undefined,
+          undefined,
+          isLight
         );
         this.drawPillBadge(ctx, side.title, x + 24 * vScale, y + 22 * vScale, project, vScale * 0.85, 'left', side.accentBorder);
         ctx.font = `600 ${Math.round(20 * vScale)}px "Inter", system-ui, sans-serif`;
@@ -1054,7 +1118,7 @@ export class StudioCanvasCompositor {
       const boxH = isVert ? 340 * vScale : 280 * vScale;
       const x = (W - boxW) / 2;
       const y = centerY - boxH / 2;
-      this.drawFrostedCard(ctx, x, y, boxW, boxH, 24 * vScale);
+      this.drawFrostedCard(ctx, x, y, boxW, boxH, 24 * vScale, undefined, undefined, isLight);
       ctx.fillStyle = palette.accent;
       ctx.fillRect(x, y + 14 * vScale, 6 * vScale, boxH - 28 * vScale);
 

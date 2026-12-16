@@ -4,6 +4,20 @@ import { Muxer, ArrayBufferTarget } from 'mp4-muxer';
 import type { StudioProject } from './types';
 import { StudioCanvasCompositor } from './clientRenderer';
 
+export type ExportQuality = 'hd' | 'fullhd';
+
+export interface ClientVideoExportResult {
+  blob: Blob;
+  mimeType: string;
+  fileExt: 'mp4' | 'webm';
+  durationSec: number;
+  renderMs: number;
+  width: number;
+  height: number;
+  fps: number;
+  engine: 'webcodecs-h264' | 'mediarecorder-client';
+}
+
 export function isWebCodecsMp4Supported(): boolean {
   return (
     typeof window !== 'undefined' &&
@@ -12,9 +26,36 @@ export function isWebCodecsMp4Supported(): boolean {
   );
 }
 
-async function pickSupportedVideoConfig(width: number, height: number, fps: number): Promise<VideoEncoderConfig | null> {
-  const codecs = ['avc1.4d002a', 'avc1.42001f', 'avc1.640028', 'avc1.4d001f'];
-  const bitrate = width * height > 900000 ? 4_200_000 : 3_000_000;
+export function isClientVideoExportSupported(): boolean {
+  if (typeof window === 'undefined') return false;
+  return isWebCodecsMp4Supported() || typeof MediaRecorder !== 'undefined';
+}
+
+function resolveExportDimensions(
+  project: StudioProject,
+  quality: ExportQuality
+): { width: number; height: number } {
+  const factor = quality === 'fullhd' ? 1.5 : 1;
+  let w = Math.round(project.width * factor);
+  let h = Math.round(project.height * factor);
+  if (project.aspectRatio === '1:1' && quality === 'fullhd') {
+    w = 1080;
+    h = 1080;
+  }
+  w = w % 2 === 0 ? w : w - 1;
+  h = h % 2 === 0 ? h : h - 1;
+  return { width: Math.max(360, w), height: Math.max(360, h) };
+}
+
+async function pickSupportedVideoConfig(
+  width: number,
+  height: number,
+  fps: number
+): Promise<VideoEncoderConfig | null> {
+  const codecs = ['avc1.64002a', 'avc1.640028', 'avc1.4d002a', 'avc1.4d001f', 'avc1.42001f'];
+  const pixels = width * height;
+  const bitrate =
+    pixels > 1_600_000 ? 7_500_000 : pixels > 900_000 ? 4_800_000 : 3_200_000;
   for (const codec of codecs) {
     try {
       const cfg: VideoEncoderConfig = {
@@ -33,7 +74,7 @@ async function pickSupportedVideoConfig(width: number, height: number, fps: numb
   return null;
 }
 
-async function synthesizeMixedAudioBuffer(
+export async function synthesizeMixedAudioBuffer(
   project: StudioProject,
   totalSec: number
 ): Promise<AudioBuffer | null> {
@@ -46,7 +87,6 @@ async function synthesizeMixedAudioBuffer(
   const totalSamples = Math.max(sampleRate, Math.ceil(totalSec * sampleRate));
   const offline = new OfflineAudioContext(2, totalSamples, sampleRate);
 
-  // Synthesize warm procedural ambient score with automatic sidechain voiceover ducking
   const bgGainNode = offline.createGain();
   const baseVol = Math.max(0.02, Math.min(0.45, project.bgMusicVolume ?? 0.16));
   bgGainNode.gain.setValueAtTime(baseVol, 0);
@@ -55,34 +95,63 @@ async function synthesizeMixedAudioBuffer(
   if (bgPreset !== 'none') {
     const chords =
       bgPreset === 'epic-cinema'
-        ? [[110, 164.81, 220], [98, 146.83, 196], [130.81, 196, 261.63]]
+        ? [
+            [110, 164.81, 220],
+            [98, 146.83, 196],
+            [130.81, 196, 261.63],
+            [110, 164.81, 220],
+          ]
         : bgPreset === 'energetic-beat'
-        ? [[146.83, 220, 293.66], [164.81, 246.94, 329.63], [130.81, 196, 261.63]]
+        ? [
+            [146.83, 220, 293.66],
+            [164.81, 246.94, 329.63],
+            [130.81, 196, 261.63],
+            [146.83, 220, 293.66],
+          ]
         : bgPreset === 'warm-acoustic'
-        ? [[196, 246.94, 293.66], [220, 261.63, 329.63], [174.61, 220, 261.63]]
-        : [[130.81, 196, 246.94], [146.83, 220, 261.63], [110, 164.81, 220]];
+        ? [
+            [196, 246.94, 293.66],
+            [220, 261.63, 329.63],
+            [174.61, 220, 261.63],
+            [196, 246.94, 293.66],
+          ]
+        : [
+            [130.81, 196, 246.94],
+            [146.83, 220, 261.63],
+            [110, 164.81, 220],
+            [130.81, 196, 246.94],
+          ];
 
-    const chordDur = Math.max(3.2, totalSec / chords.length);
+    const lowpass = offline.createBiquadFilter();
+    lowpass.type = 'lowpass';
+    lowpass.frequency.value = bgPreset === 'energetic-beat' ? 1400 : 880;
+    lowpass.connect(bgGainNode);
+
+    const chordDur = Math.max(3.0, totalSec / chords.length);
     chords.forEach((notes, ci) => {
       const start = ci * chordDur;
-      const stop = Math.min(totalSec, start + chordDur + 0.4);
-      notes.forEach((freq) => {
+      if (start >= totalSec) return;
+      const stop = Math.min(totalSec, start + chordDur + 0.5);
+      notes.forEach((freq, ni) => {
         const osc = offline.createOscillator();
         const padGain = offline.createGain();
-        osc.type = bgPreset === 'energetic-beat' ? 'triangle' : 'sine';
+        osc.type = bgPreset === 'energetic-beat' && ni === 0 ? 'triangle' : 'sine';
         osc.frequency.value = freq;
         padGain.gain.setValueAtTime(0.001, start);
-        padGain.gain.exponentialRampToValueAtTime(0.22, start + 0.5);
+        padGain.gain.exponentialRampToValueAtTime(0.2, Math.min(stop - 0.05, start + 0.55));
         padGain.gain.exponentialRampToValueAtTime(0.001, stop);
         osc.connect(padGain);
-        padGain.connect(bgGainNode);
+        padGain.connect(lowpass);
         osc.start(start);
         osc.stop(stop);
       });
     });
   }
 
-  const decodeCtx = new (window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)();
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+  const decodeCtx = new AudioCtx();
 
   try {
     let cursorSec = 0;
@@ -101,32 +170,30 @@ async function synthesizeMixedAudioBuffer(
           gain.gain.value = 1.0;
           src.connect(gain);
           gain.connect(offline.destination);
-          src.start(cursorSec + 0.12);
+          src.start(cursorSec + 0.1);
 
-          // Sidechain duck background music cleanly under speech
           if (bgPreset !== 'none') {
-            bgGainNode.gain.setTargetAtTime(baseVol * 0.35, cursorSec + 0.08, 0.12);
-            bgGainNode.gain.setTargetAtTime(baseVol, cursorSec + 0.12 + decoded.duration, 0.25);
+            bgGainNode.gain.setTargetAtTime(baseVol * 0.32, cursorSec + 0.06, 0.1);
+            bgGainNode.gain.setTargetAtTime(baseVol, cursorSec + 0.1 + decoded.duration, 0.24);
           }
         } catch {
           // ignore malformed beat audio
         }
       }
 
-      // Subtle pink-noise transition swoosh between scenes
       if (i > 0) {
-        const sfxLen = Math.floor(0.28 * sampleRate);
+        const sfxLen = Math.floor(0.26 * sampleRate);
         const noiseBuf = offline.createBuffer(1, sfxLen, sampleRate);
         const ch = noiseBuf.getChannelData(0);
         for (let s = 0; s < sfxLen; s++) {
           const env = Math.sin((s / sfxLen) * Math.PI);
-          ch[s] = (Math.random() * 2 - 1) * env * 0.08;
+          ch[s] = (Math.random() * 2 - 1) * env * 0.075;
         }
         const sfxSrc = offline.createBufferSource();
         sfxSrc.buffer = noiseBuf;
         const filter = offline.createBiquadFilter();
         filter.type = 'bandpass';
-        filter.frequency.value = 650;
+        filter.frequency.value = 680;
         filter.Q.value = 1.8;
         sfxSrc.connect(filter);
         filter.connect(offline.destination);
@@ -142,29 +209,177 @@ async function synthesizeMixedAudioBuffer(
   }
 }
 
+async function exportViaMediaRecorderFallback(params: {
+  project: StudioProject;
+  width: number;
+  height: number;
+  fps: number;
+  onProgress?: (pct: number, stage: string) => void;
+  signal?: AbortSignal;
+}): Promise<ClientVideoExportResult> {
+  const { project, width, height, fps, onProgress, signal } = params;
+  if (typeof MediaRecorder === 'undefined') {
+    throw new Error('Brauzeringiz qurilmada video yozishni qo‘llab-quvvatlamaydi.');
+  }
+
+  const tStart = performance.now();
+  const scaledProject: StudioProject = { ...project, width, height };
+  const compositor = new StudioCanvasCompositor();
+  await compositor.preloadAssets(scaledProject);
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d', { alpha: false });
+  if (!ctx) {
+    compositor.dispose();
+    throw new Error('Canvas kontekstini ochib bo‘lmadi.');
+  }
+
+  const spans = compositor.computeSpans(scaledProject);
+  const totalSec = spans.length ? spans[spans.length - 1].end : 4;
+  onProgress?.(12, 'Audio tayyorlanmoqda (Qurilma)...');
+  const mixedAudio = await synthesizeMixedAudioBuffer(scaledProject, totalSec);
+
+  const preferredMimes = [
+    'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
+    'video/mp4',
+    'video/webm;codecs=vp9,opus',
+    'video/webm;codecs=vp8,opus',
+    'video/webm',
+  ];
+  const chosenMime =
+    preferredMimes.find((m) => {
+      try {
+        return MediaRecorder.isTypeSupported(m);
+      } catch {
+        return false;
+      }
+    }) || '';
+
+  const videoStream = canvas.captureStream(fps);
+  const tracks: MediaStreamTrack[] = [...videoStream.getVideoTracks()];
+
+  let liveAudioCtx: AudioContext | null = null;
+  let audioSrc: AudioBufferSourceNode | null = null;
+  if (mixedAudio) {
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      liveAudioCtx = new AudioCtx();
+      const dest = liveAudioCtx.createMediaStreamDestination();
+      audioSrc = liveAudioCtx.createBufferSource();
+      audioSrc.buffer = mixedAudio;
+      audioSrc.connect(dest);
+      tracks.push(...dest.stream.getAudioTracks());
+    } catch {
+      // continue without audio track
+    }
+  }
+
+  const combinedStream = new MediaStream(tracks);
+  const recorder = new MediaRecorder(
+    combinedStream,
+    chosenMime ? { mimeType: chosenMime, videoBitsPerSecond: 4_500_000 } : { videoBitsPerSecond: 4_500_000 }
+  );
+
+  const chunks: BlobPart[] = [];
+  recorder.ondataavailable = (ev) => {
+    if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+  };
+
+  try {
+    const donePromise = new Promise<Blob>((resolve, reject) => {
+      recorder.onstop = () => {
+        const mime = recorder.mimeType || chosenMime || 'video/webm';
+        resolve(new Blob(chunks, { type: mime }));
+      };
+      recorder.onerror = () => reject(new Error('MediaRecorder yozishda xatolik berdi.'));
+    });
+
+    recorder.start(250);
+    if (audioSrc && liveAudioCtx) {
+      if (liveAudioCtx.state === 'suspended') await liveAudioCtx.resume().catch(() => {});
+      audioSrc.start(0);
+    }
+
+    const playStart = performance.now();
+    await new Promise<void>((resolve, reject) => {
+      const step = () => {
+        if (signal?.aborted) {
+          reject(new Error('Eksport bekor qilindi.'));
+          return;
+        }
+        const elapsedSec = (performance.now() - playStart) / 1000;
+        if (elapsedSec >= totalSec) {
+          compositor.renderFrame(ctx, scaledProject, totalSec - 0.001);
+          resolve();
+          return;
+        }
+        compositor.renderFrame(ctx, scaledProject, elapsedSec);
+        const pct = 18 + Math.round((elapsedSec / totalSec) * 76);
+        onProgress?.(pct, `Qurilmada yozilmoqda: ${elapsedSec.toFixed(1)}s / ${totalSec.toFixed(1)}s`);
+        requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    });
+
+    onProgress?.(96, 'Video fayl yakunlanmoqda...');
+    if (recorder.state !== 'inactive') recorder.stop();
+    const blob = await donePromise;
+    const isMp4 = blob.type.includes('mp4');
+    onProgress?.(100, 'Tayyor!');
+
+    return {
+      blob,
+      mimeType: blob.type || (isMp4 ? 'video/mp4' : 'video/webm'),
+      fileExt: isMp4 ? 'mp4' : 'webm',
+      durationSec: Number(totalSec.toFixed(2)),
+      renderMs: Math.round(performance.now() - tStart),
+      width,
+      height,
+      fps,
+      engine: 'mediarecorder-client',
+    };
+  } finally {
+    try {
+      if (recorder.state !== 'inactive') recorder.stop();
+    } catch {}
+    try {
+      audioSrc?.stop();
+    } catch {}
+    await liveAudioCtx?.close().catch(() => {});
+    combinedStream.getTracks().forEach((t) => t.stop());
+    compositor.dispose();
+  }
+}
+
 export async function exportStudioProjectToMp4(params: {
   project: StudioProject;
   fps?: number;
+  quality?: ExportQuality;
   onProgress?: (pct: number, stage: string) => void;
   signal?: AbortSignal;
-}): Promise<{ blob: Blob; durationSec: number; renderMs: number }> {
-  const { project, fps = 24, onProgress, signal } = params;
+}): Promise<ClientVideoExportResult> {
+  const { project, fps = 30, quality = 'hd', onProgress, signal } = params;
+  const { width, height } = resolveExportDimensions(project, quality);
+
   if (!isWebCodecsMp4Supported()) {
-    throw new Error('Brauzeringiz WebCodecs video eksportini qo‘llab-quvvatlamaydi.');
+    return exportViaMediaRecorderFallback({ project, width, height, fps: Math.min(fps, 30), onProgress, signal });
   }
 
-  const width = project.width % 2 === 0 ? project.width : project.width - 1;
-  const height = project.height % 2 === 0 ? project.height : project.height - 1;
   const videoCfg = await pickSupportedVideoConfig(width, height, fps);
   if (!videoCfg) {
-    throw new Error('Qurilmada H.264 WebCodecs enkoderi mavjud emas.');
+    return exportViaMediaRecorderFallback({ project, width, height, fps: Math.min(fps, 30), onProgress, signal });
   }
 
+  const scaledProject: StudioProject = { ...project, width, height };
   const tStart = performance.now();
   onProgress?.(4, 'Sahna aktivlari va 3D shaderlar yuklanmoqda...');
 
   const compositor = new StudioCanvasCompositor();
-  await compositor.preloadAssets(project);
+  await compositor.preloadAssets(scaledProject);
 
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -175,13 +390,12 @@ export async function exportStudioProjectToMp4(params: {
     throw new Error('Canvas 2D kontekstini yaratib bo‘lmadi.');
   }
 
-  const spans = compositor.computeSpans(project);
+  const spans = compositor.computeSpans(scaledProject);
   const totalSec = spans.length ? spans[spans.length - 1].end : 4;
   const totalFrames = Math.max(24, Math.round(totalSec * fps));
 
-  // Prepare mixed audio + check AAC AudioEncoder support
   onProgress?.(10, 'Diktor audio va SFX miks qilinmoqda...');
-  const mixedAudio = await synthesizeMixedAudioBuffer(project, totalSec);
+  const mixedAudio = await synthesizeMixedAudioBuffer(scaledProject, totalSec);
   let audioConfig: AudioEncoderConfig | null = null;
   if (mixedAudio && typeof AudioEncoder !== 'undefined') {
     try {
@@ -240,7 +454,7 @@ export async function exportStudioProjectToMp4(params: {
 
   try {
     const frameDurUs = Math.round(1_000_000 / fps);
-    const hasVideoClips = project.beats.some((b) => Boolean(b.videoUrl));
+    const hasVideoClips = scaledProject.beats.some((b) => Boolean(b.videoUrl));
 
     for (let f = 0; f < totalFrames; f++) {
       if (signal?.aborted) throw new Error('Eksport bekor qilindi.');
@@ -248,9 +462,9 @@ export async function exportStudioProjectToMp4(params: {
 
       const tSec = f / fps;
       if (hasVideoClips) {
-        await compositor.seekVideoForTime(project, tSec);
+        await compositor.seekVideoForTime(scaledProject, tSec);
       }
-      compositor.renderFrame(ctx, project, tSec);
+      compositor.renderFrame(ctx, scaledProject, tSec);
 
       const frame = new VideoFrame(canvas, { timestamp: f * frameDurUs, duration: frameDurUs });
       videoEncoder.encode(frame, { keyFrame: f % (fps * 2) === 0 });
@@ -299,8 +513,14 @@ export async function exportStudioProjectToMp4(params: {
 
     return {
       blob,
+      mimeType: 'video/mp4',
+      fileExt: 'mp4',
       durationSec: Number(totalSec.toFixed(2)),
       renderMs: Math.round(performance.now() - tStart),
+      width,
+      height,
+      fps,
+      engine: 'webcodecs-h264',
     };
   } finally {
     try {

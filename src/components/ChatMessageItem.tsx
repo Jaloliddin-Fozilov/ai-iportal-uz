@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -26,10 +26,12 @@ import {
   Plus,
   Volume2,
   VolumeX,
-  Loader2
+  Loader2,
+  Cpu
 } from 'lucide-react';
 import { CodeBlock } from './CodeBlock';
 import { ChatAttachment } from '@/lib/core/types';
+import { isIndexedDbVideoUrl, loadClientVideoBlob } from '@/lib/storage/clientVideoBlobStore';
 
 interface ChatMessageProps {
   role: 'user' | 'assistant' | 'system' | 'tool';
@@ -48,34 +50,74 @@ const VideoRenderer: React.FC<{
   title?: string;
   onDownload: (src: string, ext?: string) => void;
 }> = ({ src, title, onDownload }) => {
+  const isLocalDevice = isIndexedDbVideoUrl(src);
+  const [resolvedSrc, setResolvedSrc] = useState<string | null>(isLocalDevice ? null : src);
+  const [missingLocal, setMissingLocal] = useState(false);
+
+  useEffect(() => {
+    if (!isIndexedDbVideoUrl(src)) {
+      setResolvedSrc(src);
+      setMissingLocal(false);
+      return;
+    }
+    let active = true;
+    let objUrl: string | null = null;
+    loadClientVideoBlob(src).then((blob) => {
+      if (!active) return;
+      if (!blob) {
+        setMissingLocal(true);
+        return;
+      }
+      objUrl = URL.createObjectURL(blob);
+      setResolvedSrc(objUrl);
+    });
+    return () => {
+      active = false;
+      if (objUrl) URL.revokeObjectURL(objUrl);
+    };
+  }, [src]);
+
   return (
-    <div className="my-2.5 sm:my-3 rounded-2xl overflow-hidden border border-indigo-500/30 bg-[#090d16] shadow-2xl w-full max-w-full sm:max-w-xl relative">
-      <div className="relative bg-black flex items-center justify-center">
-        <video
-          src={src}
-          controls
-          playsInline
-          loop
-          preload="metadata"
-          className="w-full max-h-[60dvh] sm:max-h-[28rem] object-contain bg-black"
-        />
+    <div className="my-2.5 sm:my-3 rounded-2xl overflow-hidden border border-slate-800 bg-[#0b0d12] shadow-2xl w-full max-w-full sm:max-w-xl relative">
+      <div className="relative bg-black flex items-center justify-center min-h-[12rem]">
+        {missingLocal ? (
+          <div className="p-6 text-center text-xs text-slate-400">
+            Ushbu lokal video brauzer keshidan tozalangan. Pastdagi <strong className="text-emerald-400">Video Studiyada tahrirlash</strong> tugmasi orqali qayta eksport qiling.
+          </div>
+        ) : !resolvedSrc ? (
+          <div className="p-8 flex items-center gap-2 text-xs text-slate-400">
+            <Loader2 className="w-4 h-4 animate-spin text-emerald-400" />
+            <span>Video yuklanmoqda...</span>
+          </div>
+        ) : (
+          <video
+            src={resolvedSrc}
+            controls
+            playsInline
+            loop
+            preload="metadata"
+            className="w-full max-h-[60dvh] sm:max-h-[28rem] object-contain bg-black"
+          />
+        )}
       </div>
-      <div className="p-2.5 bg-slate-900 border-t border-slate-800/80 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 text-xs text-white">
+      <div className="p-2.5 bg-[#12151d] border-t border-slate-800/80 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 text-xs text-white">
         <div className="flex items-center gap-2 min-w-0">
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-500/20 text-indigo-300 border border-indigo-400/30 text-[10px] font-bold shrink-0">
-            <Video className="w-3 h-3" />
-            <span>HD+Audio</span>
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[10px] font-bold shrink-0">
+            {isLocalDevice ? <Cpu className="w-3 h-3" /> : <Video className="w-3 h-3" />}
+            <span>{isLocalDevice ? 'Client GPU' : 'HD+Audio'}</span>
           </span>
-          <span className="text-[11px] text-slate-400 font-medium truncate">{title || 'iportal Video'}</span>
+          <span className="text-[11px] text-slate-300 font-medium truncate">{title || 'iportal Video'}</span>
         </div>
-        <button
-          type="button"
-          onClick={() => onDownload(src, 'mp4')}
-          className="flex items-center gap-1.5 px-3 py-1 rounded-xl bg-indigo-500 text-white font-bold text-[11px] hover:bg-indigo-600 transition-colors cursor-pointer shrink-0"
-        >
-          <Download className="w-3.5 h-3.5" />
-          <span>Download MP4</span>
-        </button>
+        {!missingLocal && (
+          <button
+            type="button"
+            onClick={() => onDownload(src, 'mp4')}
+            className="flex items-center gap-1.5 px-3 py-1 rounded-xl bg-emerald-500 text-slate-950 font-bold text-[11px] hover:bg-emerald-400 transition-colors cursor-pointer shrink-0"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Yuklab olish</span>
+          </button>
+        )}
       </div>
     </div>
   );
@@ -346,18 +388,26 @@ export const ChatMessageItem: React.FC<ChatMessageProps> = ({
 
   const handleDownloadMedia = async (src: string, ext = 'jpg') => {
     try {
-      const response = await fetch(src);
-      const blob = await response.blob();
+      let blob: Blob | null = null;
+      let resolvedExt = ext;
+      if (isIndexedDbVideoUrl(src)) {
+        blob = await loadClientVideoBlob(src);
+        if (blob?.type.includes('webm')) resolvedExt = 'webm';
+      } else {
+        const response = await fetch(src);
+        blob = await response.blob();
+      }
+      if (!blob) return;
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `iportal-ai-${Date.now()}.${ext}`;
+      a.download = `iportal-ai-${Date.now()}.${resolvedExt}`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
       window.URL.revokeObjectURL(url);
     } catch {
-      window.open(src, '_blank');
+      if (!isIndexedDbVideoUrl(src)) window.open(src, '_blank');
     }
   };
 
@@ -512,34 +562,47 @@ export const ChatMessageItem: React.FC<ChatMessageProps> = ({
               )}
             </div>
           ) : isVideoGenerating ? (
-            /* High-Fidelity Animated Video Generation Skeleton */
-            <div className="my-2 max-w-full sm:max-w-lg w-full rounded-2xl sm:rounded-3xl bg-[#0b101d] border border-indigo-500/30 shadow-2xl p-5 sm:p-8 relative overflow-hidden flex flex-col items-center justify-center text-center space-y-4">
-              <div className="absolute -top-12 -left-12 w-32 h-32 bg-indigo-500/20 rounded-full blur-2xl pointer-events-none" />
-              <div className="absolute -bottom-12 -right-12 w-32 h-32 bg-cyan-500/15 rounded-full blur-2xl pointer-events-none" />
+            /* Live Client-Device Video Generation Progress Card */
+            (() => {
+              const rawStage = content.replace(/^🎬\s*Generating:\s*/i, '');
+              const pctMatch = rawStage.match(/^\[(\d+)%\]\s*(.*)$/);
+              const pct = pctMatch ? Math.max(2, Math.min(100, Number(pctMatch[1]))) : null;
+              const stageLabel = pctMatch ? pctMatch[2] : rawStage;
+              return (
+                <div className="my-2 max-w-full sm:max-w-lg w-full rounded-2xl bg-[#0e1117] border border-slate-800 shadow-2xl p-5 sm:p-6 relative overflow-hidden space-y-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
+                        <Cpu className="w-5 h-5 animate-pulse" />
+                      </div>
+                      <div className="min-w-0">
+                        <h4 className="text-xs sm:text-sm font-bold text-white tracking-tight">
+                          Qurilmangizda video yig‘ilmoqda
+                        </h4>
+                        <p className="text-[11px] text-slate-400 truncate">
+                          {stageLabel || 'Client GPU & WebCodecs ishlamoqda...'}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="font-mono tabular-nums text-xs font-bold text-emerald-400 shrink-0">
+                      {pct !== null ? `${pct}%` : '...'}
+                    </span>
+                  </div>
 
-              <div className="relative">
-                <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-indigo-600 via-violet-500 to-cyan-500 flex items-center justify-center text-white shadow-xl shadow-indigo-500/30 animate-pulse">
-                  <Video className="w-7 h-7 stroke-[2.2]" />
+                  <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                    <div
+                      className={`h-full bg-emerald-400 rounded-full transition-all duration-200 ${pct === null ? 'w-full animate-pulse' : ''}`}
+                      style={pct !== null ? { width: `${pct}%` } : undefined}
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between text-[10px] text-slate-500 font-medium">
+                    <span>WebCodecs H.264 + AAC Audio</span>
+                    <span>Server yuklamasisiz • 100% lokal render</span>
+                  </div>
                 </div>
-              </div>
-
-              <div className="space-y-1 z-10">
-                <h4 className="text-sm sm:text-base font-extrabold text-white tracking-tight">
-                  Synthesizing Neural Video & Audio...
-                </h4>
-                <p className="text-xs text-indigo-300 font-medium">
-                  {content.replace('🎬 Generating: ', '') || 'LTX-2.5 Cinema GPU Cluster is rendering your scene'}
-                </p>
-              </div>
-
-              <div className="w-full max-w-xs h-2 bg-slate-800/80 rounded-full overflow-hidden p-0.5 border border-slate-700/50">
-                <div className="h-full bg-gradient-to-r from-indigo-500 via-cyan-400 to-indigo-500 rounded-full animate-pulse w-full" />
-              </div>
-
-              <div className="text-[11px] text-slate-400">
-                Rendering HD video with synchronized audio • ~12-25 seconds
-              </div>
-            </div>
+              );
+            })()
           ) : isImageGenerating ? (
             /* High-Fidelity Animated Image Generation Skeleton */
             <div className="my-2 max-w-full sm:max-w-lg w-full rounded-2xl sm:rounded-3xl bg-[#0b101d] border border-emerald-500/25 shadow-2xl p-5 sm:p-8 relative overflow-hidden flex flex-col items-center justify-center text-center space-y-4">
@@ -692,13 +755,18 @@ export const ChatMessageItem: React.FC<ChatMessageProps> = ({
                         return (
                           <Link
                             href={href}
-                            className="inline-flex items-center gap-2 my-2 px-4 py-2.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-indigo-600 text-white font-bold text-xs shadow-lg hover:opacity-95 transition-opacity"
+                            className="inline-flex items-center gap-2 my-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-emerald-400 font-bold text-xs shadow-sm transition-colors"
                           >
                             {children}
                           </Link>
                         );
                       }
-                      if (href && (href.includes('/api/v1/videos/file/') || /\.mp4(\?|$)/i.test(href))) {
+                      if (
+                        href &&
+                        (isIndexedDbVideoUrl(href) ||
+                          href.includes('/api/v1/videos/file/') ||
+                          /\.mp4(\?|$)/i.test(href))
+                      ) {
                         const titleText = Array.isArray(children) ? children.join('') : String(children || 'iportal Video');
                         return (
                           <VideoRenderer

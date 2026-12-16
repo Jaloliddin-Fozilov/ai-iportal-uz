@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createStudioProjectFromPrompt, listStudioProjectsForOwner } from '@/lib/ai/studioProjectStore';
+import {
+  createBlankStudioProject,
+  createStudioProjectFromPrompt,
+  listStudioProjectsForOwner,
+} from '@/lib/ai/studioProjectStore';
 import { resolveStudioOwnerId } from '@/lib/ai/studioAuth';
 import type { VideoAspectRatio } from '@/lib/ai/videoService';
 import type { StudioImageRole } from '@/lib/studio/types';
@@ -16,6 +20,8 @@ export async function GET(req: NextRequest) {
     aspectRatio: p.aspectRatio,
     beatCount: p.beats.length,
     totalDuration: Number(p.beats.reduce((a, b) => a + b.durationSec, 0).toFixed(1)),
+    accent: p.palette?.accent || '#10b981',
+    ground: p.palette?.ground || '#07111f',
     updatedAt: p.updatedAt,
   }));
   return NextResponse.json({ success: true, projects });
@@ -25,13 +31,27 @@ export async function POST(req: NextRequest) {
   try {
     const ownerId = resolveStudioOwnerId(req);
     const body = await req.json().catch(() => ({}));
+    const aspect: VideoAspectRatio =
+      body?.aspectRatio === '9:16' || body?.aspectRatio === '1:1' ? body.aspectRatio : '16:9';
+
+    if (body?.mode === 'blank') {
+      const project = createBlankStudioProject({
+        ownerId,
+        aspectRatio: aspect,
+        title: typeof body?.title === 'string' ? body.title : undefined,
+      });
+      return NextResponse.json({
+        success: true,
+        projectId: project.id,
+        studioUrl: `/studio/${project.id}`,
+        project,
+      });
+    }
+
     const prompt = typeof body?.prompt === 'string' ? body.prompt.trim() : '';
     if (!prompt) {
       return NextResponse.json({ success: false, error: 'Prompt kiritilishi shart.' }, { status: 400 });
     }
-
-    const aspect: VideoAspectRatio =
-      body?.aspectRatio === '9:16' || body?.aspectRatio === '1:1' ? body.aspectRatio : '16:9';
     const imageRole: StudioImageRole =
       body?.imageRole === 'brand_logo' || body?.imageRole === 'scene_photo' || body?.imageRole === 'style_reference'
         ? body.imageRole

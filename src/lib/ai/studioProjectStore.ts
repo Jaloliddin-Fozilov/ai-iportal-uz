@@ -635,3 +635,92 @@ Return STRICT JSON ONLY:
 
   return { reply: assistantReply, project: updated, action: 'edit' };
 }
+
+export function createBlankStudioProject(params: {
+  ownerId: string;
+  aspectRatio?: VideoAspectRatio;
+  title?: string;
+}): StudioProject {
+  const aspect = params.aspectRatio || '16:9';
+  const dims = getDimensionsForAspect(aspect);
+  const preset = STUDIO_THEME_PRESETS['ocean-deep'];
+  const now = Date.now();
+  const projectId = `stu-${now}-${Math.random().toString(16).slice(2, 8)}`;
+
+  const project: StudioProject = {
+    id: projectId,
+    ownerId: params.ownerId,
+    title: params.title?.trim() || 'Yangi Video Loyiha',
+    prompt: 'Custom timeline project',
+    aspectRatio: aspect,
+    width: dims.width,
+    height: dims.height,
+    language: 'uz',
+    voiceGender: 'female',
+    hero3dKind: 'rings',
+    cinematicLook: 'golden-hour-cinema',
+    themeId: 'ocean-deep',
+    palette: preset.palette,
+    userLogoDataUrl: null,
+    bgMusicPreset: 'ambient-modern',
+    bgMusicVolume: 0.16,
+    captionsEnabled: true,
+    captionStyle: 'karaoke-pill',
+    watermarkText: 'ai.iportal.uz',
+    appliedSkills: ['hyperframes', 'threejs-3d', 'kinetic-typography'],
+    narrativeSummary: 'Timeline dan boshlangan shaxsiy video loyiha.',
+    beats: [
+      {
+        id: `beat-${now.toString(36)}-1`,
+        role: 'hook',
+        archetype: 'hero_3d_title',
+        durationSec: 4.0,
+        transition: 'colour-flood',
+        cameraMove: 'push-in',
+        kicker: '01 · KIRISH',
+        headline: 'Yangi video sarlavhasi',
+        subline: 'Matnni o‘ng inspektordan yoki AI Rejissyor orqali tahrirlang.',
+        narration: 'Yangi loyihangiz tayyor. Har bir sahnani xohlaganingizcha o‘zgartiring.',
+        audioDataUrl: null,
+      },
+      {
+        id: `beat-${now.toString(36)}-2`,
+        role: 'proof',
+        archetype: 'bento_metrics',
+        durationSec: 4.2,
+        transition: 'whip',
+        cameraMove: 'orbit-right',
+        kicker: '02 · ASOSIY FAKTLAR',
+        headline: 'Eng muhim ko‘rsatkichlar',
+        subline: 'Aniq raqamlar ishonchni oshiradi.',
+        narration: 'Raqamlar va qadamlarni oson tahrirlab, qurilmangizda MP4 qiling.',
+        metrics: [
+          { value: '60 FPS', label: 'Silliq', note: 'Real vaqtda 3D preview' },
+          { value: '100%', label: 'Lokal GPU', note: 'Qurilmangizda tezkor eksport' },
+          { value: 'HD', label: 'Sifat', note: 'Audio va subtitrlar bilan' },
+        ],
+        audioDataUrl: null,
+      },
+      {
+        id: `beat-${now.toString(36)}-3`,
+        role: 'endcard',
+        archetype: 'brand_logo_outro',
+        durationSec: 3.5,
+        transition: 'iris',
+        cameraMove: 'settle',
+        kicker: 'YAKUN',
+        headline: 'Bugunoq boshlang',
+        subline: 'ai.iportal.uz',
+        narration: 'Videongizni eksport qiling va ulashing.',
+        audioDataUrl: null,
+      },
+    ],
+    assistantHistory: [],
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  getStoreMap().set(projectId, project);
+  persistStore();
+  return project;
+}

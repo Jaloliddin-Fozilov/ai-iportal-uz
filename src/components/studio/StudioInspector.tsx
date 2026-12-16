@@ -1,0 +1,1085 @@
+'use client';
+
+import React, { useState } from 'react';
+import {
+  BarChart3,
+  Box,
+  Film,
+  Image as ImageIcon,
+  ImagePlus,
+  Layers,
+  Loader2,
+  MapPin,
+  Mic,
+  Music,
+  Palette,
+  Paperclip,
+  Plus,
+  Quote,
+  RefreshCw,
+  SlidersHorizontal,
+  Sparkles,
+  SplitSquareHorizontal,
+  Subtitles,
+  Timer,
+  Trash2,
+  Type,
+  Wand2,
+  X,
+} from 'lucide-react';
+import {
+  STUDIO_THEME_PRESETS,
+  type Studio3DKind,
+  type StudioBeat,
+  type StudioBeatArchetype,
+  type StudioBgMusicPreset,
+  type StudioCameraMove,
+  type StudioCaptionStyle,
+  type StudioCinematicLook,
+  type StudioProject,
+  type StudioTransition,
+} from '@/lib/studio/types';
+
+interface StudioInspectorProps {
+  project: StudioProject;
+  selectedBeat: StudioBeat;
+  selectedBeatIdx: number;
+  onUpdateProject: (updater: (prev: StudioProject) => StudioProject) => void;
+  onUpdateBeat: (patch: Partial<StudioBeat>) => void;
+  onRegenerateTts: (beatIdx: number) => void;
+  onRegenerateAllTts: () => void;
+  ttsLoadingBeatId: string | null;
+  batchTtsLoading: boolean;
+  onUploadFile: (e: React.ChangeEvent<HTMLInputElement>, target: 'beat' | 'brand_logo') => void;
+  onGenerateAiPhoto: () => void;
+  aiMediaLoading: string | null;
+}
+
+const ARCHETYPE_ITEMS: {
+  value: StudioBeatArchetype;
+  label: string;
+  icon: React.FC<{ className?: string }>;
+}[] = [
+  { value: 'hero_3d_title', label: '3D Sarlavha', icon: Type },
+  { value: 'photo_story_card', label: 'Rasm', icon: ImageIcon },
+  { value: 'bento_metrics', label: 'Statistika', icon: BarChart3 },
+  { value: 'timeline_steps', label: 'Bosqichlar', icon: Layers },
+  { value: 'isometric_stack', label: '2.5D Qatlam', icon: Box },
+  { value: 'map_route_flow', label: 'Xarita', icon: MapPin },
+  { value: 'comparison_split', label: 'Taqqoslash', icon: SplitSquareHorizontal },
+  { value: 'countdown_hook', label: 'Taymer', icon: Timer },
+  { value: 'kinetic_quote', label: 'Iqtibos', icon: Quote },
+  { value: 'video_clip', label: 'Video Klip', icon: Film },
+  { value: 'brand_logo_outro', label: 'Yakuniy CTA', icon: Sparkles },
+];
+
+const HERO_3D_ITEMS: { value: Studio3DKind; label: string }[] = [
+  { value: 'globe', label: 'Globus' },
+  { value: 'prism', label: 'Prizma' },
+  { value: 'crystal', label: 'Kristall' },
+  { value: 'rings', label: 'Halqalar' },
+  { value: 'torus_knot', label: 'Torus' },
+  { value: 'none', label: '3D siz' },
+];
+
+const LOOK_ITEMS: { value: StudioCinematicLook; label: string; desc: string }[] = [
+  { value: 'golden-hour-cinema', label: 'Oltin quyosh', desc: 'Iliq kinematografik kontrast' },
+  { value: 'deep-space-telemetry', label: 'Kosmik 3D', desc: 'Sovuq texnologik yoritish' },
+  { value: 'warm-artisan-atelier', label: 'Issiq studiya', desc: 'Yumshoq studiya ekspozitsiyasi' },
+  { value: 'editorial-documentary', label: 'Hujjatli', desc: 'Neytral jurnalistika balansi' },
+];
+
+const MUSIC_ITEMS: { value: StudioBgMusicPreset; label: string; vibe: string }[] = [
+  { value: 'none', label: 'Musiqasiz', vibe: 'Faqat diktor ovozi' },
+  { value: 'ambient-modern', label: 'Zamonaviy Ambient', vibe: 'Yumshoq texnologik fon' },
+  { value: 'epic-cinema', label: 'Epik Kino', vibe: 'Chuqur dramatik akkordlar' },
+  { value: 'energetic-beat', label: 'Energetik Beat', vibe: 'Dinamik promo ritm' },
+  { value: 'warm-acoustic', label: 'Iliq Akustik', vibe: 'Samimiy hikoya muhiti' },
+];
+
+export const StudioInspector: React.FC<StudioInspectorProps> = ({
+  project,
+  selectedBeat,
+  selectedBeatIdx,
+  onUpdateProject,
+  onUpdateBeat,
+  onRegenerateTts,
+  onRegenerateAllTts,
+  ttsLoadingBeatId,
+  batchTtsLoading,
+  onUploadFile,
+  onGenerateAiPhoto,
+  aiMediaLoading,
+}) => {
+  const [tab, setTab] = useState<'scene' | 'style' | 'audio'>('scene');
+
+  const handleSwitchArchetype = (nextArch: StudioBeatArchetype) => {
+    const patch: Partial<StudioBeat> = { archetype: nextArch };
+    if (nextArch === 'bento_metrics' && (!selectedBeat.metrics || selectedBeat.metrics.length === 0)) {
+      patch.metrics = [
+        { value: '99%', label: 'Aniqlik', note: 'Tekshirilgan natija' },
+        { value: '3x', label: 'Tezlik', note: 'Tezkor ishlov berish' },
+        { value: '24/7', label: 'Faol', note: 'Uzluksiz tayyorlik' },
+      ];
+    } else if (
+      (nextArch === 'isometric_stack' || nextArch === 'timeline_steps') &&
+      (!selectedBeat.steps || selectedBeat.steps.length === 0)
+    ) {
+      patch.steps = [
+        { step: '01', title: 'Boshlang‘ich tahlil', detail: 'Asosiy maqsadni aniqlash' },
+        { step: '02', title: 'Amaliy yechim', detail: 'Bosqichma-bosqich ijro' },
+        { step: '03', title: 'Yakuniy natija', detail: 'O‘lchanadigan samaradorlik' },
+      ];
+    } else if (nextArch === 'map_route_flow' && (!selectedBeat.stops || selectedBeat.stops.length === 0)) {
+      patch.stops = [
+        { tag: '01 · Start', name: 'Toshkent', fact: 'Safar boshlanish nuqtasi' },
+        { tag: '02 · Markaz', name: 'Samarqand', fact: 'Asosiy tarixiy bekat' },
+        { tag: '03 · Manzil', name: 'Buxoro', fact: 'Yakuniy taassurot' },
+      ];
+    } else if (nextArch === 'comparison_split' && !selectedBeat.comparison) {
+      patch.comparison = {
+        leftTitle: 'An’anaviy usul',
+        leftPoints: ['Ko‘p vaqt talab qiladi', 'Qo‘lda tahrirlash qiyin'],
+        rightTitle: 'Yangi yondashuv',
+        rightPoints: ['Soniyalarda tayyor natija', 'To‘liq nazorat va sifat'],
+      };
+    } else if (nextArch === 'countdown_hook' && !selectedBeat.countdown) {
+      patch.countdown = {
+        number: '30',
+        unit: 'SONIYA',
+        label: selectedBeat.headline || 'Asosiy fakt',
+      };
+    }
+    onUpdateBeat(patch);
+  };
+
+  return (
+    <div className="flex flex-col h-full bg-[#111318] text-slate-100 overflow-hidden">
+      {/* Inspector Mode Tabs */}
+      <div className="shrink-0 grid grid-cols-3 border-b border-[#222633] bg-[#13161e] p-1 gap-1">
+        {(
+          [
+            { id: 'scene', label: `Sahna #${selectedBeatIdx + 1}`, icon: SlidersHorizontal },
+            { id: 'style', label: 'Uslub & 3D', icon: Palette },
+            { id: 'audio', label: 'Audio', icon: Music },
+          ] as const
+        ).map((item) => {
+          const Icon = item.icon;
+          const active = tab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setTab(item.id)}
+              className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
+                active
+                  ? 'bg-[#1f2431] text-white border border-[#2f364a]'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <Icon className={`w-3.5 h-3.5 ${active ? 'text-emerald-400' : ''}`} />
+              <span className="truncate">{item.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Scrollable Inspector Content */}
+      <div className="flex-1 overflow-y-auto p-3.5 space-y-4">
+        {tab === 'scene' && (
+          <>
+            {/* 1. Archetype Visual Picker */}
+            <section className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-[0.08em] text-slate-400">
+                  Sahna maketi
+                </span>
+                <span className="text-[10px] font-mono text-slate-500">
+                  {selectedBeat.durationSec.toFixed(1)}s
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {ARCHETYPE_ITEMS.map((item) => {
+                  const Icon = item.icon;
+                  const active = selectedBeat.archetype === item.value;
+                  return (
+                    <button
+                      key={item.value}
+                      type="button"
+                      onClick={() => handleSwitchArchetype(item.value)}
+                      className={`flex flex-col items-center justify-center gap-1 py-2 px-1 rounded-xl border text-[10px] font-semibold transition-all cursor-pointer ${
+                        active
+                          ? 'bg-emerald-500/15 border-emerald-500/70 text-emerald-300'
+                          : 'bg-[#161922] border-[#232836] text-slate-400 hover:text-slate-200 hover:border-[#343b50]'
+                      }`}
+                    >
+                      <Icon className="w-3.5 h-3.5" />
+                      <span className="truncate w-full text-center">{item.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+
+            {/* 2. Copy & Narration */}
+            <section className="space-y-2.5 bg-[#161922] border border-[#232836] rounded-xl p-3">
+              <span className="block text-[10px] font-bold uppercase tracking-[0.08em] text-slate-400">
+                Matn va Diktor
+              </span>
+
+              <div>
+                <label className="block text-[10px] text-slate-400 mb-1">Yuqori yorliq (Kicker)</label>
+                <input
+                  value={selectedBeat.kicker}
+                  onChange={(e) => onUpdateBeat({ kicker: e.target.value })}
+                  placeholder="Masalan: 01 · KIRISH"
+                  className="w-full bg-[#0d1016] border border-[#252a38] focus:border-emerald-500 rounded-lg px-2.5 py-1.5 text-xs font-medium text-white outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[10px] text-slate-400 mb-1">Asosiy sarlavha</label>
+                <input
+                  value={selectedBeat.headline}
+                  onChange={(e) => onUpdateBeat({ headline: e.target.value })}
+                  placeholder="Kuchli qisqa sarlavha"
+                  className="w-full bg-[#0d1016] border border-[#252a38] focus:border-emerald-500 rounded-lg px-2.5 py-1.5 text-xs font-bold text-white outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[10px] text-slate-400 mb-1">Qo‘shimcha izoh</label>
+                <input
+                  value={selectedBeat.subline}
+                  onChange={(e) => onUpdateBeat({ subline: e.target.value })}
+                  placeholder="Qisqa izoh yoki CTA matni"
+                  className="w-full bg-[#0d1016] border border-[#252a38] focus:border-emerald-500 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 outline-none"
+                />
+              </div>
+
+              <div className="pt-1 border-t border-[#222734]">
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-[10px] text-slate-400 flex items-center gap-1">
+                    <Mic className="w-3 h-3 text-amber-400" />
+                    <span>Diktor matni</span>
+                  </label>
+                  <button
+                    type="button"
+                    disabled={ttsLoadingBeatId === selectedBeat.id || !selectedBeat.narration.trim()}
+                    onClick={() => onRegenerateTts(selectedBeatIdx)}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/15 hover:bg-emerald-500/25 disabled:opacity-40 text-emerald-300 text-[10px] font-bold cursor-pointer"
+                  >
+                    {ttsLoadingBeatId === selectedBeat.id ? (
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    ) : (
+                      <RefreshCw className="w-3 h-3" />
+                    )}
+                    <span>Ovoz yaratish</span>
+                  </button>
+                </div>
+                <textarea
+                  rows={2}
+                  value={selectedBeat.narration}
+                  onChange={(e) => onUpdateBeat({ narration: e.target.value })}
+                  placeholder="Diktor o‘qiydigan jumla..."
+                  className="w-full bg-[#0d1016] border border-[#252a38] focus:border-emerald-500 rounded-lg px-2.5 py-1.5 text-xs text-slate-100 outline-none resize-none leading-relaxed"
+                />
+                {selectedBeat.audioDataUrl && (
+                  <div className="mt-1 flex items-center justify-between text-[10px] text-amber-300/90">
+                    <span>Ovoz sinxronlangan ({(selectedBeat.audioDurationSec || selectedBeat.durationSec).toFixed(1)}s)</span>
+                    <button
+                      type="button"
+                      onClick={() => onUpdateBeat({ audioDataUrl: null, audioDurationSec: undefined })}
+                      className="text-slate-500 hover:text-rose-400 cursor-pointer"
+                    >
+                      Olib tashlash
+                    </button>
+                  </div>
+                )}
+              </div>
+            </section>
+
+            {/* 3. Archetype-Specific Structured Editors */}
+            {selectedBeat.archetype === 'bento_metrics' && (
+              <section className="space-y-2 bg-[#161922] border border-[#232836] rounded-xl p-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-bold uppercase tracking-[0.08em] text-slate-400">
+                    Ko‘rsatkich kartalari
+                  </span>
+                  {(selectedBeat.metrics?.length || 0) < 3 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateBeat({
+                          metrics: [
+                            ...(selectedBeat.metrics || []),
+                            { value: '100%', label: 'Yangi', note: 'Qisqa izoh' },
+                          ],
+                        })
+                      }
+                      className="inline-flex items-center gap-0.5 text-[10px] font-bold text-emerald-400 hover:text-emerald-300 cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" /> Qo‘shish
+                    </button>
+                  )}
+                </div>
+                {(selectedBeat.metrics || []).map((m, mi) => (
+                  <div key={mi} className="space-y-1.5 bg-[#0e1118] p-2 rounded-lg border border-[#222735]">
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        value={m.value}
+                        onChange={(e) => {
+                          const next = [...(selectedBeat.metrics || [])];
+                          next[mi] = { ...m, value: e.target.value };
+                          onUpdateBeat({ metrics: next });
+                        }}
+                        placeholder="99%"
+                        className="w-20 bg-[#161a24] px-2 py-1 rounded text-xs font-bold text-emerald-400 outline-none"
+                      />
+                      <input
+                        value={m.label}
+                        onChange={(e) => {
+                          const next = [...(selectedBeat.metrics || [])];
+                          next[mi] = { ...m, label: e.target.value };
+                          onUpdateBeat({ metrics: next });
+                        }}
+                        placeholder="Nomi"
+                        className="flex-1 bg-[#161a24] px-2 py-1 rounded text-xs text-white outline-none"
+                      />
+                      {(selectedBeat.metrics?.length || 0) > 1 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateBeat({
+                              metrics: (selectedBeat.metrics || []).filter((_, i) => i !== mi),
+                            })
+                          }
+                          className="p-1 text-slate-500 hover:text-rose-400 cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      value={m.note}
+                      onChange={(e) => {
+                        const next = [...(selectedBeat.metrics || [])];
+                        next[mi] = { ...m, note: e.target.value };
+                        onUpdateBeat({ metrics: next });
+                      }}
+                      placeholder="Qisqa tushuntirish"
+                      className="w-full bg-[#161a24] px-2 py-1 rounded text-[11px] text-slate-300 outline-none"
+                    />
+                  </div>
+                ))}
+              </section>
+            )}
+
+            {(selectedBeat.archetype === 'isometric_stack' ||
+              selectedBeat.archetype === 'timeline_steps') && (
+              <section className="space-y-2 bg-[#161922] border border-[#232836] rounded-xl p-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-bold uppercase tracking-[0.08em] text-slate-400">
+                    Bosqichlar ({selectedBeat.steps?.length || 0})
+                  </span>
+                  {(selectedBeat.steps?.length || 0) < 4 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const idx = (selectedBeat.steps?.length || 0) + 1;
+                        onUpdateBeat({
+                          steps: [
+                            ...(selectedBeat.steps || []),
+                            { step: `0${idx}`, title: `Qadam ${idx}`, detail: 'Qisqa tafsilot' },
+                          ],
+                        });
+                      }}
+                      className="inline-flex items-center gap-0.5 text-[10px] font-bold text-emerald-400 hover:text-emerald-300 cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" /> Qo‘shish
+                    </button>
+                  )}
+                </div>
+                {(selectedBeat.steps || []).map((st, si) => (
+                  <div key={si} className="space-y-1.5 bg-[#0e1118] p-2 rounded-lg border border-[#222735]">
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        value={st.step}
+                        onChange={(e) => {
+                          const next = [...(selectedBeat.steps || [])];
+                          next[si] = { ...st, step: e.target.value };
+                          onUpdateBeat({ steps: next });
+                        }}
+                        className="w-12 bg-[#161a24] px-2 py-1 rounded text-xs font-mono font-bold text-emerald-400 outline-none"
+                      />
+                      <input
+                        value={st.title}
+                        onChange={(e) => {
+                          const next = [...(selectedBeat.steps || [])];
+                          next[si] = { ...st, title: e.target.value };
+                          onUpdateBeat({ steps: next });
+                        }}
+                        className="flex-1 bg-[#161a24] px-2 py-1 rounded text-xs font-semibold text-white outline-none"
+                      />
+                      {(selectedBeat.steps?.length || 0) > 1 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateBeat({
+                              steps: (selectedBeat.steps || []).filter((_, i) => i !== si),
+                            })
+                          }
+                          className="p-1 text-slate-500 hover:text-rose-400 cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      value={st.detail}
+                      onChange={(e) => {
+                        const next = [...(selectedBeat.steps || [])];
+                        next[si] = { ...st, detail: e.target.value };
+                        onUpdateBeat({ steps: next });
+                      }}
+                      className="w-full bg-[#161a24] px-2 py-1 rounded text-[11px] text-slate-300 outline-none"
+                    />
+                  </div>
+                ))}
+              </section>
+            )}
+
+            {selectedBeat.archetype === 'map_route_flow' && (
+              <section className="space-y-2 bg-[#161922] border border-[#232836] rounded-xl p-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-bold uppercase tracking-[0.08em] text-slate-400">
+                    Xarita bekatlari
+                  </span>
+                  {(selectedBeat.stops?.length || 0) < 4 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const idx = (selectedBeat.stops?.length || 0) + 1;
+                        onUpdateBeat({
+                          stops: [
+                            ...(selectedBeat.stops || []),
+                            { tag: `0${idx} · Bekat`, name: 'Manzil', fact: 'Qisqa fakt' },
+                          ],
+                        });
+                      }}
+                      className="inline-flex items-center gap-0.5 text-[10px] font-bold text-emerald-400 hover:text-emerald-300 cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" /> Qo‘shish
+                    </button>
+                  )}
+                </div>
+                {(selectedBeat.stops || []).map((st, si) => (
+                  <div key={si} className="space-y-1.5 bg-[#0e1118] p-2 rounded-lg border border-[#222735]">
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        value={st.tag}
+                        onChange={(e) => {
+                          const next = [...(selectedBeat.stops || [])];
+                          next[si] = { ...st, tag: e.target.value };
+                          onUpdateBeat({ stops: next });
+                        }}
+                        className="w-24 bg-[#161a24] px-2 py-1 rounded text-[11px] text-emerald-400 outline-none"
+                      />
+                      <input
+                        value={st.name}
+                        onChange={(e) => {
+                          const next = [...(selectedBeat.stops || [])];
+                          next[si] = { ...st, name: e.target.value };
+                          onUpdateBeat({ stops: next });
+                        }}
+                        className="flex-1 bg-[#161a24] px-2 py-1 rounded text-xs font-semibold text-white outline-none"
+                      />
+                      {(selectedBeat.stops?.length || 0) > 2 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateBeat({
+                              stops: (selectedBeat.stops || []).filter((_, i) => i !== si),
+                            })
+                          }
+                          className="p-1 text-slate-500 hover:text-rose-400 cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      value={st.fact}
+                      onChange={(e) => {
+                        const next = [...(selectedBeat.stops || [])];
+                        next[si] = { ...st, fact: e.target.value };
+                        onUpdateBeat({ stops: next });
+                      }}
+                      className="w-full bg-[#161a24] px-2 py-1 rounded text-[11px] text-slate-300 outline-none"
+                    />
+                  </div>
+                ))}
+              </section>
+            )}
+
+            {selectedBeat.archetype === 'comparison_split' && selectedBeat.comparison && (
+              <section className="space-y-2.5 bg-[#161922] border border-[#232836] rounded-xl p-3">
+                <span className="block text-[10px] font-bold uppercase tracking-[0.08em] text-slate-400">
+                  Taqqoslash (Chap vs O‘ng)
+                </span>
+                <div className="space-y-1.5 bg-[#0e1118] p-2 rounded-lg border border-[#222735]">
+                  <input
+                    value={selectedBeat.comparison.leftTitle}
+                    onChange={(e) =>
+                      onUpdateBeat({
+                        comparison: { ...selectedBeat.comparison!, leftTitle: e.target.value },
+                      })
+                    }
+                    placeholder="Chap sarlavha"
+                    className="w-full bg-[#161a24] px-2 py-1 rounded text-xs font-bold text-slate-200 outline-none"
+                  />
+                  {selectedBeat.comparison.leftPoints.map((pt, pi) => (
+                    <input
+                      key={pi}
+                      value={pt}
+                      onChange={(e) => {
+                        const nextPts = [...selectedBeat.comparison!.leftPoints];
+                        nextPts[pi] = e.target.value;
+                        onUpdateBeat({
+                          comparison: { ...selectedBeat.comparison!, leftPoints: nextPts },
+                        });
+                      }}
+                      className="w-full bg-[#161a24] px-2 py-1 rounded text-[11px] text-slate-300 outline-none"
+                    />
+                  ))}
+                </div>
+                <div className="space-y-1.5 bg-[#0e1118] p-2 rounded-lg border border-emerald-500/30">
+                  <input
+                    value={selectedBeat.comparison.rightTitle}
+                    onChange={(e) =>
+                      onUpdateBeat({
+                        comparison: { ...selectedBeat.comparison!, rightTitle: e.target.value },
+                      })
+                    }
+                    placeholder="O‘ng sarlavha"
+                    className="w-full bg-[#161a24] px-2 py-1 rounded text-xs font-bold text-emerald-400 outline-none"
+                  />
+                  {selectedBeat.comparison.rightPoints.map((pt, pi) => (
+                    <input
+                      key={pi}
+                      value={pt}
+                      onChange={(e) => {
+                        const nextPts = [...selectedBeat.comparison!.rightPoints];
+                        nextPts[pi] = e.target.value;
+                        onUpdateBeat({
+                          comparison: { ...selectedBeat.comparison!, rightPoints: nextPts },
+                        });
+                      }}
+                      className="w-full bg-[#161a24] px-2 py-1 rounded text-[11px] text-slate-200 outline-none"
+                    />
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {selectedBeat.archetype === 'countdown_hook' && (
+              <section className="space-y-2 bg-[#161922] border border-[#232836] rounded-xl p-3">
+                <span className="block text-[10px] font-bold uppercase tracking-[0.08em] text-slate-400">
+                  Markaziy raqam / Taymer
+                </span>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[10px] text-slate-400 mb-1">Raqam</label>
+                    <input
+                      value={selectedBeat.countdown?.number || '30'}
+                      onChange={(e) =>
+                        onUpdateBeat({
+                          countdown: {
+                            number: e.target.value,
+                            unit: selectedBeat.countdown?.unit || 'SONIYA',
+                            label: selectedBeat.countdown?.label || selectedBeat.headline,
+                          },
+                        })
+                      }
+                      className="w-full bg-[#0d1016] border border-[#252a38] rounded-lg px-2.5 py-1.5 text-xs font-mono font-bold text-emerald-400 outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] text-slate-400 mb-1">Birlik</label>
+                    <input
+                      value={selectedBeat.countdown?.unit || 'SONIYA'}
+                      onChange={(e) =>
+                        onUpdateBeat({
+                          countdown: {
+                            number: selectedBeat.countdown?.number || '30',
+                            unit: e.target.value,
+                            label: selectedBeat.countdown?.label || selectedBeat.headline,
+                          },
+                        })
+                      }
+                      className="w-full bg-[#0d1016] border border-[#252a38] rounded-lg px-2.5 py-1.5 text-xs text-white outline-none"
+                    />
+                  </div>
+                </div>
+              </section>
+            )}
+
+            {/* 4. Scene Media */}
+            <section className="space-y-2 bg-[#161922] border border-[#232836] rounded-xl p-3">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-[0.08em] text-slate-400">
+                  Sahna mediasi
+                </span>
+                {(selectedBeat.imageDataUrl || selectedBeat.videoUrl) && (
+                  <button
+                    type="button"
+                    onClick={() => onUpdateBeat({ imageDataUrl: null, videoUrl: null })}
+                    className="text-[10px] text-rose-400 hover:underline cursor-pointer"
+                  >
+                    Tozalash
+                  </button>
+                )}
+              </div>
+
+              {selectedBeat.imageDataUrl && (
+                <div className="relative rounded-lg overflow-hidden border border-[#2a3040] h-24 bg-black">
+                  <img
+                    src={selectedBeat.imageDataUrl}
+                    alt="Sahna rasmi"
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-1.5">
+                <label className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg bg-[#1e2330] hover:bg-[#272d3d] border border-[#2e3547] text-[11px] font-semibold text-slate-200 cursor-pointer">
+                  <ImagePlus className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Yuklash</span>
+                  <input
+                    type="file"
+                    accept="image/*,video/*"
+                    className="hidden"
+                    onChange={(e) => onUploadFile(e, 'beat')}
+                  />
+                </label>
+                <button
+                  type="button"
+                  disabled={aiMediaLoading === 'photo'}
+                  onClick={onGenerateAiPhoto}
+                  className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg bg-[#1e2330] hover:bg-[#272d3d] disabled:opacity-50 border border-[#2e3547] text-[11px] font-semibold text-slate-200 cursor-pointer"
+                >
+                  {aiMediaLoading === 'photo' ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400" />
+                  ) : (
+                    <Wand2 className="w-3.5 h-3.5 text-emerald-400" />
+                  )}
+                  <span>AI Rasm</span>
+                </button>
+              </div>
+            </section>
+
+            {/* 5. Motion, Duration & Camera */}
+            <section className="space-y-3 bg-[#161922] border border-[#232836] rounded-xl p-3">
+              <span className="block text-[10px] font-bold uppercase tracking-[0.08em] text-slate-400">
+                Vaqt va Harakat
+              </span>
+
+              <div>
+                <div className="flex items-center justify-between text-[11px] mb-1">
+                  <span className="text-slate-400">Davomiylik</span>
+                  <span className="font-mono tabular-nums font-bold text-white">
+                    {selectedBeat.durationSec.toFixed(1)}s
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={1.6}
+                  max={15}
+                  step={0.2}
+                  value={selectedBeat.durationSec}
+                  onChange={(e) => onUpdateBeat({ durationSec: parseFloat(e.target.value) })}
+                  className="w-full accent-emerald-400 cursor-pointer"
+                />
+              </div>
+
+              <div>
+                <span className="block text-[10px] text-slate-400 mb-1.5">Kirish o‘tishi</span>
+                <div className="grid grid-cols-2 gap-1">
+                  {(
+                    [
+                      { id: 'whip', label: 'Whip' },
+                      { id: 'colour-flood', label: 'Rang to‘lqini' },
+                      { id: 'iris', label: 'Iris' },
+                      { id: 'blur-swap', label: 'Fokus' },
+                    ] as { id: StudioTransition; label: string }[]
+                  ).map((tr) => (
+                    <button
+                      key={tr.id}
+                      type="button"
+                      onClick={() => onUpdateBeat({ transition: tr.id })}
+                      className={`py-1.5 px-2 rounded-lg text-[11px] font-medium border cursor-pointer ${
+                        selectedBeat.transition === tr.id
+                          ? 'bg-emerald-500/15 border-emerald-500/70 text-emerald-300 font-semibold'
+                          : 'bg-[#0e1118] border-[#242937] text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {tr.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <span className="block text-[10px] text-slate-400 mb-1.5">3D Kamera harakati</span>
+                <div className="grid grid-cols-2 gap-1">
+                  {(
+                    [
+                      { id: 'push-in', label: 'Yaqinlashish' },
+                      { id: 'orbit-right', label: 'Aylanish' },
+                      { id: 'pull-back', label: 'Uzoqlashish' },
+                      { id: 'settle', label: 'Tinch fokus' },
+                    ] as { id: StudioCameraMove; label: string }[]
+                  ).map((cam) => (
+                    <button
+                      key={cam.id}
+                      type="button"
+                      onClick={() => onUpdateBeat({ cameraMove: cam.id })}
+                      className={`py-1.5 px-2 rounded-lg text-[11px] font-medium border cursor-pointer ${
+                        selectedBeat.cameraMove === cam.id
+                          ? 'bg-emerald-500/15 border-emerald-500/70 text-emerald-300 font-semibold'
+                          : 'bg-[#0e1118] border-[#242937] text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {cam.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </section>
+          </>
+        )}
+
+        {tab === 'style' && (
+          <>
+            {/* Palette Swatch Grid */}
+            <section className="space-y-2">
+              <span className="block text-[10px] font-bold uppercase tracking-[0.08em] text-slate-400">
+                Rang palitrasi
+              </span>
+              <div className="grid grid-cols-1 gap-1.5">
+                {Object.entries(STUDIO_THEME_PRESETS).map(([id, preset]) => {
+                  const active = project.themeId === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() =>
+                        onUpdateProject((p) => ({ ...p, themeId: id, palette: preset.palette }))
+                      }
+                      className={`flex items-center justify-between px-3 py-2 rounded-xl border transition-all cursor-pointer ${
+                        active
+                          ? 'bg-emerald-500/10 border-emerald-500/70 text-white'
+                          : 'bg-[#161922] border-[#232836] text-slate-300 hover:border-[#363e54]'
+                      }`}
+                    >
+                      <span className="text-xs font-semibold">{preset.name}</span>
+                      <div className="flex items-center gap-1">
+                        <span
+                          className="w-4 h-4 rounded-full border border-white/20"
+                          style={{ backgroundColor: preset.palette.ground }}
+                        />
+                        <span
+                          className="w-4 h-4 rounded-full border border-white/20"
+                          style={{ backgroundColor: preset.palette.accent }}
+                        />
+                        <span
+                          className="w-4 h-4 rounded-full border border-white/20"
+                          style={{ backgroundColor: preset.palette.ink }}
+                        />
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+
+            {/* 3D Hero Object Grid */}
+            <section className="space-y-2">
+              <span className="block text-[10px] font-bold uppercase tracking-[0.08em] text-slate-400">
+                3D Fon haykali
+              </span>
+              <div className="grid grid-cols-3 gap-1.5">
+                {HERO_3D_ITEMS.map((item) => {
+                  const active = project.hero3dKind === item.value;
+                  return (
+                    <button
+                      key={item.value}
+                      type="button"
+                      onClick={() => onUpdateProject((p) => ({ ...p, hero3dKind: item.value }))}
+                      className={`py-2 px-2 rounded-xl border text-[11px] font-semibold transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-emerald-500/15 border-emerald-500/70 text-emerald-300'
+                          : 'bg-[#161922] border-[#232836] text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+
+            {/* Cinematic Look */}
+            <section className="space-y-2">
+              <span className="block text-[10px] font-bold uppercase tracking-[0.08em] text-slate-400">
+                Yoritish uslubi
+              </span>
+              <div className="space-y-1.5">
+                {LOOK_ITEMS.map((item) => {
+                  const active = project.cinematicLook === item.value;
+                  return (
+                    <button
+                      key={item.value}
+                      type="button"
+                      onClick={() => onUpdateProject((p) => ({ ...p, cinematicLook: item.value }))}
+                      className={`w-full text-left px-3 py-2 rounded-xl border transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-emerald-500/10 border-emerald-500/70'
+                          : 'bg-[#161922] border-[#232836] hover:border-[#343c52]'
+                      }`}
+                    >
+                      <div className={`text-xs font-semibold ${active ? 'text-emerald-300' : 'text-slate-200'}`}>
+                        {item.label}
+                      </div>
+                      <div className="text-[10px] text-slate-400">{item.desc}</div>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+
+            {/* Brand Logo & Watermark */}
+            <section className="space-y-2.5 bg-[#161922] border border-[#232836] rounded-xl p-3">
+              <span className="block text-[10px] font-bold uppercase tracking-[0.08em] text-slate-400">
+                Brend va Watermark
+              </span>
+
+              <div>
+                <label className="block text-[10px] text-slate-400 mb-1">Burchak yozuvi (Watermark)</label>
+                <input
+                  value={project.watermarkText ?? 'ai.iportal.uz'}
+                  onChange={(e) => onUpdateProject((p) => ({ ...p, watermarkText: e.target.value }))}
+                  placeholder="Bo‘sh qoldirsangiz ko‘rinmaydi"
+                  className="w-full bg-[#0d1016] border border-[#252a38] focus:border-emerald-500 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none"
+                />
+              </div>
+
+              {project.userLogoDataUrl && (
+                <div className="flex items-center justify-between gap-2 bg-[#0d1016] border border-[#252a38] rounded-lg p-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <img
+                      src={project.userLogoDataUrl}
+                      alt="Brand logo"
+                      className="w-8 h-8 rounded object-contain bg-white/5 p-0.5"
+                    />
+                    <span className="text-[11px] text-slate-300 truncate">Brend logotipi yuklangan</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onUpdateProject((p) => ({ ...p, userLogoDataUrl: null }))}
+                    className="p-1 text-slate-400 hover:text-rose-400 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+
+              <label className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#1e2330] hover:bg-[#272d3d] border border-[#2e3547] text-xs font-semibold text-slate-200 cursor-pointer">
+                <Paperclip className="w-3.5 h-3.5 text-emerald-400" />
+                <span>{project.userLogoDataUrl ? 'Logotipni almashtirish' : 'Brend logotipi yuklash'}</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => onUploadFile(e, 'brand_logo')}
+                />
+              </label>
+            </section>
+          </>
+        )}
+
+        {tab === 'audio' && (
+          <>
+            {/* Voiceover Engine */}
+            <section className="space-y-2.5 bg-[#161922] border border-[#232836] rounded-xl p-3">
+              <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-slate-400">
+                <Mic className="w-3.5 h-3.5 text-amber-400" />
+                <span>Diktor ovozi (TTS)</span>
+              </div>
+
+              <div className="grid grid-cols-3 gap-1">
+                {(
+                  [
+                    { id: 'uz', label: 'O‘zbek' },
+                    { id: 'ru', label: 'Rus' },
+                    { id: 'en', label: 'Ingliz' },
+                  ] as const
+                ).map((lang) => (
+                  <button
+                    key={lang.id}
+                    type="button"
+                    onClick={() => onUpdateProject((p) => ({ ...p, language: lang.id }))}
+                    className={`py-1.5 rounded-lg text-[11px] font-semibold border cursor-pointer ${
+                      project.language === lang.id
+                        ? 'bg-emerald-500/15 border-emerald-500/70 text-emerald-300'
+                        : 'bg-[#0e1118] border-[#242937] text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {lang.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-2 gap-1">
+                {(
+                  [
+                    { id: 'female', label: 'Ayol ovozi' },
+                    { id: 'male', label: 'Erkak ovozi' },
+                  ] as const
+                ).map((g) => (
+                  <button
+                    key={g.id}
+                    type="button"
+                    onClick={() => onUpdateProject((p) => ({ ...p, voiceGender: g.id }))}
+                    className={`py-1.5 rounded-lg text-[11px] font-semibold border cursor-pointer ${
+                      project.voiceGender === g.id
+                        ? 'bg-emerald-500/15 border-emerald-500/70 text-emerald-300'
+                        : 'bg-[#0e1118] border-[#242937] text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {g.label}
+                  </button>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                disabled={batchTtsLoading}
+                onClick={onRegenerateAllTts}
+                className="w-full flex items-center justify-center gap-1.5 py-2 rounded-lg bg-[#1e2330] hover:bg-[#272d3d] disabled:opacity-50 border border-[#2e3547] text-[11px] font-semibold text-amber-300 cursor-pointer"
+              >
+                {batchTtsLoading ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <RefreshCw className="w-3.5 h-3.5" />
+                )}
+                <span>{batchTtsLoading ? 'Barcha ovozlar yaratilmoqda...' : 'Barcha sahnalar ovozini yangilash'}</span>
+              </button>
+            </section>
+
+            {/* Background Music */}
+            <section className="space-y-2.5 bg-[#161922] border border-[#232836] rounded-xl p-3">
+              <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-slate-400">
+                <Music className="w-3.5 h-3.5 text-violet-400" />
+                <span>Fon musiqasi (Avto Ducking)</span>
+              </div>
+
+              <div className="space-y-1">
+                {MUSIC_ITEMS.map((item) => {
+                  const active = (project.bgMusicPreset || 'ambient-modern') === item.value;
+                  return (
+                    <button
+                      key={item.value}
+                      type="button"
+                      onClick={() => onUpdateProject((p) => ({ ...p, bgMusicPreset: item.value }))}
+                      className={`w-full text-left px-2.5 py-2 rounded-lg border transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-violet-500/15 border-violet-500/60'
+                          : 'bg-[#0e1118] border-[#232836] hover:border-[#343c52]'
+                      }`}
+                    >
+                      <div className={`text-xs font-semibold ${active ? 'text-violet-200' : 'text-slate-200'}`}>
+                        {item.label}
+                      </div>
+                      <div className="text-[10px] text-slate-400">{item.vibe}</div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {(project.bgMusicPreset || 'ambient-modern') !== 'none' && (
+                <div className="pt-1">
+                  <div className="flex items-center justify-between text-[11px] mb-1">
+                    <span className="text-slate-400">Musiqa balandligi</span>
+                    <span className="font-mono tabular-nums font-bold text-violet-300">
+                      {Math.round((project.bgMusicVolume ?? 0.16) * 100)}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.04}
+                    max={0.4}
+                    step={0.02}
+                    value={project.bgMusicVolume ?? 0.16}
+                    onChange={(e) =>
+                      onUpdateProject((p) => ({ ...p, bgMusicVolume: parseFloat(e.target.value) }))
+                    }
+                    className="w-full accent-violet-400 cursor-pointer"
+                  />
+                </div>
+              )}
+            </section>
+
+            {/* Captions */}
+            <section className="space-y-2.5 bg-[#161922] border border-[#232836] rounded-xl p-3">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-slate-400">
+                  <Subtitles className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Subtitrlar</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateProject((p) => ({ ...p, captionsEnabled: p.captionsEnabled === false }))
+                  }
+                  className={`px-2.5 py-0.5 rounded-md text-[10px] font-bold cursor-pointer ${
+                    project.captionsEnabled !== false
+                      ? 'bg-emerald-500 text-slate-950'
+                      : 'bg-[#1f2430] text-slate-400'
+                  }`}
+                >
+                  {project.captionsEnabled !== false ? 'Yoqilgan' : 'O‘chirilgan'}
+                </button>
+              </div>
+
+              {project.captionsEnabled !== false && (
+                <div className="grid grid-cols-1 gap-1">
+                  {(
+                    [
+                      { id: 'karaoke-pill', label: 'Karaoke yorqin so‘z' },
+                      { id: 'bold-reels', label: 'Reels qalin shrift' },
+                      { id: 'minimal-subtitle', label: 'Minimal kino subtitr' },
+                    ] as { id: StudioCaptionStyle; label: string }[]
+                  ).map((cs) => (
+                    <button
+                      key={cs.id}
+                      type="button"
+                      onClick={() => onUpdateProject((p) => ({ ...p, captionStyle: cs.id }))}
+                      className={`text-left px-2.5 py-1.5 rounded-lg text-[11px] font-medium border cursor-pointer ${
+                        (project.captionStyle || 'karaoke-pill') === cs.id
+                          ? 'bg-emerald-500/15 border-emerald-500/70 text-emerald-300 font-semibold'
+                          : 'bg-[#0e1118] border-[#242937] text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {cs.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </section>
+          </>
+        )}
+      </div>
+    </div>
+  );
+};
