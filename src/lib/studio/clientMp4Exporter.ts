@@ -76,6 +76,62 @@ async function pickSupportedVideoConfig(
   return null;
 }
 
+function tryDecodePcmWav(offline: OfflineAudioContext, arr: ArrayBuffer): AudioBuffer | null {
+  if (arr.byteLength < 44) return null;
+  const view = new DataView(arr);
+  const riff =
+    String.fromCharCode(view.getUint8(0), view.getUint8(1), view.getUint8(2), view.getUint8(3));
+  const wave =
+    String.fromCharCode(view.getUint8(8), view.getUint8(9), view.getUint8(10), view.getUint8(11));
+  if (riff !== 'RIFF' || wave !== 'WAVE') return null;
+
+  let offset = 12;
+  let audioFormat = 0;
+  let numChannels = 1;
+  let sampleRate = 24000;
+  let bitsPerSample = 16;
+  let dataOffset = -1;
+  let dataSize = 0;
+
+  while (offset + 8 <= arr.byteLength) {
+    const id = String.fromCharCode(
+      view.getUint8(offset),
+      view.getUint8(offset + 1),
+      view.getUint8(offset + 2),
+      view.getUint8(offset + 3)
+    );
+    const size = view.getUint32(offset + 4, true);
+    if (id === 'fmt ' && offset + 8 + 16 <= arr.byteLength) {
+      audioFormat = view.getUint16(offset + 8, true);
+      numChannels = view.getUint16(offset + 10, true);
+      sampleRate = view.getUint32(offset + 12, true);
+      bitsPerSample = view.getUint16(offset + 22, true);
+    } else if (id === 'data') {
+      dataOffset = offset + 8;
+      dataSize = Math.min(size, arr.byteLength - dataOffset);
+      break;
+    }
+    offset += 8 + size + (size % 2);
+  }
+
+  if (audioFormat !== 1 || bitsPerSample !== 16 || dataOffset < 0 || dataSize <= 0) {
+    return null;
+  }
+
+  const totalFrames = Math.floor(dataSize / (2 * numChannels));
+  if (totalFrames <= 0) return null;
+  const audioBuf = offline.createBuffer(numChannels, totalFrames, sampleRate);
+  let pos = dataOffset;
+  for (let i = 0; i < totalFrames; i++) {
+    for (let ch = 0; ch < numChannels; ch++) {
+      const s = view.getInt16(pos, true);
+      audioBuf.getChannelData(ch)[i] = s / 32768;
+      pos += 2;
+    }
+  }
+  return audioBuf;
+}
+
 async function decodeAudioUrl(offline: OfflineAudioContext, url: string): Promise<AudioBuffer> {
   let arr: ArrayBuffer;
   if (url.startsWith('data:')) {
@@ -97,7 +153,16 @@ async function decodeAudioUrl(offline: OfflineAudioContext, url: string): Promis
     const resp = await fetch(url);
     arr = await resp.arrayBuffer();
   }
+  const wav = tryDecodePcmWav(offline, arr);
+  if (wav) return wav;
   return offline.decodeAudioData(arr);
+}
+
+function buildAacSpecificConfig(sampleRate: number, numberOfChannels: number): Uint8Array {
+  const rates = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];
+  const freqIdx = Math.max(0, rates.indexOf(sampleRate));
+  const val = (2 << 11) | (freqIdx << 7) | (numberOfChannels << 3);
+  return new Uint8Array([(val >> 8) & 0xff, val & 0xff]);
 }
 
 async function resampleAudioBuffer(src: AudioBuffer, targetRate: number): Promise<AudioBuffer> {
@@ -117,11 +182,31 @@ async function pickSupportedAudioConfig(
   if (typeof AudioEncoder === 'undefined') return null;
   const candidates: Array<{ config: AudioEncoderConfig; muxerCodec: 'aac' | 'opus' }> = [
     {
+      config: {
+        codec: 'mp4a.40.2',
+        sampleRate: preferredRate,
+        numberOfChannels: 2,
+        bitrate: 128_000,
+        aac: { format: 'aac' },
+      } as AudioEncoderConfig,
+      muxerCodec: 'aac',
+    },
+    {
       config: { codec: 'mp4a.40.2', sampleRate: preferredRate, numberOfChannels: 2, bitrate: 128_000 },
       muxerCodec: 'aac',
     },
     ...(preferredRate !== 44100
       ? [
+          {
+            config: {
+              codec: 'mp4a.40.2',
+              sampleRate: 44100,
+              numberOfChannels: 2,
+              bitrate: 128_000,
+              aac: { format: 'aac' },
+            } as AudioEncoderConfig,
+            muxerCodec: 'aac' as const,
+          },
           {
             config: { codec: 'mp4a.40.2', sampleRate: 44100, numberOfChannels: 2, bitrate: 128_000 },
             muxerCodec: 'aac' as const,
@@ -513,6 +598,7 @@ export async function exportStudioProjectToMp4(params: {
         }
       : {}),
     fastStart: 'in-memory',
+    firstTimestampBehavior: 'offset',
   });
 
   let encodeError: Error | null = null;
@@ -531,6 +617,20 @@ export async function exportStudioProjectToMp4(params: {
     audioEncoder = new AudioEncoder({
       output: (chunk, meta) => {
         audioChunkCount++;
+        if (
+          muxerAudioCodec === 'aac' &&
+          meta?.decoderConfig &&
+          (!meta.decoderConfig.description || (meta.decoderConfig.description as ArrayBuffer).byteLength === 0)
+        ) {
+          muxer.addAudioChunk(chunk, {
+            ...meta,
+            decoderConfig: {
+              ...meta.decoderConfig,
+              description: buildAacSpecificConfig(audioConfig.sampleRate, audioConfig.numberOfChannels),
+            },
+          });
+          return;
+        }
         muxer.addAudioChunk(chunk, meta);
       },
       error: (err) => {
@@ -574,21 +674,23 @@ export async function exportStudioProjectToMp4(params: {
       const ch1 = mixedAudio.numberOfChannels > 1 ? mixedAudio.getChannelData(1) : ch0;
       const chunkSamples = 1024;
       const sr = mixedAudio.sampleRate;
-      const planar = new Float32Array(chunkSamples * 2);
+      const interleaved = new Float32Array(chunkSamples * 2);
 
       for (let offset = 0; offset < mixedAudio.length; offset += chunkSamples) {
         const count = Math.min(chunkSamples, mixedAudio.length - offset);
-        const buf = count === chunkSamples ? planar : new Float32Array(count * 2);
-        buf.set(ch0.subarray(offset, offset + count), 0);
-        buf.set(ch1.subarray(offset, offset + count), count);
+        interleaved.fill(0);
+        for (let i = 0; i < count; i++) {
+          interleaved[i * 2] = ch0[offset + i];
+          interleaved[i * 2 + 1] = ch1[offset + i];
+        }
 
         const audioData = new AudioData({
-          format: 'f32-planar',
+          format: 'f32',
           sampleRate: sr,
-          numberOfFrames: count,
+          numberOfFrames: chunkSamples,
           numberOfChannels: 2,
           timestamp: Math.round((offset / sr) * 1_000_000),
-          data: buf,
+          data: interleaved,
         });
         audioEncoder.encode(audioData);
         audioData.close();
