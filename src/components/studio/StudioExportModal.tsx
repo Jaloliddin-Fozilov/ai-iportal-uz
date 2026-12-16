@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, Cpu, Download, Film, Loader2, X } from 'lucide-react';
+import { CheckCircle2, Cpu, Download, Film, Loader2, Volume2, VolumeX, X } from 'lucide-react';
 import type { StudioProject } from '@/lib/studio/types';
 import {
   exportStudioProjectToMp4,
@@ -9,6 +9,11 @@ import {
   type ClientVideoExportResult,
   type ExportQuality,
 } from '@/lib/studio/clientMp4Exporter';
+import {
+  isClientGapiringSupported,
+  synthesizeProjectVoicesOnDevice,
+} from '@/lib/studio/clientGapiringTts';
+import { getStudioAuthHeaders } from '@/lib/studio/clientMediaHelper';
 import { saveClientVideoBlob } from '@/lib/storage/clientVideoBlobStore';
 import { addVideoToGallery } from '@/lib/storage/clientGalleryStore';
 
@@ -17,6 +22,7 @@ interface StudioExportModalProps {
   onClose: () => void;
   project: StudioProject;
   totalDuration: number;
+  onProjectUpdated?: (updated: StudioProject) => void;
 }
 
 export const StudioExportModal: React.FC<StudioExportModalProps> = ({
@@ -24,10 +30,12 @@ export const StudioExportModal: React.FC<StudioExportModalProps> = ({
   onClose,
   project,
   totalDuration,
+  onProjectUpdated,
 }) => {
   const [fps, setFps] = useState<24 | 30 | 60>(30);
   const [quality, setQuality] = useState<ExportQuality>('hd');
   const [saveToLibrary, setSaveToLibrary] = useState(true);
+  const [autoSynthesizeMissing, setAutoSynthesizeMissing] = useState(true);
   const [isExporting, setIsExporting] = useState(false);
   const [progress, setProgress] = useState(0);
   const [stage, setStage] = useState('');
@@ -57,6 +65,10 @@ export const StudioExportModal: React.FC<StudioExportModalProps> = ({
     return { w: w - (w % 2), h: h - (h % 2) };
   })();
 
+  const voicedCount = project.beats.filter((b) => Boolean(b.audioDataUrl)).length;
+  const missingVoiceCount = project.beats.filter((b) => b.narration.trim() && !b.audioDataUrl).length;
+  const hasBgMusic = Boolean(project.bgMusicPreset && project.bgMusicPreset !== 'none');
+
   const handleStartExport = async () => {
     if (isExporting) return;
     setIsExporting(true);
@@ -73,8 +85,64 @@ export const StudioExportModal: React.FC<StudioExportModalProps> = ({
     abortRef.current = controller;
 
     try {
+      let exportProject = project;
+      if (autoSynthesizeMissing && missingVoiceCount > 0) {
+        setStage(`Yetishmayotgan ${missingVoiceCount} ta sahna ovozi yaratilmoqda...`);
+        if (project.language === 'uz' && isClientGapiringSupported()) {
+          try {
+            exportProject = await synthesizeProjectVoicesOnDevice({
+              project,
+              forceAll: false,
+              onProgress: (pct, stg) => {
+                setProgress(Math.min(20, Math.round(pct * 0.2)));
+                setStage(stg);
+              },
+            });
+          } catch (ttsErr) {
+            console.warn('[ExportModal] Device TTS fallback to server:', ttsErr);
+          }
+        }
+
+        const stillMissing = exportProject.beats.some((b) => b.narration.trim() && !b.audioDataUrl);
+        if (stillMissing) {
+          const filledBeats = await Promise.all(
+            exportProject.beats.map(async (b) => {
+              if (!b.narration.trim() || b.audioDataUrl) return b;
+              try {
+                const resp = await fetch(`/api/v1/videos/studio/${project.id}/tts`, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json', ...getStudioAuthHeaders() },
+                  body: JSON.stringify({
+                    beatId: b.id,
+                    text: b.narration,
+                    language: project.language,
+                    voiceGender: project.voiceGender,
+                    voiceStyle: project.voiceStyle || 'reels',
+                  }),
+                });
+                const td = await resp.json();
+                if (td.success && td.audioDataUrl) {
+                  return {
+                    ...b,
+                    audioDataUrl: td.audioDataUrl,
+                    audioDurationSec: td.audioDurationSec,
+                    durationSec: Math.max(b.durationSec, td.audioDurationSec || b.durationSec),
+                  };
+                }
+              } catch {}
+              return b;
+            })
+          );
+          exportProject = { ...exportProject, beats: filledBeats };
+        }
+
+        if (exportProject !== project) {
+          onProjectUpdated?.(exportProject);
+        }
+      }
+
       const res = await exportStudioProjectToMp4({
-        project,
+        project: exportProject,
         fps,
         quality,
         signal: controller.signal,
@@ -173,7 +241,10 @@ export const StudioExportModal: React.FC<StudioExportModalProps> = ({
                   <span>Video muvaffaqiyatli tayyorlandi</span>
                 </div>
                 <span className="font-mono tabular-nums text-[11px] text-slate-300">
-                  {(result.blob.size / 1024 / 1024).toFixed(2)} MB · {(result.renderMs / 1000).toFixed(1)}s
+                  {(result.blob.size / 1024 / 1024).toFixed(2)} MB ·{' '}
+                  {result.hasAudio
+                    ? `Audio (${result.audioCodec === 'opus' ? 'Opus' : result.audioCodec === 'aac' ? 'AAC' : 'Bor'})`
+                    : 'Ovozsiz'}
                 </span>
               </div>
 
@@ -222,6 +293,39 @@ export const StudioExportModal: React.FC<StudioExportModalProps> = ({
                   </div>
                 </div>
               </div>
+
+              {/* Audio Readiness Status */}
+              {missingVoiceCount > 0 ? (
+                <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 px-3 py-2.5 space-y-1.5">
+                  <div className="flex items-center gap-2 text-[11px] font-semibold text-amber-300">
+                    <Volume2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>{missingVoiceCount} ta sahnada diktor ovozi hali yaratilmagan</span>
+                  </div>
+                  <label className="flex items-center gap-2 text-[11px] text-slate-200 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={autoSynthesizeMissing}
+                      disabled={isExporting}
+                      onChange={(e) => setAutoSynthesizeMissing(e.target.checked)}
+                      className="accent-amber-400 rounded cursor-pointer"
+                    />
+                    <span>Eksportdan oldin ovozlarni avtomatik yaratish</span>
+                  </label>
+                </div>
+              ) : voicedCount > 0 || hasBgMusic ? (
+                <div className="flex items-center gap-2 rounded-xl bg-emerald-500/10 border border-emerald-500/25 px-3 py-2 text-[11px] font-medium text-emerald-300">
+                  <Volume2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    Audio tayyor: {voicedCount} ta sahna ovozi
+                    {hasBgMusic ? ' + fon musiqasi' : ''}
+                  </span>
+                </div>
+              ) : (
+                <div className="flex items-center gap-2 rounded-xl bg-[#161922] border border-[#252a38] px-3 py-2 text-[11px] text-slate-400">
+                  <VolumeX className="w-3.5 h-3.5 shrink-0" />
+                  <span>Loyihada diktor ovozi va fon musiqasi yo‘q</span>
+                </div>
+              )}
 
               {/* Quality Selector */}
               <div className="space-y-1.5">

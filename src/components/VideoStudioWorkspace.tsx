@@ -1346,6 +1346,7 @@ export const VideoStudioWorkspace: React.FC<{ projectId: string }> = ({ projectI
         onClose={() => setExportModalOpen(false)}
         project={project}
         totalDuration={totalDuration}
+        onProjectUpdated={(updated) => updateProject(() => updated)}
       />
     </div>
   );
