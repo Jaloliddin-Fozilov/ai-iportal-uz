@@ -28,6 +28,10 @@ import {
   pickTemplateForPrompt,
   STUDIO_TEMPLATES,
 } from '../studio/templates';
+import {
+  buildStarterBeatsForTemplate,
+  getStarterMetaForTemplate,
+} from '../studio/templateStarters';
 
 const globalForStudio = globalThis as unknown as {
   __iportalStudioProjects?: Map<string, StudioProject>;
@@ -715,18 +719,20 @@ export function createBlankStudioProject(params: {
   const tpl = getStudioTemplate(params.templateId || 'cinema-3d');
   const now = Date.now();
   const projectId = `stu-${now}-${Math.random().toString(16).slice(2, 8)}`;
+  const meta = getStarterMetaForTemplate(tpl);
+  const starterBeats = buildStarterBeatsForTemplate(tpl, now);
 
   const project: StudioProject = {
     id: projectId,
     ownerId: params.ownerId,
-    title: params.title?.trim() || `${tpl.name} Loyiha`,
+    title: params.title?.trim() || meta.title,
     prompt: 'Custom timeline project',
     aspectRatio: aspect,
     width: dims.width,
     height: dims.height,
     language: 'uz',
     voiceGender: 'male',
-    voiceStyle: 'reels',
+    voiceStyle: tpl.category === 'editorial' ? 'documentary' : tpl.category === 'social' ? 'reels' : 'promo',
     templateId: tpl.id,
     hero3dKind: tpl.hero3dKind,
     cinematicLook: tpl.cinematicLook,
@@ -739,53 +745,8 @@ export function createBlankStudioProject(params: {
     captionStyle: tpl.captionStyle,
     watermarkText: 'ai.iportal.uz',
     appliedSkills: [tpl.id, 'hyperframes', 'kinetic-typography'],
-    narrativeSummary: `${tpl.name} shabloni asosida boshlangan loyiha.`,
-    beats: [
-      {
-        id: `beat-${now.toString(36)}-1`,
-        role: 'hook',
-        archetype: 'hero_3d_title',
-        durationSec: 4.0,
-        transition: tpl.defaultTransition,
-        cameraMove: 'push-in',
-        kicker: '01 · KIRISH',
-        headline: 'Yangi video sarlavhasi',
-        subline: 'Har bir sahnani o‘ng paneldan yoki AI Rejissyor orqali tahrirlang.',
-        narration: 'Yangi loyihangiz tayyor. Har bir sahnani xohlaganingizcha o‘zgartiring.',
-        audioDataUrl: null,
-      },
-      {
-        id: `beat-${now.toString(36)}-2`,
-        role: 'proof',
-        archetype: 'bento_metrics',
-        durationSec: 4.2,
-        transition: tpl.defaultTransition,
-        cameraMove: 'orbit-right',
-        kicker: '02 · ASOSIY FAKTLAR',
-        headline: 'Eng muhim ko‘rsatkichlar',
-        subline: 'Aniq raqamlar ishonchni oshiradi.',
-        narration: 'Raqamlar va qadamlarni oson tahrirlab, qurilmangizda MP4 qiling.',
-        metrics: [
-          { value: '60 FPS', label: 'Silliq', note: 'Real vaqtda preview' },
-          { value: '100%', label: 'Lokal GPU', note: 'Qurilmangizda tezkor eksport' },
-          { value: '14+', label: 'Shablon', note: 'Turli professional uslublar' },
-        ],
-        audioDataUrl: null,
-      },
-      {
-        id: `beat-${now.toString(36)}-3`,
-        role: 'endcard',
-        archetype: 'brand_logo_outro',
-        durationSec: 3.5,
-        transition: tpl.defaultTransition,
-        cameraMove: 'settle',
-        kicker: 'YAKUN',
-        headline: 'Bugunoq boshlang',
-        subline: 'ai.iportal.uz',
-        narration: 'Videongizni eksport qiling va ulashing.',
-        audioDataUrl: null,
-      },
-    ],
+    narrativeSummary: meta.summary,
+    beats: starterBeats,
     assistantHistory: [],
     createdAt: now,
     updatedAt: now,

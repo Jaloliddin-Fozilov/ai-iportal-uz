@@ -1,17 +1,21 @@
 'use client';
 
 import type { StudioBgMusicPreset, StudioProject } from './types';
+import { renderStudioMusicLoopBuffer } from './bgMusicEngine';
 
 /**
  * Live Web Audio preview engine for Video Studio:
- * Plays synchronized voiceover narration AND procedural background music with automatic voiceover ducking,
- * matching the exported MP4 mix cleanly during interactive preview.
+ * Plays synchronized voiceover narration AND pro multi-track or open-license background music
+ * with automatic voiceover ducking, matching the exported MP4 mix cleanly.
  */
 export class StudioAudioPreviewEngine {
   private ctx: AudioContext | null = null;
   private bgMasterGain: GainNode | null = null;
-  private bgOscs: OscillatorNode[] = [];
-  private activeBgPreset: StudioBgMusicPreset | null = null;
+  private bgLoopSrc: AudioBufferSourceNode | null = null;
+  private bgCustomEl: HTMLAudioElement | null = null;
+  private activeBgKey: string | null = null;
+  private loopCache = new Map<string, AudioBuffer>();
+  private loadingKey: string | null = null;
   private voiceEl: HTMLAudioElement | null = null;
   private activeBeatId: string | null = null;
   private isPlaying = false;
@@ -34,66 +38,93 @@ export class StudioAudioPreviewEngine {
   }
 
   private stopBgOscillators() {
-    this.bgOscs.forEach((osc) => {
+    if (this.bgLoopSrc) {
       try {
-        osc.stop();
-        osc.disconnect();
+        this.bgLoopSrc.stop();
+        this.bgLoopSrc.disconnect();
       } catch {}
-    });
-    this.bgOscs = [];
-    this.activeBgPreset = null;
+      this.bgLoopSrc = null;
+    }
+    if (this.bgCustomEl) {
+      try {
+        this.bgCustomEl.pause();
+      } catch {}
+      this.bgCustomEl = null;
+    }
+    this.activeBgKey = null;
   }
 
-  private ensureBgMusic(preset: StudioBgMusicPreset, volume: number) {
+  private ensureBgMusic(preset: StudioBgMusicPreset, volume: number, customUrl?: string | null) {
     this.baseMusicVol = Math.max(0.02, Math.min(0.45, volume));
-    if (!this.isPlaying || this.isMuted || preset === 'none') {
+    const hasCustom = Boolean(customUrl);
+    if (!this.isPlaying || this.isMuted || (!hasCustom && preset === 'none')) {
       this.stopBgOscillators();
+      return;
+    }
+
+    const key = hasCustom ? `url:${customUrl}` : `preset:${preset}`;
+    const speaking = Boolean(this.voiceEl && !this.voiceEl.paused && !this.voiceEl.ended);
+    const ducked = speaking ? 0.32 : 1;
+
+    if (hasCustom && customUrl) {
+      if (this.activeBgKey === key && this.bgCustomEl) {
+        this.bgCustomEl.volume = Math.min(1, this.baseMusicVol * ducked);
+        if (this.bgCustomEl.paused) this.bgCustomEl.play().catch(() => {});
+        return;
+      }
+      this.stopBgOscillators();
+      this.activeBgKey = key;
+      const el = new Audio(customUrl);
+      el.loop = true;
+      el.volume = Math.min(1, this.baseMusicVol * ducked);
+      el.play().catch(() => {});
+      this.bgCustomEl = el;
       return;
     }
 
     const ctx = this.ensureContext();
     if (!ctx) return;
 
-    if (this.activeBgPreset === preset && this.bgOscs.length > 0 && this.bgMasterGain) {
-      const ducked = this.voiceEl && !this.voiceEl.paused ? 0.32 : 1;
+    if (this.activeBgKey === key && this.bgLoopSrc && this.bgMasterGain) {
       this.bgMasterGain.gain.setTargetAtTime(this.baseMusicVol * ducked, ctx.currentTime, 0.12);
       return;
     }
 
-    this.stopBgOscillators();
-    this.activeBgPreset = preset;
+    const startLoopFromBuffer = (buf: AudioBuffer) => {
+      if (!this.isPlaying || this.isMuted) return;
+      this.stopBgOscillators();
+      this.activeBgKey = key;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.001, ctx.currentTime);
+      gain.gain.setTargetAtTime(this.baseMusicVol * ducked, ctx.currentTime, 0.2);
+      gain.connect(ctx.destination);
+      this.bgMasterGain = gain;
 
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.001, ctx.currentTime);
-    gain.gain.setTargetAtTime(this.baseMusicVol, ctx.currentTime, 0.25);
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      src.connect(gain);
+      src.start();
+      this.bgLoopSrc = src;
+    };
 
-    const lowpass = ctx.createBiquadFilter();
-    lowpass.type = 'lowpass';
-    lowpass.frequency.value = preset === 'energetic-beat' ? 1200 : 780;
-    lowpass.connect(gain);
-    gain.connect(ctx.destination);
-    this.bgMasterGain = gain;
+    const cached = this.loopCache.get(key);
+    if (cached) {
+      startLoopFromBuffer(cached);
+      return;
+    }
 
-    const notes =
-      preset === 'epic-cinema'
-        ? [110, 164.81, 220]
-        : preset === 'energetic-beat'
-        ? [146.83, 220, 293.66]
-        : preset === 'warm-acoustic'
-        ? [196, 246.94, 293.66]
-        : [130.81, 196, 246.94];
-
-    notes.forEach((freq, idx) => {
-      const osc = ctx.createOscillator();
-      const oscGain = ctx.createGain();
-      osc.type = preset === 'energetic-beat' && idx === 0 ? 'triangle' : 'sine';
-      osc.frequency.value = freq;
-      oscGain.gain.value = 0.18;
-      osc.connect(oscGain);
-      oscGain.connect(lowpass);
-      osc.start();
-      this.bgOscs.push(osc);
-    });
+    if (this.loadingKey === key) return;
+    this.loadingKey = key;
+    renderStudioMusicLoopBuffer(preset as Exclude<StudioBgMusicPreset, 'none'>, ctx.sampleRate)
+      .then((buf) => {
+        this.loopCache.set(key, buf);
+        if (this.loadingKey === key) this.loadingKey = null;
+        startLoopFromBuffer(buf);
+      })
+      .catch(() => {
+        if (this.loadingKey === key) this.loadingKey = null;
+      });
   }
 
   public sync(
@@ -113,7 +144,7 @@ export class StudioAudioPreviewEngine {
 
     const bgPreset = project.bgMusicPreset || 'none';
     const bgVol = project.bgMusicVolume ?? 0.16;
-    this.ensureBgMusic(bgPreset, bgVol);
+    this.ensureBgMusic(bgPreset, bgVol, project.bgMusicUrl);
 
     let cursor = 0;
     let activeBeat = project.beats[0];

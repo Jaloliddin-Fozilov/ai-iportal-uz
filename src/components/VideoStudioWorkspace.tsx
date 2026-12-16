@@ -344,6 +344,8 @@ export const VideoStudioWorkspace: React.FC<{ projectId: string }> = ({ projectI
             userLogoDataUrl: nextProj.userLogoDataUrl,
             bgMusicPreset: nextProj.bgMusicPreset,
             bgMusicVolume: nextProj.bgMusicVolume,
+            bgMusicUrl: nextProj.bgMusicUrl,
+            bgMusicTitle: nextProj.bgMusicTitle,
             captionsEnabled: nextProj.captionsEnabled,
             captionStyle: nextProj.captionStyle,
             captionPosition: nextProj.captionPosition,

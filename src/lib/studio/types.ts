@@ -17,7 +17,10 @@ export type StudioBgMusicPreset =
   | 'ambient-modern'
   | 'epic-cinema'
   | 'energetic-beat'
-  | 'warm-acoustic';
+  | 'warm-acoustic'
+  | 'lofi-chill'
+  | 'corporate-tech'
+  | 'cyber-pulse';
 
 export type StudioCaptionStyle =
   | 'karaoke-pill'
@@ -133,6 +136,8 @@ export interface StudioProject {
   userLogoDataUrl?: string | null;
   bgMusicPreset?: StudioBgMusicPreset;
   bgMusicVolume?: number;
+  bgMusicUrl?: string | null;
+  bgMusicTitle?: string | null;
   captionsEnabled?: boolean;
   captionStyle?: StudioCaptionStyle;
   captionPosition?: 'bottom' | 'center' | 'top';

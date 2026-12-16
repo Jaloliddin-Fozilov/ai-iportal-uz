@@ -97,11 +97,23 @@ const LOOK_ITEMS: { value: StudioCinematicLook; label: string; desc: string }[] 
 
 const MUSIC_ITEMS: { value: StudioBgMusicPreset; label: string; vibe: string }[] = [
   { value: 'none', label: 'Musiqasiz', vibe: 'Faqat diktor ovozi' },
-  { value: 'ambient-modern', label: 'Zamonaviy Ambient', vibe: 'Yumshoq texnologik fon' },
-  { value: 'epic-cinema', label: 'Epik Kino', vibe: 'Chuqur dramatik akkordlar' },
-  { value: 'energetic-beat', label: 'Energetik Beat', vibe: 'Dinamik promo ritm' },
-  { value: 'warm-acoustic', label: 'Iliq Akustik', vibe: 'Samimiy hikoya muhiti' },
+  { value: 'ambient-modern', label: 'Zamonaviy Ambient', vibe: 'Rhodes akkordlar + yumshoq ritm' },
+  { value: 'epic-cinema', label: 'Epik Kino', vibe: 'Chuqur sub-bas + kinematografik zarba' },
+  { value: 'energetic-beat', label: 'Energetik Beat', vibe: '120 BPM dinamik promo groov' },
+  { value: 'warm-acoustic', label: 'Iliq Akustik', vibe: 'Samimiy gitar/arpeggio muhiti' },
+  { value: 'lofi-chill', label: 'Lo-Fi Chill', vibe: '82 BPM sokin lo-fi & yumshoq beat' },
+  { value: 'corporate-tech', label: 'Korporativ Tech', vibe: '112 BPM toza biznes prezentatsiya' },
+  { value: 'cyber-pulse', label: 'Kiber Synthwave', vibe: '126 BPM zamonaviy elektron impuls' },
 ];
+
+interface OpenMusicItem {
+  id: string;
+  title: string;
+  creator: string;
+  license: string;
+  durationSec?: number;
+  streamUrl: string;
+}
 
 export const StudioInspector: React.FC<StudioInspectorProps> = ({
   project,
@@ -120,6 +132,26 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
   aiMediaLoading,
 }) => {
   const [tab, setTab] = useState<'scene' | 'style' | 'audio'>('scene');
+  const [musicQuery, setMusicQuery] = useState('ambient cinematic');
+  const [musicSearching, setMusicSearching] = useState(false);
+  const [musicResults, setMusicResults] = useState<OpenMusicItem[]>([]);
+
+  const handleSearchOpenMusic = async (overrideQuery?: string) => {
+    const q = (overrideQuery ?? musicQuery).trim();
+    if (!q || musicSearching) return;
+    setMusicSearching(true);
+    try {
+      const res = await fetch(`/api/v1/audio/music?q=${encodeURIComponent(q)}`);
+      const data = await res.json();
+      if (data.success && Array.isArray(data.tracks)) {
+        setMusicResults(data.tracks);
+      }
+    } catch {
+      // ignore search error
+    } finally {
+      setMusicSearching(false);
+    }
+  };
 
   const handleSwitchArchetype = (nextArch: StudioBeatArchetype) => {
     const patch: Partial<StudioBeat> = { archetype: nextArch };
@@ -1095,12 +1127,19 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
 
               <div className="space-y-1">
                 {MUSIC_ITEMS.map((item) => {
-                  const active = (project.bgMusicPreset || 'ambient-modern') === item.value;
+                  const active = !project.bgMusicUrl && (project.bgMusicPreset || 'ambient-modern') === item.value;
                   return (
                     <button
                       key={item.value}
                       type="button"
-                      onClick={() => onUpdateProject((p) => ({ ...p, bgMusicPreset: item.value }))}
+                      onClick={() =>
+                        onUpdateProject((p) => ({
+                          ...p,
+                          bgMusicPreset: item.value,
+                          bgMusicUrl: null,
+                          bgMusicTitle: null,
+                        }))
+                      }
                       className={`w-full text-left px-2.5 py-2 rounded-lg border transition-colors cursor-pointer ${
                         active
                           ? 'bg-violet-500/15 border-violet-500/60'
@@ -1116,7 +1155,107 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                 })}
               </div>
 
-              {(project.bgMusicPreset || 'ambient-modern') !== 'none' && (
+              {/* Open-License Archive.org CC0 Music Search */}
+              <div className="pt-2 border-t border-[#232836] space-y-2">
+                <div className="flex items-center justify-between text-[10px]">
+                  <span className="font-bold uppercase tracking-wider text-slate-400">
+                    Bepul Ochiq Litsenziya (CC0)
+                  </span>
+                  {project.bgMusicUrl && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateProject((p) => ({ ...p, bgMusicUrl: null, bgMusicTitle: null }))
+                      }
+                      className="text-rose-400 hover:text-rose-300 cursor-pointer"
+                    >
+                      Olib tashlash
+                    </button>
+                  )}
+                </div>
+
+                {project.bgMusicUrl && (
+                  <div className="rounded-lg bg-emerald-500/10 border border-emerald-500/30 px-2.5 py-1.5 text-[11px] text-emerald-300 truncate">
+                    Faol trek: {project.bgMusicTitle || 'Ochiq litsenziyali musiqa'}
+                  </div>
+                )}
+
+                <div className="flex gap-1.5">
+                  <input
+                    value={musicQuery}
+                    onChange={(e) => setMusicQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleSearchOpenMusic();
+                      }
+                    }}
+                    placeholder="Masalan: lofi, piano, cinematic..."
+                    className="flex-1 min-w-0 bg-[#0d1016] border border-[#252a38] focus:border-violet-500 rounded-lg px-2 py-1 text-[11px] text-white outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={musicSearching}
+                    onClick={() => handleSearchOpenMusic()}
+                    className="px-2.5 py-1 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 border border-violet-500/40 text-[11px] font-semibold text-violet-200 cursor-pointer shrink-0"
+                  >
+                    {musicSearching ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Izlash'}
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap gap-1">
+                  {['cinematic', 'lofi', 'ambient', 'electronic', 'acoustic'].map((mood) => (
+                    <button
+                      key={mood}
+                      type="button"
+                      onClick={() => {
+                        setMusicQuery(mood);
+                        handleSearchOpenMusic(mood);
+                      }}
+                      className="px-2 py-0.5 rounded bg-[#0e1118] hover:bg-[#1a1f2c] border border-[#232836] text-[10px] text-slate-300 capitalize cursor-pointer"
+                    >
+                      {mood}
+                    </button>
+                  ))}
+                </div>
+
+                {musicResults.length > 0 && (
+                  <div className="space-y-1 max-h-40 overflow-y-auto pr-0.5">
+                    {musicResults.map((trk) => {
+                      const active = project.bgMusicUrl === trk.streamUrl;
+                      return (
+                        <button
+                          key={trk.id}
+                          type="button"
+                          onClick={() =>
+                            onUpdateProject((p) => ({
+                              ...p,
+                              bgMusicUrl: trk.streamUrl,
+                              bgMusicTitle: `${trk.title} (${trk.license})`,
+                            }))
+                          }
+                          className={`w-full text-left px-2 py-1.5 rounded-lg border text-[11px] cursor-pointer ${
+                            active
+                              ? 'bg-emerald-500/15 border-emerald-500/60 text-emerald-200'
+                              : 'bg-[#0d1016] border-[#222735] text-slate-300 hover:border-violet-500/40'
+                          }`}
+                        >
+                          <div className="font-semibold truncate">{trk.title}</div>
+                          <div className="flex items-center justify-between text-[9px] text-slate-400">
+                            <span className="truncate">{trk.creator}</span>
+                            <span className="font-mono text-emerald-400 shrink-0 ml-2">
+                              {trk.license}
+                              {trk.durationSec ? ` · ${trk.durationSec}s` : ''}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {(project.bgMusicUrl || (project.bgMusicPreset || 'ambient-modern') !== 'none') && (
                 <div className="pt-1">
                   <div className="flex items-center justify-between text-[11px] mb-1">
                     <span className="text-slate-400">Musiqa balandligi</span>

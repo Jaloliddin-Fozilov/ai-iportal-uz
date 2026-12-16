@@ -3,6 +3,7 @@
 import { Muxer, ArrayBufferTarget } from 'mp4-muxer';
 import type { StudioProject } from './types';
 import { StudioCanvasCompositor } from './clientRenderer';
+import { renderStudioMusicLoopBuffer } from './bgMusicEngine';
 
 export type ExportQuality = 'hd' | 'fullhd';
 
@@ -236,7 +237,8 @@ export async function synthesizeMixedAudioBuffer(
 ): Promise<AudioBuffer | null> {
   if (typeof OfflineAudioContext === 'undefined') return null;
   const bgPreset = project.bgMusicPreset || 'none';
-  const hasAnyAudio = bgPreset !== 'none' || project.beats.some((b) => Boolean(b.audioDataUrl));
+  const hasCustomMusic = Boolean(project.bgMusicUrl);
+  const hasAnyAudio = hasCustomMusic || bgPreset !== 'none' || project.beats.some((b) => Boolean(b.audioDataUrl));
   if (!hasAnyAudio) return null;
 
   const sampleRate = 48000;
@@ -248,60 +250,35 @@ export async function synthesizeMixedAudioBuffer(
   bgGainNode.gain.setValueAtTime(baseVol, 0);
   bgGainNode.connect(offline.destination);
 
-  if (bgPreset !== 'none') {
-    const chords =
-      bgPreset === 'epic-cinema'
-        ? [
-            [110, 164.81, 220],
-            [98, 146.83, 196],
-            [130.81, 196, 261.63],
-            [110, 164.81, 220],
-          ]
-        : bgPreset === 'energetic-beat'
-        ? [
-            [146.83, 220, 293.66],
-            [164.81, 246.94, 329.63],
-            [130.81, 196, 261.63],
-            [146.83, 220, 293.66],
-          ]
-        : bgPreset === 'warm-acoustic'
-        ? [
-            [196, 246.94, 293.66],
-            [220, 261.63, 329.63],
-            [174.61, 220, 261.63],
-            [196, 246.94, 293.66],
-          ]
-        : [
-            [130.81, 196, 246.94],
-            [146.83, 220, 261.63],
-            [110, 164.81, 220],
-            [130.81, 196, 246.94],
-          ];
-
-    const lowpass = offline.createBiquadFilter();
-    lowpass.type = 'lowpass';
-    lowpass.frequency.value = bgPreset === 'energetic-beat' ? 1400 : 880;
-    lowpass.connect(bgGainNode);
-
-    const chordDur = Math.max(3.0, totalSec / chords.length);
-    chords.forEach((notes, ci) => {
-      const start = ci * chordDur;
-      if (start >= totalSec) return;
-      const stop = Math.min(totalSec, start + chordDur + 0.5);
-      notes.forEach((freq, ni) => {
-        const osc = offline.createOscillator();
-        const padGain = offline.createGain();
-        osc.type = bgPreset === 'energetic-beat' && ni === 0 ? 'triangle' : 'sine';
-        osc.frequency.value = freq;
-        padGain.gain.setValueAtTime(0.001, start);
-        padGain.gain.exponentialRampToValueAtTime(0.2, Math.min(stop - 0.05, start + 0.55));
-        padGain.gain.exponentialRampToValueAtTime(0.001, stop);
-        osc.connect(padGain);
-        padGain.connect(lowpass);
-        osc.start(start);
-        osc.stop(stop);
-      });
-    });
+  if (hasCustomMusic && project.bgMusicUrl) {
+    try {
+      const musicBuf = await decodeAudioUrl(offline, project.bgMusicUrl);
+      const musicSrc = offline.createBufferSource();
+      musicSrc.buffer = musicBuf;
+      musicSrc.loop = true;
+      musicSrc.connect(bgGainNode);
+      musicSrc.start(0);
+      musicSrc.stop(totalSec);
+    } catch (err) {
+      console.warn('[ExportAudio] Failed to decode custom bgMusicUrl, falling back to preset:', err);
+      if (bgPreset !== 'none') {
+        const loopBuf = await renderStudioMusicLoopBuffer(bgPreset, sampleRate);
+        const loopSrc = offline.createBufferSource();
+        loopSrc.buffer = loopBuf;
+        loopSrc.loop = true;
+        loopSrc.connect(bgGainNode);
+        loopSrc.start(0);
+        loopSrc.stop(totalSec);
+      }
+    }
+  } else if (bgPreset !== 'none') {
+    const loopBuf = await renderStudioMusicLoopBuffer(bgPreset, sampleRate);
+    const loopSrc = offline.createBufferSource();
+    loopSrc.buffer = loopBuf;
+    loopSrc.loop = true;
+    loopSrc.connect(bgGainNode);
+    loopSrc.start(0);
+    loopSrc.stop(totalSec);
   }
 
   let cursorSec = 0;
@@ -320,7 +297,7 @@ export async function synthesizeMixedAudioBuffer(
         gain.connect(offline.destination);
         src.start(cursorSec + 0.1);
 
-        if (bgPreset !== 'none') {
+        if (hasCustomMusic || bgPreset !== 'none') {
           bgGainNode.gain.setTargetAtTime(baseVol * 0.32, cursorSec + 0.06, 0.1);
           bgGainNode.gain.setTargetAtTime(baseVol, cursorSec + 0.1 + decoded.duration, 0.24);
         }
