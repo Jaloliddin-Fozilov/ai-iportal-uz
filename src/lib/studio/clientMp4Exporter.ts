@@ -617,21 +617,39 @@ export async function exportStudioProjectToMp4(params: {
     audioEncoder = new AudioEncoder({
       output: (chunk, meta) => {
         audioChunkCount++;
+        let raw = new Uint8Array(chunk.byteLength);
+        chunk.copyTo(raw);
+
+        // Strip ADTS header if WebKit/Safari emits ADTS-wrapped AAC instead of raw elementary stream
         if (
           muxerAudioCodec === 'aac' &&
-          meta?.decoderConfig &&
-          (!meta.decoderConfig.description || (meta.decoderConfig.description as ArrayBuffer).byteLength === 0)
+          raw.byteLength > 7 &&
+          raw[0] === 0xff &&
+          (raw[1] & 0xf0) === 0xf0
         ) {
-          muxer.addAudioChunk(chunk, {
-            ...meta,
-            decoderConfig: {
-              ...meta.decoderConfig,
-              description: buildAacSpecificConfig(audioConfig.sampleRate, audioConfig.numberOfChannels),
-            },
-          });
-          return;
+          const headerLen = (raw[1] & 0x01) === 0 ? 9 : 7;
+          if (raw.byteLength > headerLen) {
+            raw = raw.subarray(headerLen);
+          }
         }
-        muxer.addAudioChunk(chunk, meta);
+
+        let safeMeta = meta;
+        if (muxerAudioCodec === 'aac' && meta?.decoderConfig) {
+          const desc = meta.decoderConfig.description as ArrayBuffer | Uint8Array | undefined;
+          const descLen = desc ? (desc instanceof Uint8Array ? desc.byteLength : desc.byteLength) : 0;
+          if (descLen !== 2) {
+            safeMeta = {
+              ...meta,
+              decoderConfig: {
+                ...meta.decoderConfig,
+                description: buildAacSpecificConfig(audioConfig.sampleRate, audioConfig.numberOfChannels),
+              },
+            };
+          }
+        }
+
+        const durUs = chunk.duration ?? Math.round((1024 / audioConfig.sampleRate) * 1_000_000);
+        muxer.addAudioChunkRaw(raw, chunk.type, chunk.timestamp, durUs, safeMeta);
       },
       error: (err) => {
         audioEncodeError = err instanceof Error ? err : new Error(String(err));
