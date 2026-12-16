@@ -74,6 +74,9 @@ export async function POST(req: NextRequest) {
       templateId: templateId || 'auto',
       imageUrl: typeof body?.imageUrl === 'string' ? body.imageUrl : undefined,
       imageDataUrl: typeof body?.imageDataUrl === 'string' ? body.imageDataUrl : undefined,
+      extraImageDataUrls: Array.isArray(body?.extraImageDataUrls)
+        ? body.extraImageDataUrls.filter((u: unknown): u is string => typeof u === 'string').slice(0, 5)
+        : undefined,
       imageRole,
       fileTextContext: typeof body?.fileTextContext === 'string' ? body.fileTextContext : undefined,
       messages: Array.isArray(body?.messages) ? body.messages : [],

@@ -573,11 +573,17 @@ Has Uploaded User Logo/Photo: ${hasUserImage} (role: ${intent.userImageRole})`;
               }
             : undefined;
 
+        const wantsPhotoBackdrop =
+          arch === 'photo_story_card' ||
+          arch === 'kinetic_quote' ||
+          (arch === 'hero_3d_title' && !hasUserImage) ||
+          (typeof b?.photoPrompt === 'string' && b.photoPrompt.trim().length > 4);
+
         const photoPrompt =
-          arch === 'photo_story_card' && typeof b?.photoPrompt === 'string' && b.photoPrompt.trim()
+          wantsPhotoBackdrop && typeof b?.photoPrompt === 'string' && b.photoPrompt.trim()
             ? b.photoPrompt.trim().slice(0, 180)
-            : arch === 'photo_story_card'
-            ? `${intent.visualDirection}, crisp cinematic photography`
+            : arch === 'photo_story_card' || arch === 'kinetic_quote'
+            ? `${intent.visualDirection}, ${headline}, crisp cinematic photography`
             : undefined;
 
         const VALID_MOVES = new Set(['push-in', 'orbit-right', 'pull-back', 'settle']);

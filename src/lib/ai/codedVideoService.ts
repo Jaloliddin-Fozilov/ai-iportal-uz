@@ -1266,11 +1266,157 @@ export async function fetchAIPhotoBuffer(
   height: number,
   seed: number
 ): Promise<{ buffer: Buffer; mime: string } | null> {
-  const polKey = (LoadBalancer.selectKey('pollinations')?.key || process.env.POLLINATIONS_API_KEY || '').trim();
-  const reqW = width >= height ? 896 : 512;
-  const reqH = height > width ? 896 : width === height ? 512 : 512;
-  const encoded = encodeURIComponent(`${imagePrompt}, high aesthetic composition, clean lighting`);
+  const reqW = width >= height ? 1024 : 768;
+  const reqH = height > width ? 1024 : width === height ? 768 : 576;
+  const cleanPrompt = imagePrompt.replace(/\s+/g, ' ').trim();
+  const fullPrompt = `${cleanPrompt}, high aesthetic composition, clean cinematic lighting`;
 
+  // 1. Optional Stock APIs (Unsplash / Pexels / Freepik) if keys are configured
+  const unsplashKey = (process.env.UNSPLASH_ACCESS_KEY || '').trim();
+  if (unsplashKey) {
+    try {
+      const orientation = width > height ? 'landscape' : height > width ? 'portrait' : 'squarish';
+      const uRes = await fetch(
+        `https://api.unsplash.com/search/photos?query=${encodeURIComponent(cleanPrompt)}&per_page=3&orientation=${orientation}`,
+        {
+          headers: { Authorization: `Client-ID ${unsplashKey}` },
+          signal: AbortSignal.timeout(6000),
+        }
+      );
+      if (uRes.ok) {
+        const uData = await uRes.json();
+        const pick = uData?.results?.[seed % Math.max(1, uData?.results?.length || 1)]?.urls?.regular;
+        if (pick) {
+          const imgRes = await fetch(pick, { signal: AbortSignal.timeout(8000) });
+          if (imgRes.ok) {
+            const arrBuf = await imgRes.arrayBuffer();
+            if (arrBuf.byteLength > 4000) {
+              return { buffer: Buffer.from(arrBuf), mime: imgRes.headers.get('content-type') || 'image/jpeg' };
+            }
+          }
+        }
+      }
+    } catch {}
+  }
+
+  const pexelsKey = (process.env.PEXELS_API_KEY || '').trim();
+  if (pexelsKey) {
+    try {
+      const orientation = width > height ? 'landscape' : height > width ? 'portrait' : 'square';
+      const pRes = await fetch(
+        `https://api.pexels.com/v1/search?query=${encodeURIComponent(cleanPrompt)}&per_page=3&orientation=${orientation}`,
+        {
+          headers: { Authorization: pexelsKey },
+          signal: AbortSignal.timeout(6000),
+        }
+      );
+      if (pRes.ok) {
+        const pData = await pRes.json();
+        const pick = pData?.photos?.[seed % Math.max(1, pData?.photos?.length || 1)]?.src?.large;
+        if (pick) {
+          const imgRes = await fetch(pick, { signal: AbortSignal.timeout(8000) });
+          if (imgRes.ok) {
+            const arrBuf = await imgRes.arrayBuffer();
+            if (arrBuf.byteLength > 4000) {
+              return { buffer: Buffer.from(arrBuf), mime: imgRes.headers.get('content-type') || 'image/jpeg' };
+            }
+          }
+        }
+      }
+    } catch {}
+  }
+
+  const freepikKey = (process.env.FREEPIK_API_KEY || '').trim();
+  if (freepikKey) {
+    try {
+      const fRes = await fetch(
+        `https://api.freepik.com/v1/resources?term=${encodeURIComponent(cleanPrompt)}&limit=3`,
+        {
+          headers: { 'x-freepik-api-key': freepikKey },
+          signal: AbortSignal.timeout(6000),
+        }
+      );
+      if (fRes.ok) {
+        const fData = await fRes.json();
+        const pick = fData?.data?.[seed % Math.max(1, fData?.data?.length || 1)]?.image?.source?.url;
+        if (pick) {
+          const imgRes = await fetch(pick, { signal: AbortSignal.timeout(8000) });
+          if (imgRes.ok) {
+            const arrBuf = await imgRes.arrayBuffer();
+            if (arrBuf.byteLength > 4000) {
+              return { buffer: Buffer.from(arrBuf), mime: imgRes.headers.get('content-type') || 'image/jpeg' };
+            }
+          }
+        }
+      }
+    } catch {}
+  }
+
+  // 2. Primary Fast AI Image: Cloudflare Workers AI (@cf/black-forest-labs/flux-1-schnell)
+  const cfAccountId = (process.env.CLOUDFLARE_ACCOUNT_ID || '').trim();
+  const cfToken = (process.env.CLOUDFLARE_API_TOKEN || '').trim();
+  if (cfAccountId && cfToken) {
+    try {
+      const cfRes = await fetch(
+        `https://api.cloudflare.com/client/v4/accounts/${cfAccountId}/ai/run/@cf/black-forest-labs/flux-1-schnell`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${cfToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ prompt: fullPrompt }),
+          signal: AbortSignal.timeout(16000),
+        }
+      );
+      if (cfRes.ok) {
+        const cfData = await cfRes.json().catch(() => ({}));
+        if (cfData?.result?.image) {
+          const buf = Buffer.from(cfData.result.image, 'base64');
+          if (buf.byteLength > 4000) {
+            return { buffer: buf, mime: 'image/jpeg' };
+          }
+        }
+      }
+    } catch {}
+  }
+
+  // 3. Secondary AI Image: SiliconFlow FLUX.1-schnell
+  const siliconflowKey = (LoadBalancer.selectKey('siliconflow')?.key || process.env.SILICONFLOW_API_KEY || '').trim();
+  if (siliconflowKey) {
+    try {
+      const sfRes = await fetch('https://api.siliconflow.com/v1/images/generations', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${siliconflowKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: 'black-forest-labs/FLUX.1-schnell',
+          prompt: fullPrompt,
+          image_size: `${reqW}x${reqH}`,
+        }),
+        signal: AbortSignal.timeout(16000),
+      });
+      if (sfRes.ok) {
+        const sfData = await sfRes.json().catch(() => ({}));
+        const sfUrl = sfData?.images?.[0]?.url || sfData?.data?.[0]?.url;
+        if (sfUrl) {
+          const imgRes = await fetch(sfUrl, { signal: AbortSignal.timeout(10000) });
+          if (imgRes.ok) {
+            const arrBuf = await imgRes.arrayBuffer();
+            if (arrBuf.byteLength > 4000) {
+              return { buffer: Buffer.from(arrBuf), mime: imgRes.headers.get('content-type') || 'image/jpeg' };
+            }
+          }
+        }
+      }
+    } catch {}
+  }
+
+  // 4. Tertiary AI Image: Pollinations Gen API & Public CDN
+  const polKey = (LoadBalancer.selectKey('pollinations')?.key || process.env.POLLINATIONS_API_KEY || '').trim();
+  const encoded = encodeURIComponent(fullPrompt);
   const candidates: { url: string; headers: Record<string, string> }[] = [];
   if (polKey) {
     candidates.push({
@@ -1287,7 +1433,7 @@ export async function fetchAIPhotoBuffer(
     try {
       const res = await fetch(c.url, {
         headers: { 'User-Agent': 'Iportal-Animation/2.0', ...c.headers },
-        signal: AbortSignal.timeout(9500),
+        signal: AbortSignal.timeout(14000),
       });
       if (!res.ok) continue;
       const ct = res.headers.get('content-type') || '';

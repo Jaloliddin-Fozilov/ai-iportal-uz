@@ -813,25 +813,46 @@ export const VideoStudioWorkspace: React.FC<{ projectId: string }> = ({ projectI
       `${selectedBeat.headline}, ${project.title}, editorial cinematic photography`;
     setAiMediaLoading('photo');
     try {
+      const reqW = project.aspectRatio === '9:16' ? 768 : project.aspectRatio === '1:1' ? 1024 : 1344;
+      const reqH = project.aspectRatio === '9:16' ? 1344 : project.aspectRatio === '1:1' ? 1024 : 768;
       const res = await fetch('/api/v1/images/generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...getStudioAuthHeaders() },
         body: JSON.stringify({
           prompt: p,
-          size:
-            project.aspectRatio === '9:16'
-              ? '768x1344'
-              : project.aspectRatio === '1:1'
-              ? '1024x1024'
-              : '1344x768',
+          width: reqW,
+          height: reqH,
         }),
       });
       const data = await res.json();
-      const url = data?.data?.[0]?.url || data?.url;
-      if (url) {
-        updateSelectedBeat({ imageDataUrl: url, archetype: 'photo_story_card', photoPrompt: p });
-        showNotice('Yangi AI rasm sahnaga joylashtirildi.');
+      const rawUrl = data?.imageUrl || data?.data?.[0]?.url || data?.url;
+      if (!rawUrl) {
+        showNotice(data?.error || 'Rasm yaratib bo‘lmadi, qayta urinib ko‘ring.');
+        return;
       }
+
+      // Fetch proxied image into data URI so canvas rendering & MP4 export are 100% instant & self-contained
+      let finalUrl = rawUrl;
+      try {
+        const imgResp = await fetch(rawUrl);
+        if (imgResp.ok) {
+          const blob = await imgResp.blob();
+          if (blob.size > 2000) {
+            finalUrl = await new Promise<string>((resolve) => {
+              const reader = new FileReader();
+              reader.onloadend = () =>
+                resolve(typeof reader.result === 'string' ? reader.result : rawUrl);
+              reader.onerror = () => resolve(rawUrl);
+              reader.readAsDataURL(blob);
+            });
+          }
+        }
+      } catch {}
+
+      updateSelectedBeat({ imageDataUrl: finalUrl, archetype: 'photo_story_card', photoPrompt: p });
+      showNotice('Yangi AI rasm sahnaga joylashtirildi.');
+    } catch {
+      showNotice('AI rasm yaratishda tarmoq xatoligi yuz berdi.');
     } finally {
       setAiMediaLoading(null);
     }

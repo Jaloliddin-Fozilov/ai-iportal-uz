@@ -171,6 +171,7 @@ export async function createStudioProjectFromPrompt(params: {
   templateId?: StudioTemplateId | 'auto';
   imageUrl?: string;
   imageDataUrl?: string;
+  extraImageDataUrls?: string[];
   imageRole?: StudioImageRole;
   fileTextContext?: string;
   messages?: unknown[];
@@ -186,6 +187,7 @@ export async function createStudioProjectFromPrompt(params: {
     templateId,
     imageUrl,
     imageDataUrl,
+    extraImageDataUrls = [],
     imageRole = 'auto',
     fileTextContext,
     messages = [],
@@ -194,6 +196,14 @@ export async function createStudioProjectFromPrompt(params: {
   } = params;
 
   const uploadedDataUrl = await resolveUserImageDataUri(imageUrl, imageDataUrl);
+  const resolvedExtraImages = (
+    await Promise.all(
+      extraImageDataUrls
+        .slice(0, 5)
+        .map((u) => resolveUserImageDataUri(undefined, u).catch(() => null))
+    )
+  ).filter((u): u is string => Boolean(u));
+
   const promptWithFile = fileTextContext
     ? `${prompt}\n\n[Attached File Reference]:\n${fileTextContext.slice(0, 2200)}`
     : prompt;
@@ -215,7 +225,12 @@ export async function createStudioProjectFromPrompt(params: {
         (imageRole === 'auto' &&
           (intent.userImageRole === 'brand_logo_hero' || intent.userImageRole === 'logo_cad_construction')))
   );
-  const treatAsScenePhoto = Boolean(uploadedDataUrl && !treatAsBrandLogo && imageRole !== 'style_reference');
+  // Unless explicitly marked as brand_logo, ALWAYS include user-uploaded images as scene photos too!
+  const userSceneImages: string[] = [
+    ...(uploadedDataUrl && imageRole !== 'brand_logo' ? [uploadedDataUrl] : []),
+    ...resolvedExtraImages,
+  ];
+  const treatAsScenePhoto = userSceneImages.length > 0;
 
   const resolvedAspect = intent.aspectRatio || aspectRatio;
   const dims = getDimensionsForAspect(resolvedAspect);
@@ -242,17 +257,30 @@ export async function createStudioProjectFromPrompt(params: {
   const resolvedVoiceStyle: StudioVoiceStyle =
     resolvedTemplate.category === 'editorial' ? 'documentary' : resolvedTemplate.category === 'social' ? 'reels' : 'promo';
 
-  // If user attached a non-logo scene/product/sample photo, showcase it cleanly inside beat 1!
-  let injectedScenePhoto = false;
+  // Distribute user-uploaded scene images across beats cleanly (prioritizing photo_story_card, then beat 1..N)
+  const userImageSlotMap = new Map<number, string>();
+  if (treatAsScenePhoto && screenplay.beats.length > 0) {
+    const preferredOrder = [
+      ...screenplay.beats.map((b, i) => ({ b, i })).filter((x) => x.b.archetype === 'photo_story_card').map((x) => x.i),
+      ...screenplay.beats.map((_, i) => i).filter((i) => i > 0 && i < screenplay.beats.length - 1),
+      0,
+      screenplay.beats.length - 1,
+    ];
+    const uniqueSlots = Array.from(new Set(preferredOrder));
+    userSceneImages.forEach((imgUri, k) => {
+      const slot = uniqueSlots[k % uniqueSlots.length];
+      if (!userImageSlotMap.has(slot)) {
+        userImageSlotMap.set(slot, imgUri);
+      }
+    });
+  }
+
   const beatsWithAssets: StudioBeat[] = await Promise.all(
     screenplay.beats.map(async (sb, idx): Promise<StudioBeat> => {
       let beatArchetype = sb.archetype;
-      let customImage: string | null = null;
-
-      if (treatAsScenePhoto && !injectedScenePhoto && (idx === 1 || sb.archetype === 'photo_story_card')) {
-        injectedScenePhoto = true;
+      const customImage: string | null = userImageSlotMap.get(idx) || null;
+      if (customImage) {
         beatArchetype = 'photo_story_card';
-        customImage = uploadedDataUrl;
       }
 
       const [photoDataUrl, ttsRes] = await Promise.all([
@@ -292,13 +320,6 @@ export async function createStudioProjectFromPrompt(params: {
       };
     })
   );
-
-  // If user uploaded a scene image and none of the beats matched idx===1 (e.g. 1-beat edge), ensure beat 0 gets it
-  if (treatAsScenePhoto && !injectedScenePhoto && beatsWithAssets.length > 0) {
-    const targetIdx = Math.min(1, beatsWithAssets.length - 1);
-    beatsWithAssets[targetIdx].archetype = 'photo_story_card';
-    beatsWithAssets[targetIdx].imageDataUrl = uploadedDataUrl;
-  }
 
   const now = Date.now();
   const projectId = existingProjectId || `stu-${now}-${Math.random().toString(16).slice(2, 8)}`;

@@ -98,7 +98,7 @@ export default function StudioHomePage() {
   const [selectedTemplateId, setSelectedTemplateId] = useState<StudioTemplateId | 'auto'>('auto');
   const [durationSec, setDurationSec] = useState<number>(18);
   const [withAudio, setWithAudio] = useState<boolean>(true);
-  const [attachedFile, setAttachedFile] = useState<ParsedStudioFile | null>(null);
+  const [attachedFiles, setAttachedFiles] = useState<ParsedStudioFile[]>([]);
   const [imageRole, setImageRole] = useState<StudioImageRole>('auto');
   const [creating, setCreating] = useState(false);
   const [creatingBlank, setCreatingBlank] = useState(false);
@@ -120,12 +120,16 @@ export default function StudioHomePage() {
   }, [loadProjects]);
 
   const handleIncomingFiles = async (files: FileList | File[]) => {
-    const first = files[0];
-    if (!first) return;
+    const arr = Array.from(files).slice(0, 6);
+    if (!arr.length) return;
     try {
-      const parsed = await readBrowserFileForStudio(first);
-      if (parsed) {
-        setAttachedFile(parsed);
+      const parsedList: ParsedStudioFile[] = [];
+      for (const f of arr) {
+        const parsed = await readBrowserFileForStudio(f);
+        if (parsed) parsedList.push(parsed);
+      }
+      if (parsedList.length) {
+        setAttachedFiles((prev) => [...prev, ...parsedList].slice(0, 6));
         setError(null);
       }
     } catch (err: unknown) {
@@ -143,9 +147,16 @@ export default function StudioHomePage() {
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if ((!prompt.trim() && !attachedFile) || creating || creatingBlank) return;
+    if ((!prompt.trim() && attachedFiles.length === 0) || creating || creatingBlank) return;
     setCreating(true);
     setError(null);
+    const attachedImages = attachedFiles
+      .filter((f) => f.kind === 'image' && f.dataUrl)
+      .map((f) => f.dataUrl as string);
+    const attachedText = attachedFiles
+      .filter((f) => f.kind === 'text' && f.textContent)
+      .map((f) => f.textContent as string)
+      .join('\n\n');
     try {
       const res = await fetch('/api/v1/videos/studio', {
         method: 'POST',
@@ -156,13 +167,14 @@ export default function StudioHomePage() {
         body: JSON.stringify({
           prompt:
             prompt.trim() ||
-            `Yuklangan "${attachedFile?.name || 'fayl'}" asosida professional video tayyorla`,
+            `Yuklangan "${attachedFiles[0]?.name || 'rasm'}" asosida professional video tayyorla`,
           aspectRatio,
           duration: durationSec,
           templateId: selectedTemplateId,
-          imageDataUrl: attachedFile?.kind === 'image' ? attachedFile.dataUrl : undefined,
+          imageDataUrl: attachedImages[0],
+          extraImageDataUrls: attachedImages.slice(1),
           imageRole,
-          fileTextContext: attachedFile?.kind === 'text' ? attachedFile.textContent : undefined,
+          fileTextContext: attachedText || undefined,
           withAudio,
           clientTts: withAudio,
         }),
@@ -282,56 +294,63 @@ export default function StudioHomePage() {
               isDragging ? 'border-emerald-400 bg-emerald-950/15' : 'border-[#232836]'
             }`}
           >
-            {attachedFile && (
-              <div className="flex flex-wrap items-center justify-between gap-3 bg-[#0d1016] border border-[#262c3b] rounded-xl p-2.5">
-                <div className="flex items-center gap-3 min-w-0">
-                  {attachedFile.kind === 'image' && attachedFile.dataUrl ? (
-                    <img
-                      src={attachedFile.dataUrl}
-                      alt={attachedFile.name}
-                      className="w-11 h-11 rounded-lg object-cover border border-white/10 shrink-0"
-                    />
-                  ) : (
-                    <div className="w-11 h-11 rounded-lg bg-[#1a1f2c] flex items-center justify-center shrink-0">
-                      <FileText className="w-5 h-5 text-emerald-400" />
+            {attachedFiles.length > 0 && (
+              <div className="space-y-2 bg-[#0d1016] border border-[#262c3b] rounded-xl p-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  {attachedFiles.map((f, fi) => (
+                    <div
+                      key={`${f.name}-${fi}`}
+                      className="flex items-center gap-2 bg-[#141822] border border-[#283042] rounded-lg p-1.5 pr-2"
+                    >
+                      {f.kind === 'image' && f.dataUrl ? (
+                        <img
+                          src={f.dataUrl}
+                          alt={f.name}
+                          className="w-9 h-9 rounded object-cover border border-white/10 shrink-0"
+                        />
+                      ) : (
+                        <div className="w-9 h-9 rounded bg-[#1a1f2c] flex items-center justify-center shrink-0">
+                          <FileText className="w-4 h-4 text-emerald-400" />
+                        </div>
+                      )}
+                      <span className="text-[11px] font-medium text-white max-w-[120px] truncate">{f.name}</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setAttachedFiles((prev) => prev.filter((_, idx) => idx !== fi))
+                        }
+                        className="text-slate-500 hover:text-rose-400 cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
                     </div>
-                  )}
-                  <div className="min-w-0">
-                    <p className="text-xs font-semibold text-white truncate">{attachedFile.name}</p>
-                    {attachedFile.kind === 'image' && (
-                      <div className="flex flex-wrap items-center gap-1 mt-1">
-                        {(
-                          [
-                            { id: 'auto', label: 'Avto' },
-                            { id: 'scene_photo', label: 'Sahna rasmi' },
-                            { id: 'brand_logo', label: 'Brend logotipi' },
-                            { id: 'style_reference', label: 'Uslub namunasi' },
-                          ] as { id: StudioImageRole; label: string }[]
-                        ).map((r) => (
-                          <button
-                            key={r.id}
-                            type="button"
-                            onClick={() => setImageRole(r.id)}
-                            className={`px-2 py-0.5 rounded text-[10px] font-semibold cursor-pointer ${
-                              imageRole === r.id
-                                ? 'bg-emerald-500 text-slate-950'
-                                : 'bg-[#1a1f2b] text-slate-400 hover:text-white'
-                            }`}
-                          >
-                            {r.label}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
+                  ))}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setAttachedFile(null)}
-                  className="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+                {attachedFiles.some((f) => f.kind === 'image') && (
+                  <div className="flex flex-wrap items-center gap-1">
+                    {(
+                      [
+                        { id: 'auto', label: 'Avto (Sahna + Logo)' },
+                        { id: 'scene_photo', label: 'Sahna rasmi' },
+                        { id: 'brand_logo', label: 'Brend logotipi' },
+                        { id: 'style_reference', label: 'Uslub namunasi' },
+                      ] as { id: StudioImageRole; label: string }[]
+                    ).map((r) => (
+                      <button
+                        key={r.id}
+                        type="button"
+                        onClick={() => setImageRole(r.id)}
+                        className={`px-2 py-0.5 rounded text-[10px] font-semibold cursor-pointer ${
+                          imageRole === r.id
+                            ? 'bg-emerald-500 text-slate-950'
+                            : 'bg-[#1a1f2b] text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        {r.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
 
@@ -417,9 +436,10 @@ export default function StudioHomePage() {
                 {/* File Attach */}
                 <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#161922] hover:bg-[#1e2330] border border-[#252a38] text-[11px] font-semibold text-slate-300 cursor-pointer">
                   <Paperclip className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>Fayl</span>
+                  <span>Rasm / Fayl</span>
                   <input
                     type="file"
+                    multiple
                     accept="image/*,.txt,.md,.srt,.json"
                     className="hidden"
                     onChange={(e) => {
@@ -432,7 +452,7 @@ export default function StudioHomePage() {
 
               <button
                 type="submit"
-                disabled={creating || creatingBlank || (!prompt.trim() && !attachedFile)}
+                disabled={creating || creatingBlank || (!prompt.trim() && attachedFiles.length === 0)}
                 className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-slate-950 font-bold text-xs shadow-lg shadow-emerald-500/15 cursor-pointer"
               >
                 {creating ? (
