@@ -52,6 +52,8 @@ interface StudioInspectorProps {
   onUpdateBeat: (patch: Partial<StudioBeat>) => void;
   onRegenerateTts: (beatIdx: number) => void;
   onRegenerateAllTts: () => void;
+  ttsMode?: 'device' | 'server';
+  onChangeTtsMode?: (mode: 'device' | 'server') => void;
   ttsLoadingBeatId: string | null;
   batchTtsLoading: boolean;
   onUploadFile: (e: React.ChangeEvent<HTMLInputElement>, target: 'beat' | 'brand_logo') => void;
@@ -109,6 +111,8 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
   onUpdateBeat,
   onRegenerateTts,
   onRegenerateAllTts,
+  ttsMode = 'device',
+  onChangeTtsMode,
   ttsLoadingBeatId,
   batchTtsLoading,
   onUploadFile,
@@ -953,9 +957,36 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                   <span>Diktor ovozi</span>
                 </div>
                 <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-                  Gapiring v2
+                  {ttsMode === 'device' ? 'Qurilma WASM' : 'Server C'}
                 </span>
               </div>
+
+              {onChangeTtsMode && project.language === 'uz' && (
+                <div className="grid grid-cols-2 gap-1 bg-[#0b0e14] p-0.5 rounded-lg border border-[#232836]">
+                  <button
+                    type="button"
+                    onClick={() => onChangeTtsMode('device')}
+                    className={`py-1 rounded-md text-[10px] font-bold cursor-pointer transition-colors ${
+                      ttsMode === 'device'
+                        ? 'bg-emerald-500 text-slate-950'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    Qurilmada (Lokal)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onChangeTtsMode('server')}
+                    className={`py-1 rounded-md text-[10px] font-bold cursor-pointer transition-colors ${
+                      ttsMode === 'server'
+                        ? 'bg-[#222838] text-white'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    Server (Zaxira)
+                  </button>
+                </div>
+              )}
 
               <div className="grid grid-cols-3 gap-1">
                 {(

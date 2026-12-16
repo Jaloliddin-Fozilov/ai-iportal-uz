@@ -36,6 +36,11 @@ import {
 import { StudioCanvasCompositor } from '@/lib/studio/clientRenderer';
 import { StudioAudioPreviewEngine } from '@/lib/studio/clientAudioPreview';
 import {
+  isClientGapiringSupported,
+  synthesizeProjectVoicesOnDevice,
+  synthesizeUzbekSpeechOnDevice,
+} from '@/lib/studio/clientGapiringTts';
+import {
   extractFilesFromClipboard,
   getStudioAuthHeaders,
   readBrowserFileForStudio,
@@ -158,7 +163,10 @@ export const VideoStudioWorkspace: React.FC<{ projectId: string }> = ({ projectI
   // Media & TTS Loading States
   const [ttsLoadingBeatId, setTtsLoadingBeatId] = useState<string | null>(null);
   const [batchTtsLoading, setBatchTtsLoading] = useState(false);
+  const [ttsMode, setTtsMode] = useState<'device' | 'server'>('device');
+  const [clientTtsStatus, setClientTtsStatus] = useState<{ pct: number; stage: string } | null>(null);
   const [aiMediaLoading, setAiMediaLoading] = useState<string | null>(null);
+  const autoTtsTriggeredRef = useRef(false);
 
   // Left Dock AI Director Chat
   const [assistInput, setAssistInput] = useState('');
@@ -629,6 +637,38 @@ export const VideoStudioWorkspace: React.FC<{ projectId: string }> = ({ projectI
     if (!beat || !beat.narration.trim()) return;
     setTtsLoadingBeatId(beat.id);
     try {
+      // Try 100% local user-device Gapiring WASM TTS first for Uzbek!
+      if (ttsMode === 'device' && project.language === 'uz' && isClientGapiringSupported()) {
+        try {
+          setClientTtsStatus({ pct: 10, stage: `Sahna #${beatIdx + 1} ovozi qurilmada yaratilmoqda...` });
+          const localRes = await synthesizeUzbekSpeechOnDevice({
+            text: beat.narration,
+            gender: project.voiceGender,
+            style: project.voiceStyle || 'reels',
+            onModelProgress: (pct, stage) => setClientTtsStatus({ pct, stage }),
+          });
+          updateProject((prev) => ({
+            ...prev,
+            beats: prev.beats.map((b) =>
+              b.id === beat.id
+                ? {
+                    ...b,
+                    audioDataUrl: localRes.audioDataUrl,
+                    audioDurationSec: localRes.audioDurationSec,
+                    durationSec: Math.max(b.durationSec, localRes.audioDurationSec),
+                  }
+                : b
+            ),
+          }));
+          showNotice(`Sahna #${beatIdx + 1} ovozi qurilmangizda yaratildi.`);
+          return;
+        } catch (localErr) {
+          console.warn('[StudioClientTTS] Beat fallback to server:', localErr);
+        } finally {
+          setClientTtsStatus(null);
+        }
+      }
+
       const res = await fetch(`/api/v1/videos/studio/${project.id}/tts`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...getStudioAuthHeaders() },
@@ -659,47 +699,85 @@ export const VideoStudioWorkspace: React.FC<{ projectId: string }> = ({ projectI
       }
     } finally {
       setTtsLoadingBeatId(null);
+      setClientTtsStatus(null);
     }
   };
 
-  const handleRegenerateAllTts = async () => {
-    if (!project || batchTtsLoading) return;
-    setBatchTtsLoading(true);
-    try {
-      const updatedBeats = await Promise.all(
-        project.beats.map(async (b) => {
-          if (!b.narration.trim()) return b;
+  const handleRegenerateAllTts = useCallback(
+    async (forceAll = true) => {
+      if (!project || batchTtsLoading) return;
+      setBatchTtsLoading(true);
+      try {
+        // User-device Gapiring WASM TTS for Uzbek!
+        if (ttsMode === 'device' && project.language === 'uz' && isClientGapiringSupported()) {
           try {
-            const res = await fetch(`/api/v1/videos/studio/${project.id}/tts`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json', ...getStudioAuthHeaders() },
-              body: JSON.stringify({
-                beatId: b.id,
-                text: b.narration,
-                language: project.language,
-                voiceGender: project.voiceGender,
-                voiceStyle: project.voiceStyle || 'reels',
-              }),
+            const updatedProj = await synthesizeProjectVoicesOnDevice({
+              project,
+              forceAll,
+              onProgress: (pct, stage) => setClientTtsStatus({ pct, stage }),
             });
-            const data = await res.json();
-            if (data.success && data.audioDataUrl) {
-              return {
-                ...b,
-                audioDataUrl: data.audioDataUrl,
-                audioDurationSec: data.audioDurationSec,
-                durationSec: Math.max(b.durationSec, data.audioDurationSec || b.durationSec),
-              };
-            }
-          } catch {}
-          return b;
-        })
-      );
-      updateProject((prev) => ({ ...prev, beats: updatedBeats }));
-      showNotice('Barcha sahnalar diktor ovozi yangilandi.');
-    } finally {
-      setBatchTtsLoading(false);
-    }
-  };
+            updateProject((prev) => ({ ...prev, beats: updatedProj.beats }));
+            showNotice('Barcha sahnalar ovozi qurilmangizda tayyorlandi.');
+            return;
+          } catch (localErr) {
+            console.warn('[StudioClientTTS] Batch fallback to server:', localErr);
+          } finally {
+            setClientTtsStatus(null);
+          }
+        }
+
+        const updatedBeats = await Promise.all(
+          project.beats.map(async (b) => {
+            if (!b.narration.trim() || (!forceAll && b.audioDataUrl)) return b;
+            try {
+              const res = await fetch(`/api/v1/videos/studio/${project.id}/tts`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', ...getStudioAuthHeaders() },
+                body: JSON.stringify({
+                  beatId: b.id,
+                  text: b.narration,
+                  language: project.language,
+                  voiceGender: project.voiceGender,
+                  voiceStyle: project.voiceStyle || 'reels',
+                }),
+              });
+              const data = await res.json();
+              if (data.success && data.audioDataUrl) {
+                return {
+                  ...b,
+                  audioDataUrl: data.audioDataUrl,
+                  audioDurationSec: data.audioDurationSec,
+                  durationSec: Math.max(b.durationSec, data.audioDurationSec || b.durationSec),
+                };
+              }
+            } catch {}
+            return b;
+          })
+        );
+        updateProject((prev) => ({ ...prev, beats: updatedBeats }));
+        showNotice('Barcha sahnalar diktor ovozi yangilandi.');
+      } finally {
+        setBatchTtsLoading(false);
+        setClientTtsStatus(null);
+      }
+    },
+    [project, batchTtsLoading, ttsMode, updateProject, showNotice]
+  );
+
+  // Auto-run client-side TTS when opened from Studio Hub with ?autoTts=1
+  useEffect(() => {
+    if (!project || autoTtsTriggeredRef.current) return;
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('autoTts') !== '1') return;
+    const hasMissing = project.beats.some((b) => b.narration.trim() && !b.audioDataUrl);
+    if (!hasMissing) return;
+    autoTtsTriggeredRef.current = true;
+    const url = new URL(window.location.href);
+    url.searchParams.delete('autoTts');
+    window.history.replaceState({}, '', url.toString());
+    handleRegenerateAllTts(false);
+  }, [project, handleRegenerateAllTts]);
 
   const handleUploadFile = async (
     e: React.ChangeEvent<HTMLInputElement>,
@@ -1029,8 +1107,22 @@ export const VideoStudioWorkspace: React.FC<{ projectId: string }> = ({ projectI
 
       {/* Main 3-Pane NLE Workspace */}
       <div className="flex-1 min-h-0 flex overflow-hidden relative">
-        {/* Toast Notice */}
-        {notice && (
+        {/* Toast Notice & Live Device TTS Progress */}
+        {clientTtsStatus && (
+          <div className="absolute top-3 left-1/2 -translate-x-1/2 z-40 w-[90%] max-w-md px-3.5 py-2 rounded-xl bg-[#131922]/95 border border-emerald-500/45 shadow-2xl space-y-1.5">
+            <div className="flex items-center justify-between text-[11px] font-semibold">
+              <span className="text-emerald-300 truncate">{clientTtsStatus.stage}</span>
+              <span className="font-mono tabular-nums text-white ml-2">{clientTtsStatus.pct}%</span>
+            </div>
+            <div className="h-1 w-full bg-[#1e2533] rounded-full overflow-hidden">
+              <div
+                className="h-full bg-emerald-400 transition-all duration-150"
+                style={{ width: `${clientTtsStatus.pct}%` }}
+              />
+            </div>
+          </div>
+        )}
+        {!clientTtsStatus && notice && (
           <div className="absolute top-3 left-1/2 -translate-x-1/2 z-40 px-3.5 py-1.5 rounded-xl bg-[#192229] border border-emerald-500/40 text-xs font-medium text-emerald-300 shadow-2xl">
             {notice}
           </div>
@@ -1216,7 +1308,9 @@ export const VideoStudioWorkspace: React.FC<{ projectId: string }> = ({ projectI
             onUpdateProject={updateProject}
             onUpdateBeat={updateSelectedBeat}
             onRegenerateTts={handleRegenerateTtsForBeat}
-            onRegenerateAllTts={handleRegenerateAllTts}
+            onRegenerateAllTts={() => handleRegenerateAllTts(true)}
+            ttsMode={ttsMode}
+            onChangeTtsMode={setTtsMode}
             ttsLoadingBeatId={ttsLoadingBeatId}
             batchTtsLoading={batchTtsLoading}
             onUploadFile={handleUploadFile}

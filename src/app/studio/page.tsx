@@ -164,11 +164,12 @@ export default function StudioHomePage() {
           imageRole,
           fileTextContext: attachedFile?.kind === 'text' ? attachedFile.textContent : undefined,
           withAudio,
+          clientTts: withAudio,
         }),
       });
       const data = await res.json();
       if (!res.ok || !data.projectId) throw new Error(data.error || 'Loyiha tuzib bo‘lmadi.');
-      router.push(`/studio/${data.projectId}`);
+      router.push(withAudio ? `/studio/${data.projectId}?autoTts=1` : `/studio/${data.projectId}`);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Xatolik yuz berdi.');
       setCreating(false);

@@ -38,6 +38,10 @@ import { ChatAttachment } from '@/lib/core/types';
 import { addImageToGallery, addVideoToGallery } from '@/lib/storage/clientGalleryStore';
 import { saveClientVideoBlob } from '@/lib/storage/clientVideoBlobStore';
 import { exportStudioProjectToMp4 } from '@/lib/studio/clientMp4Exporter';
+import {
+  isClientGapiringSupported,
+  synthesizeProjectVoicesOnDevice,
+} from '@/lib/studio/clientGapiringTts';
 import { getStudioAuthHeaders } from '@/lib/studio/clientMediaHelper';
 import { getStudioTemplate, type StudioTemplateId } from '@/lib/studio/templates';
 
@@ -289,10 +293,11 @@ export const ChatInterface: React.FC = () => {
         }
       };
 
-      // User-device Client GPU video generation directly inside Chat!
-      // Server only drafts AI screenplay, beats, photos & TTS narration — video encoding happens 100% on user's device.
+      // User-device Client GPU video + Client WASM TTS generation directly inside Chat!
+      // Server only drafts AI screenplay & photos — BOTH voiceover synthesis AND MP4 encoding happen on user's device.
       if (videoMode !== 'ai-cinema') {
-        setTargetProgress(8, 'AI ssenariy, 3D sahnalar va diktor ovozi tayyorlanmoqda...');
+        setTargetProgress(8, 'AI ssenariy va 3D sahnalar tayyorlanmoqda...');
+        const useClientTts = isClientGapiringSupported();
 
         const studioRes = await fetch('/api/v1/videos/studio', {
           method: 'POST',
@@ -305,6 +310,7 @@ export const ChatInterface: React.FC = () => {
             templateId: videoTemplateId,
             messages: contextMessages,
             withAudio: true,
+            clientTts: useClientTts,
           }),
         });
         const studioData = await studioRes.json();
@@ -312,15 +318,94 @@ export const ChatInterface: React.FC = () => {
           throw new Error(studioData.error || 'Video loyihasini tuzib bo‘lmadi.');
         }
 
-        const proj = studioData.project;
-        setTargetProgress(24, 'Qurilmangiz GPU’sida video render boshlanmoqda...');
+        let proj = studioData.project;
+        if (useClientTts) {
+          try {
+            if (proj.language === 'uz') {
+              setTargetProgress(18, 'Qurilmangizda o‘zbekcha diktor ovozi tayyorlanmoqda...');
+              proj = await synthesizeProjectVoicesOnDevice({
+                project: proj,
+                onProgress: (pct, stage) => {
+                  const mapped = 18 + Math.round(pct * 0.34);
+                  setTargetProgress(mapped, stage);
+                },
+              });
+            } else {
+              // Non-Uzbek fallback to server TTS per beat
+              setTargetProgress(22, 'Diktor ovozi tayyorlanmoqda...');
+              const beatsWithServerTts = await Promise.all(
+                (proj.beats || []).map(async (b: any) => {
+                  if (!b.narration?.trim() || b.audioDataUrl) return b;
+                  try {
+                    const tRes = await fetch(`/api/v1/videos/studio/${studioData.projectId}/tts`, {
+                      method: 'POST',
+                      headers: tokenHeaders,
+                      body: JSON.stringify({
+                        beatId: b.id,
+                        text: b.narration,
+                        language: proj.language,
+                        voiceGender: proj.voiceGender,
+                        voiceStyle: proj.voiceStyle || 'reels',
+                      }),
+                    });
+                    const td = await tRes.json();
+                    if (td.success && td.audioDataUrl) {
+                      return {
+                        ...b,
+                        audioDataUrl: td.audioDataUrl,
+                        audioDurationSec: td.audioDurationSec,
+                        durationSec: Math.max(b.durationSec, td.audioDurationSec || b.durationSec),
+                      };
+                    }
+                  } catch {}
+                  return b;
+                })
+              );
+              proj = { ...proj, beats: beatsWithServerTts };
+            }
+          } catch (clientTtsErr) {
+            console.warn('[ChatClientTTS] Falling back to server Gapiring C TTS:', clientTtsErr);
+            setTargetProgress(30, 'Zaxira server ovozi ulanmoqda...');
+            const beatsWithServerTts = await Promise.all(
+              (proj.beats || []).map(async (b: any) => {
+                if (!b.narration?.trim() || b.audioDataUrl) return b;
+                try {
+                  const tRes = await fetch(`/api/v1/videos/studio/${studioData.projectId}/tts`, {
+                    method: 'POST',
+                    headers: tokenHeaders,
+                    body: JSON.stringify({
+                      beatId: b.id,
+                      text: b.narration,
+                      language: proj.language,
+                      voiceGender: proj.voiceGender,
+                      voiceStyle: proj.voiceStyle || 'reels',
+                    }),
+                  });
+                  const td = await tRes.json();
+                  if (td.success && td.audioDataUrl) {
+                    return {
+                      ...b,
+                      audioDataUrl: td.audioDataUrl,
+                      audioDurationSec: td.audioDurationSec,
+                      durationSec: Math.max(b.durationSec, td.audioDurationSec || b.durationSec),
+                    };
+                  }
+                } catch {}
+                return b;
+              })
+            );
+            proj = { ...proj, beats: beatsWithServerTts };
+          }
+        }
+
+        setTargetProgress(54, 'Qurilmangiz GPU’sida video render boshlanmoqda...');
 
         const exported = await exportStudioProjectToMp4({
           project: proj,
           fps: 30,
           quality: 'hd',
           onProgress: (pct, stage) => {
-            const mapped = 24 + Math.round(pct * 0.72);
+            const mapped = 54 + Math.round(pct * 0.42);
             setTargetProgress(mapped, stage);
           },
         });

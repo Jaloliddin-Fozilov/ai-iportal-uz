@@ -64,12 +64,13 @@ export async function POST(req: NextRequest) {
         ? body.imageRole
         : 'auto';
 
+    const clientTts = body?.clientTts === true;
     const project = await createStudioProjectFromPrompt({
       ownerId,
       prompt,
       aspectRatio: aspect,
       durationSec: typeof body?.duration === 'number' ? body.duration : undefined,
-      withAudio: body?.withAudio !== false,
+      withAudio: clientTts ? false : body?.withAudio !== false,
       templateId: templateId || 'auto',
       imageUrl: typeof body?.imageUrl === 'string' ? body.imageUrl : undefined,
       imageDataUrl: typeof body?.imageDataUrl === 'string' ? body.imageDataUrl : undefined,
