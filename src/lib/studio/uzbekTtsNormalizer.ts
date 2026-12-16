@@ -173,8 +173,10 @@ export function normalizeUzbekTextForTts(input: string): string {
   // Remaining standalone numbers (integers, decimals, thousand-separated)
   text = text.replace(/\b\d+(?:[.,]\d+)*\b/g, (m) => decimalStringToUzbek(m));
 
-  // Separate intra-word Uzbek hyphens (e.g. rang-barang -> rang barang) so neural TTS doesn't pause/glitch
-  text = text.replace(/([a-zA-Z'ʻʼ]+)-([a-zA-Z'ʻʼ]+)/g, '$1 $2');
+  // Separate ALL intra-word hyphens/dashes (e.g. rang-barang, o'z-o'zidan, non-breaking hyphen) -> space
+  // Run twice so chained hyphens like "bir-ikki-uch" are all separated cleanly
+  const dashRe = /([\p{L}'])[\u2010-\u2015\u2212\uFE58\uFE63\uFF0D-]+([\p{L}'])/gu;
+  text = text.replace(dashRe, '$1 $2').replace(dashRe, '$1 $2');
 
   // Symbols -> spoken Uzbek or clean pauses
   text = text
@@ -182,15 +184,33 @@ export function normalizeUzbekTextForTts(input: string): string {
     .replace(/\$/g, ' dollar ')
     .replace(/€/g, ' yevro ')
     .replace(/₽/g, ' rubl ')
+    .replace(/£/g, ' funt ')
     .replace(/&/g, ' va ')
+    .replace(/±/g, ' plyus minus ')
+    .replace(/≈/g, ' taxminan ')
+    .replace(/≠/g, ' teng emas ')
+    .replace(/≤/g, ' kichik yoki teng ')
+    .replace(/≥/g, ' katta yoki teng ')
     .replace(/=/g, ' teng ')
-    .replace(/\s*(?:→|=>|->)\s*/g, ', ')
-    .replace(/\//g, ', ')
-    .replace(/[•▪◦●■□★☆✓✔✕✖✗⚡🔥🚀💡🎯✨💎🎬🎵🎧🔊🎙️]/g, ' ')
-    .replace(/[*_~^|<>@#]/g, ' ');
+    .replace(/×/g, " ko'paytiruv ")
+    .replace(/÷/g, " bo'luv ")
+    .replace(/№/g, ' raqam ')
+    .replace(/\+/g, ' plyus ')
+    .replace(/…/g, '.')
+    .replace(/[:;]/g, ', ')
+    .replace(/\s*(?:→|=>|->|↔|←)\s*/g, ', ')
+    .replace(/\s*[\u2010-\u2015\u2212\uFE58\uFE63\uFF0D-]+\s*/g, ', ')
+    .replace(/[/\\|]/g, ', ')
+    // Strict whitelist: strip all remaining emojis, brackets, quotes, math/decorative symbols
+    .replace(/[^\p{L}\d\s'.,!?_]/gu, ' ');
 
   // Clean whitespace and punctuation spacing
-  text = text.replace(/\s+([,.!?])/g, '$1').replace(/\s+/g, ' ').trim();
+  text = text
+    .replace(/,(\s*,)+/g, ',')
+    .replace(/\s+([,.!?])/g, '$1')
+    .replace(/^[,.\s]+/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
 
   // Restore preserved Gapiring tags
   text = text.replace(/__GAP_TAG_(\d+)__/g, (_, idx) => tags[Number(idx)] || '');
