@@ -541,9 +541,10 @@ class ClientGapiringEngine {
     style: StudioVoiceStyle;
   }): Promise<{ samples: Float32Array; sampleRate: number; durationSec: number }> {
     const { text, gender, style } = params;
+    const normalizedText = normalizeUzbekTextForTts(text);
     const voiceCode = gender === 'female' ? 'f1' : 'm1';
     const tags = tagsForVoiceStyle(style);
-    const pieces = splitText(text, 160, 240);
+    const pieces = splitText(normalizedText, 160, 240);
     const m = this.meta;
     const chunks: Float32Array[] = [];
     const pauseSamples = new Float32Array(Math.round(0.14 * m.sample_rate));
@@ -792,6 +793,49 @@ function encodeWavBase64DataUrl(samples: Float32Array, sampleRate: number): stri
   return `data:audio/wav;base64,${btoa(binary)}`;
 }
 
+function compressExcessiveSilences(samples: Float32Array, sampleRate: number): Float32Array {
+  const win = Math.max(120, Math.round(sampleRate * 0.02));
+  const maxSilentWins = 14; // ~0.28s
+  const keepSilentWins = 7; // ~0.14s
+  const thresh = 0.008;
+
+  const totalWins = Math.floor(samples.length / win);
+  if (totalWins <= maxSilentWins) return samples;
+
+  const keepFlags = new Uint8Array(totalWins);
+  let silentRun = 0;
+  for (let w = 0; w < totalWins; w++) {
+    const start = w * win;
+    let peak = 0;
+    for (let i = start; i < start + win; i++) {
+      const a = Math.abs(samples[i]);
+      if (a > peak) peak = a;
+    }
+    if (peak < thresh) {
+      silentRun++;
+      keepFlags[w] = silentRun <= keepSilentWins ? 1 : 0;
+    } else {
+      silentRun = 0;
+      keepFlags[w] = 1;
+    }
+  }
+
+  let keptWins = 0;
+  for (let w = 0; w < totalWins; w++) if (keepFlags[w]) keptWins++;
+  if (keptWins === totalWins) return samples;
+
+  const rem = samples.length - totalWins * win;
+  const out = new Float32Array(keptWins * win + rem);
+  let outPos = 0;
+  for (let w = 0; w < totalWins; w++) {
+    if (!keepFlags[w]) continue;
+    out.set(samples.subarray(w * win, (w + 1) * win), outPos);
+    outPos += win;
+  }
+  if (rem > 0) out.set(samples.subarray(totalWins * win), outPos);
+  return out;
+}
+
 /** Synthesize a single Uzbek narration line 100% locally in user's browser */
 export async function synthesizeUzbekSpeechOnDevice(params: {
   text: string;
@@ -805,9 +849,11 @@ export async function synthesizeUzbekSpeechOnDevice(params: {
     gender: params.gender === 'female' ? 'female' : 'male',
     style: params.style || 'reels',
   });
-  const mastered = await masterVoiceInBrowser(res.samples, res.sampleRate);
+  const tightened = compressExcessiveSilences(res.samples, res.sampleRate);
+  const mastered = await masterVoiceInBrowser(tightened, res.sampleRate);
   const audioDataUrl = encodeWavBase64DataUrl(mastered, res.sampleRate);
-  return { audioDataUrl, audioDurationSec: res.durationSec };
+  const actualDur = Number(Math.max(1.2, mastered.length / res.sampleRate + 0.12).toFixed(2));
+  return { audioDataUrl, audioDurationSec: actualDur };
 }
 
 /** Synthesize all missing Uzbek beat voices of a StudioProject directly on user's device */

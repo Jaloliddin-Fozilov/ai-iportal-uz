@@ -88,9 +88,14 @@ function decimalStringToUzbek(raw: string): string {
 export function normalizeUzbekTextForTts(input: string): string {
   if (!input) return '';
 
+  // Strip invisible zero-width / formatting chars and normalize all Unicode spaces to ASCII space
+  let text = input
+    .replace(/[\u200B-\u200F\u202A-\u202E\u2060\uFEFF\u00AD]/g, '')
+    .replace(/[\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\t\r\n]+/g, ' ');
+
   // Preserve Gapiring event tags like [pause], [laugh], [breath], [sigh]
   const tags: string[] = [];
-  let text = input.replace(/\[(laugh|pause|breath|sigh)\]/g, (m) => {
+  text = text.replace(/\[(laugh|pause|breath|sigh)\]/g, (m) => {
     const idx = tags.length;
     tags.push(m);
     return ` __GAP_TAG_${idx}__ `;
@@ -167,6 +172,9 @@ export function normalizeUzbekTextForTts(input: string): string {
 
   // Remaining standalone numbers (integers, decimals, thousand-separated)
   text = text.replace(/\b\d+(?:[.,]\d+)*\b/g, (m) => decimalStringToUzbek(m));
+
+  // Separate intra-word Uzbek hyphens (e.g. rang-barang -> rang barang) so neural TTS doesn't pause/glitch
+  text = text.replace(/([a-zA-Z'ʻʼ]+)-([a-zA-Z'ʻʼ]+)/g, '$1 $2');
 
   // Symbols -> spoken Uzbek or clean pauses
   text = text

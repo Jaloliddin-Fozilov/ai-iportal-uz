@@ -1995,30 +1995,193 @@ export class StudioCanvasCompositor {
     isVert: boolean,
     vScale: number
   ) {
-    const words = (beat.narration || '').trim().split(/\s+/).filter(Boolean);
-    if (!words.length) return;
+    if (beat.hideCaption) return;
+    const rawWords = (beat.narration || '').trim().split(/\s+/).filter(Boolean);
+    if (!rawWords.length) return;
 
+    const words = project.captionUppercase ? rawWords.map((w) => w.toUpperCase()) : rawWords;
     const style = project.captionStyle || 'karaoke-pill';
+    const scale = Math.max(0.7, Math.min(1.45, project.captionScale ?? 1));
+    const accent = project.captionColor || project.palette.accent || '#facc15';
+    const pos = project.captionPosition || 'bottom';
+    const activeIdx = Math.min(words.length - 1, Math.floor(beatProg * words.length));
+
+    const resolveBlockY = (blockH: number): number => {
+      if (pos === 'top') return isVert ? H * 0.11 : H * 0.08;
+      if (pos === 'center') return (H - blockH) / 2;
+      return H - (isVert ? H * 0.062 : H * 0.04) - blockH;
+    };
+
     if (style === 'minimal-subtitle') {
       const text = words.join(' ');
-      const fontSize = Math.round((isVert ? 20 : 21) * vScale);
+      const fontSize = Math.round((isVert ? 20 : 21) * vScale * scale);
       ctx.font = `600 ${fontSize}px "Inter", system-ui, sans-serif`;
       const maxBoxW = W * 0.84;
       const lines = wrapTextLines(ctx, text, maxBoxW - 36 * vScale, 2);
       const boxH = lines.length * (fontSize * 1.35) + 18 * vScale;
       const boxW = Math.min(maxBoxW, Math.max(220 * vScale, ...lines.map((l) => ctx.measureText(l).width + 44 * vScale)));
       const bx = (W - boxW) / 2;
-      const by = H - (isVert ? H * 0.062 : H * 0.04) - boxH;
+      const by = resolveBlockY(boxH);
       this.drawFrostedCard(ctx, bx, by, boxW, boxH, 12 * vScale, 'rgba(255,255,255,0.1)', 'rgba(6,10,18,0.72)');
       ctx.fillStyle = '#f8fafc';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      lines.forEach((ln, li) => ctx.fillText(ln, W / 2, by + 12 * vScale + (li + 0.5) * (fontSize * 1.35)));
+      lines.forEach((ln, li) => ctx.fillText(ln, W / 2, by + 11 * vScale + (li + 0.5) * (fontSize * 1.35)));
       return;
     }
 
-    const fontSize = Math.round((isVert ? (style === 'bold-reels' ? 24 : 21) : style === 'bold-reels' ? 25 : 22) * vScale);
-    ctx.font = `${style === 'bold-reels' ? 900 : 700} ${fontSize}px "Inter", system-ui, sans-serif`;
+    if (style === 'hormozi-punch') {
+      const windowSize = 3;
+      const groupIdx = Math.floor(activeIdx / windowSize);
+      const groupWords = words.slice(groupIdx * windowSize, (groupIdx + 1) * windowSize);
+      const localActive = activeIdx - groupIdx * windowSize;
+      const fontSize = Math.round((isVert ? 34 : 38) * vScale * scale);
+      ctx.font = `900 ${fontSize}px "Inter", system-ui, sans-serif`;
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'center';
+
+      const gap = 14 * vScale * scale;
+      const widths = groupWords.map((w) => ctx.measureText(w).width);
+      const totalW = widths.reduce((a, b) => a + b, 0) + gap * Math.max(0, groupWords.length - 1);
+      const cy = resolveBlockY(fontSize * 1.4) + fontSize * 0.7;
+      let cursorX = W / 2 - totalW / 2;
+
+      groupWords.forEach((w, wi) => {
+        const ww = widths[wi];
+        const isAct = wi === localActive;
+        ctx.save();
+        const wordScale = isAct ? 1.12 : 0.96;
+        const wx = cursorX + ww / 2;
+        ctx.translate(wx, cy);
+        ctx.scale(wordScale, wordScale);
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = Math.max(6, fontSize * 0.22);
+        ctx.strokeStyle = 'rgba(0,0,0,0.92)';
+        ctx.shadowColor = 'rgba(0,0,0,0.75)';
+        ctx.shadowBlur = 12 * vScale;
+        ctx.shadowOffsetY = 4 * vScale;
+        ctx.strokeText(w, 0, 0);
+        ctx.fillStyle = isAct ? accent : '#ffffff';
+        ctx.fillText(w, 0, 0);
+        ctx.restore();
+        cursorX += ww + gap;
+      });
+      return;
+    }
+
+    if (style === 'bold-reels') {
+      const fontSize = Math.round((isVert ? 27 : 30) * vScale * scale);
+      ctx.font = `900 ${fontSize}px "Inter", system-ui, sans-serif`;
+      const maxBoxW = Math.min(W * 0.88, isVert ? 620 * vScale : 920 * vScale);
+      const spaceW = ctx.measureText(' ').width + 6 * vScale;
+      const rows: string[][] = [];
+      let currentRow: string[] = [];
+      let rowW = 0;
+
+      for (const w of words) {
+        const ww = ctx.measureText(w).width + 4 * vScale;
+        if (currentRow.length > 0 && rowW + ww + spaceW > maxBoxW) {
+          rows.push(currentRow);
+          currentRow = [w];
+          rowW = ww;
+        } else {
+          currentRow.push(w);
+          rowW += ww + (currentRow.length > 1 ? spaceW : 0);
+        }
+      }
+      if (currentRow.length) rows.push(currentRow);
+
+      const lineH = fontSize * 1.32;
+      const totalH = rows.length * lineH;
+      const startY = resolveBlockY(totalH);
+      let globalIdx = 0;
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'center';
+
+      rows.forEach((row, ri) => {
+        const rowTotalW = row.reduce((acc, w, idx) => acc + ctx.measureText(w).width + (idx > 0 ? spaceW : 0), 0);
+        let cursorX = W / 2 - rowTotalW / 2;
+        const cy = startY + (ri + 0.5) * lineH;
+
+        row.forEach((w) => {
+          const ww = ctx.measureText(w).width;
+          const isAct = globalIdx === activeIdx;
+          const isDone = globalIdx < activeIdx;
+          ctx.save();
+          ctx.translate(cursorX + ww / 2, cy);
+          if (isAct) ctx.scale(1.08, 1.08);
+          ctx.lineJoin = 'round';
+          ctx.lineWidth = Math.max(5, fontSize * 0.2);
+          ctx.strokeStyle = 'rgba(0,0,0,0.9)';
+          ctx.shadowColor = 'rgba(0,0,0,0.65)';
+          ctx.shadowBlur = 10 * vScale;
+          ctx.strokeText(w, 0, 0);
+          ctx.fillStyle = isAct ? accent : isDone ? '#ffffff' : 'rgba(241,245,249,0.75)';
+          ctx.fillText(w, 0, 0);
+          ctx.restore();
+          cursorX += ww + spaceW;
+          globalIdx++;
+        });
+      });
+      return;
+    }
+
+    if (style === 'typewriter-bar') {
+      const visibleWords = words.slice(0, activeIdx + 1);
+      const text = `${visibleWords.join(' ')} ▋`;
+      const fontSize = Math.round((isVert ? 19 : 20) * vScale * scale);
+      ctx.font = `700 ${fontSize}px "JetBrains Mono", "SF Mono", ui-monospace, monospace`;
+      const maxBoxW = W * 0.86;
+      const lines = wrapTextLines(ctx, text, maxBoxW - 38 * vScale, 3);
+      const lineH = fontSize * 1.4;
+      const boxH = lines.length * lineH + 20 * vScale;
+      const boxW = Math.min(maxBoxW, Math.max(240 * vScale, ...lines.map((l) => ctx.measureText(l).width + 44 * vScale)));
+      const bx = (W - boxW) / 2;
+      const by = resolveBlockY(boxH);
+      this.drawFrostedCard(ctx, bx, by, boxW, boxH, 10 * vScale, accent, 'rgba(7,11,18,0.9)');
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      lines.forEach((ln, li) => {
+        const isLast = li === lines.length - 1;
+        const cy = by + 11 * vScale + (li + 0.5) * lineH;
+        if (isLast && ln.endsWith('▋')) {
+          const body = ln.slice(0, -1);
+          const bodyW = ctx.measureText(body).width;
+          ctx.fillStyle = '#e2e8f0';
+          ctx.fillText(body, W / 2 - 6 * vScale, cy);
+          ctx.fillStyle = accent;
+          ctx.fillText('▋', W / 2 + bodyW / 2 + 2 * vScale, cy);
+        } else {
+          ctx.fillStyle = '#e2e8f0';
+          ctx.fillText(ln, W / 2, cy);
+        }
+      });
+      return;
+    }
+
+    if (style === 'editorial-serif') {
+      const text = words.join(' ');
+      const fontSize = Math.round((isVert ? 21 : 22) * vScale * scale);
+      ctx.font = `italic 600 ${fontSize}px "Georgia", "Times New Roman", serif`;
+      const maxBoxW = W * 0.84;
+      const lines = wrapTextLines(ctx, text, maxBoxW - 44 * vScale, 3);
+      const lineH = fontSize * 1.38;
+      const boxH = lines.length * lineH + 22 * vScale;
+      const boxW = Math.min(maxBoxW, Math.max(240 * vScale, ...lines.map((l) => ctx.measureText(l).width + 48 * vScale)));
+      const bx = (W - boxW) / 2;
+      const by = resolveBlockY(boxH);
+      this.drawFrostedCard(ctx, bx, by, boxW, boxH, 8 * vScale, accent, 'rgba(18,16,14,0.86)');
+      ctx.fillStyle = '#faf5eb';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      lines.forEach((ln, li) => ctx.fillText(ln, W / 2, by + 12 * vScale + (li + 0.5) * lineH));
+      return;
+    }
+
+    // Default 'karaoke-pill' & 'neon-glow'
+    const isNeon = style === 'neon-glow';
+    const fontSize = Math.round((isVert ? 21 : 22) * vScale * scale);
+    ctx.font = `700 ${fontSize}px "Inter", system-ui, sans-serif`;
 
     const maxBoxW = Math.min(W * 0.86, isVert ? 620 * vScale : 920 * vScale);
     const spaceW = ctx.measureText(' ').width + 4 * vScale;
@@ -2042,13 +2205,20 @@ export class StudioCanvasCompositor {
     const pillH = rows.length * (fontSize * 1.38) + 20 * vScale;
     const pillW = maxBoxW;
     const pillX = (W - pillW) / 2;
-    const pillY = H - (isVert ? H * 0.062 : H * 0.04) - pillH;
+    const pillY = resolveBlockY(pillH);
 
-    this.drawFrostedCard(ctx, pillX, pillY, pillW, pillH, 16 * vScale, 'rgba(255,255,255,0.16)', 'rgba(7,10,18,0.88)');
+    this.drawFrostedCard(
+      ctx,
+      pillX,
+      pillY,
+      pillW,
+      pillH,
+      16 * vScale,
+      isNeon ? accent : 'rgba(255,255,255,0.16)',
+      isNeon ? 'rgba(6,9,19,0.9)' : 'rgba(7,10,18,0.88)'
+    );
 
-    const activeIdx = Math.min(words.length - 1, Math.floor(beatProg * words.length));
     let globalIdx = 0;
-
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'center';
 
@@ -2062,18 +2232,26 @@ export class StudioCanvasCompositor {
         const isActive = globalIdx === activeIdx;
         const isDone = globalIdx < activeIdx;
 
-        if (isActive) {
+        if (isActive && isNeon) {
+          ctx.save();
+          ctx.shadowColor = accent;
+          ctx.shadowBlur = 16 * vScale;
+          ctx.fillStyle = accent;
+          ctx.fillText(w, cursorX + ww / 2, cy);
+          ctx.restore();
+        } else if (isActive) {
           ctx.save();
           roundRectPath(ctx, cursorX, cy - fontSize * 0.62, ww, fontSize * 1.24, 6 * vScale);
-          ctx.fillStyle = project.palette.accent;
+          ctx.fillStyle = accent;
           ctx.fill();
           ctx.restore();
           ctx.fillStyle = '#0b0f17';
+          ctx.fillText(w, cursorX + ww / 2, cy);
         } else {
           ctx.fillStyle = isDone ? '#f8fafc' : 'rgba(226, 232, 240, 0.62)';
+          ctx.fillText(w, cursorX + ww / 2, cy);
         }
 
-        ctx.fillText(w, cursorX + ww / 2, cy);
         cursorX += ww + 4 * vScale;
         globalIdx += 1;
       });

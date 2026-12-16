@@ -304,6 +304,15 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                     </button>
                   </div>
                 )}
+                <label className="mt-2 flex items-center justify-between text-[10px] text-slate-400 cursor-pointer select-none pt-1 border-t border-[#202634]">
+                  <span>Ushbu sahnada subtitrni yashirish</span>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(selectedBeat.hideCaption)}
+                    onChange={(e) => onUpdateBeat({ hideCaption: e.target.checked })}
+                    className="accent-emerald-500 rounded cursor-pointer"
+                  />
+                </label>
               </div>
             </section>
 
@@ -1131,7 +1140,7 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
             </section>
 
             {/* Captions */}
-            <section className="space-y-2.5 bg-[#161922] border border-[#232836] rounded-xl p-3">
+            <section className="space-y-3 bg-[#161922] border border-[#232836] rounded-xl p-3">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-slate-400">
                   <Subtitles className="w-3.5 h-3.5 text-emerald-400" />
@@ -1145,35 +1154,139 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                   className={`px-2.5 py-0.5 rounded-md text-[10px] font-bold cursor-pointer ${
                     project.captionsEnabled !== false
                       ? 'bg-emerald-500 text-slate-950'
-                      : 'bg-[#1f2430] text-slate-400'
+                      : 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
                   }`}
                 >
-                  {project.captionsEnabled !== false ? 'Yoqilgan' : 'O‘chirilgan'}
+                  {project.captionsEnabled !== false ? 'Yoqilgan' : 'Olib tashlangan'}
                 </button>
               </div>
 
               {project.captionsEnabled !== false && (
-                <div className="grid grid-cols-1 gap-1">
-                  {(
-                    [
-                      { id: 'karaoke-pill', label: 'Karaoke yorqin so‘z' },
-                      { id: 'bold-reels', label: 'Reels qalin shrift' },
-                      { id: 'minimal-subtitle', label: 'Minimal kino subtitr' },
-                    ] as { id: StudioCaptionStyle; label: string }[]
-                  ).map((cs) => (
+                <div className="space-y-2.5">
+                  {/* 7 Creative Styles */}
+                  <div className="grid grid-cols-1 gap-1">
+                    {(
+                      [
+                        { id: 'karaoke-pill', label: 'Karaoke Yorqin', desc: 'Kapsula ichida faol so‘z' },
+                        { id: 'bold-reels', label: 'Reels Qalin Pop', desc: 'TikTok/Reels qora konturli' },
+                        { id: 'hormozi-punch', label: 'Hormozi 3-So‘z', desc: 'Katta tezkor dinamik so‘zlar' },
+                        { id: 'neon-glow', label: 'Neon Kiber', desc: 'Yorqin nurli urg‘u' },
+                        { id: 'typewriter-bar', label: 'Terminal / Kod', desc: 'Monospace yoziluvchi satr' },
+                        { id: 'editorial-serif', label: 'Jurnal Serif', desc: 'Kinematografik klassik shrift' },
+                        { id: 'minimal-subtitle', label: 'Minimal Kino', desc: 'Sokin shaffof taglavha' },
+                      ] as { id: StudioCaptionStyle; label: string; desc: string }[]
+                    ).map((cs) => (
+                      <button
+                        key={cs.id}
+                        type="button"
+                        onClick={() => onUpdateProject((p) => ({ ...p, captionStyle: cs.id }))}
+                        className={`flex items-center justify-between text-left px-2.5 py-1.5 rounded-lg text-[11px] border cursor-pointer ${
+                          (project.captionStyle || 'karaoke-pill') === cs.id
+                            ? 'bg-emerald-500/15 border-emerald-500/70 text-emerald-300 font-semibold'
+                            : 'bg-[#0e1118] border-[#242937] text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        <span>{cs.label}</span>
+                        <span className="text-[9px] text-slate-500">{cs.desc}</span>
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Position */}
+                  <div className="space-y-1">
+                    <span className="text-[10px] text-slate-400">Joylashuv</span>
+                    <div className="grid grid-cols-3 gap-1">
+                      {(
+                        [
+                          { id: 'top', label: 'Yuqori' },
+                          { id: 'center', label: 'Markaz' },
+                          { id: 'bottom', label: 'Past' },
+                        ] as const
+                      ).map((pos) => (
+                        <button
+                          key={pos.id}
+                          type="button"
+                          onClick={() => onUpdateProject((p) => ({ ...p, captionPosition: pos.id }))}
+                          className={`py-1 rounded-md text-[10px] font-semibold border cursor-pointer ${
+                            (project.captionPosition || 'bottom') === pos.id
+                              ? 'bg-emerald-500/15 border-emerald-500/70 text-emerald-300'
+                              : 'bg-[#0e1118] border-[#242937] text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          {pos.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Size slider */}
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[10px] text-slate-400">
+                      <span>Shrift hajmi</span>
+                      <span className="font-mono text-slate-200">
+                        {Math.round((project.captionScale ?? 1) * 100)}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.75}
+                      max={1.4}
+                      step={0.05}
+                      value={project.captionScale ?? 1}
+                      onChange={(e) =>
+                        onUpdateProject((p) => ({ ...p, captionScale: Number(e.target.value) }))
+                      }
+                      className="w-full accent-emerald-500 cursor-pointer"
+                    />
+                  </div>
+
+                  {/* Highlight Color & Uppercase */}
+                  <div className="flex items-center justify-between gap-2 pt-0.5">
+                    <div className="flex items-center gap-1.5">
+                      {[
+                        { val: '', title: 'Tema', bg: project.palette.accent },
+                        { val: '#facc15', title: 'Sariq', bg: '#facc15' },
+                        { val: '#10b981', title: 'Yashil', bg: '#10b981' },
+                        { val: '#38bdf8', title: 'Moviy', bg: '#38bdf8' },
+                        { val: '#f43f5e', title: 'Pushti', bg: '#f43f5e' },
+                        { val: '#ffffff', title: 'Oq', bg: '#ffffff' },
+                      ].map((sw) => (
+                        <button
+                          key={sw.title}
+                          type="button"
+                          title={sw.title}
+                          onClick={() =>
+                            onUpdateProject((p) => ({
+                              ...p,
+                              captionColor: sw.val || undefined,
+                            }))
+                          }
+                          className={`w-4 h-4 rounded-full border cursor-pointer transition-transform ${
+                            (project.captionColor || '') === sw.val
+                              ? 'border-white scale-115 ring-1 ring-emerald-400'
+                              : 'border-white/25'
+                          }`}
+                          style={{ backgroundColor: sw.bg }}
+                        />
+                      ))}
+                    </div>
                     <button
-                      key={cs.id}
                       type="button"
-                      onClick={() => onUpdateProject((p) => ({ ...p, captionStyle: cs.id }))}
-                      className={`text-left px-2.5 py-1.5 rounded-lg text-[11px] font-medium border cursor-pointer ${
-                        (project.captionStyle || 'karaoke-pill') === cs.id
-                          ? 'bg-emerald-500/15 border-emerald-500/70 text-emerald-300 font-semibold'
+                      onClick={() =>
+                        onUpdateProject((p) => ({
+                          ...p,
+                          captionUppercase: !p.captionUppercase,
+                        }))
+                      }
+                      className={`px-2 py-0.5 rounded-md text-[10px] font-bold border cursor-pointer ${
+                        project.captionUppercase
+                          ? 'bg-emerald-500/20 border-emerald-500 text-emerald-300'
                           : 'bg-[#0e1118] border-[#242937] text-slate-400 hover:text-white'
                       }`}
                     >
-                      {cs.label}
+                      AA
                     </button>
-                  ))}
+                  </div>
                 </div>
               )}
             </section>

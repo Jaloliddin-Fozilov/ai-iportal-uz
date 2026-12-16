@@ -19,7 +19,14 @@ export type StudioBgMusicPreset =
   | 'energetic-beat'
   | 'warm-acoustic';
 
-export type StudioCaptionStyle = 'karaoke-pill' | 'minimal-subtitle' | 'bold-reels';
+export type StudioCaptionStyle =
+  | 'karaoke-pill'
+  | 'bold-reels'
+  | 'hormozi-punch'
+  | 'neon-glow'
+  | 'typewriter-bar'
+  | 'editorial-serif'
+  | 'minimal-subtitle';
 export type StudioVoiceStyle = 'reels' | 'promo' | 'documentary' | 'warm';
 export type StudioImageRole = 'auto' | 'brand_logo' | 'scene_photo' | 'style_reference';
 
@@ -95,6 +102,7 @@ export interface StudioBeat {
   quoteHighlight?: string;
   audioDataUrl?: string | null;
   audioDurationSec?: number;
+  hideCaption?: boolean;
 }
 
 export interface StudioAssistantMessage {
@@ -127,6 +135,10 @@ export interface StudioProject {
   bgMusicVolume?: number;
   captionsEnabled?: boolean;
   captionStyle?: StudioCaptionStyle;
+  captionPosition?: 'bottom' | 'center' | 'top';
+  captionScale?: number;
+  captionColor?: string;
+  captionUppercase?: boolean;
   watermarkText?: string;
   appliedSkills: string[];
   narrativeSummary: string;
