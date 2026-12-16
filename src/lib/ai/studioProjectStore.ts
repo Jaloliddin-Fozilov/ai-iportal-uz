@@ -20,6 +20,7 @@ import {
   type StudioProject,
   type StudioTemplateId,
   type StudioTransition,
+  type StudioVoiceStyle,
 } from '../studio/types';
 import {
   getStudioTemplate,
@@ -128,24 +129,31 @@ export function deleteStudioProjectForOwner(id: string, ownerId: string): boolea
 export async function synthesizeStudioBeatSpeech(
   text: string,
   language: 'uz' | 'ru' | 'en',
-  voiceGender: 'female' | 'male'
+  voiceGender: 'female' | 'male',
+  voiceStyle: StudioVoiceStyle = 'reels'
 ): Promise<{ audioDataUrl: string; audioDurationSec: number } | null> {
   const clean = text.trim();
   if (!clean) return null;
   const voiceKey =
     language === 'ru'
-      ? 'ru-female'
+      ? voiceGender === 'male'
+        ? 'ru-male'
+        : 'ru-female'
       : language === 'en'
-      ? 'en-female'
+      ? voiceGender === 'male'
+        ? 'en-male'
+        : 'en-female'
       : voiceGender === 'male'
       ? 'uz-male'
       : 'uz-female';
 
   try {
-    const res = await generateSpeech({ text: clean, voice: voiceKey });
-    const approxSec = Number(Math.max(2.6, res.audioBuffer.length / 6000 + 0.45).toFixed(2));
+    const res = await generateSpeech({ text: clean, voice: voiceKey, style: voiceStyle });
+    const approxSec =
+      res.durationSec ||
+      Number(Math.max(2.2, res.audioBuffer.length / 12000 + 0.35).toFixed(2));
     return {
-      audioDataUrl: `data:audio/mpeg;base64,${res.audioBuffer.toString('base64')}`,
+      audioDataUrl: `data:${res.contentType};base64,${res.audioBuffer.toString('base64')}`,
       audioDurationSec: approxSec,
     };
   } catch (err) {
@@ -228,6 +236,12 @@ export async function createStudioProjectFromPrompt(params: {
     palette: activePalette,
   });
 
+  // Default Uzbek Reels to punchy male Gapiring voice unless screenplay explicitly asked otherwise
+  const resolvedVoiceGender: 'male' | 'female' =
+    screenplay.language === 'uz' ? 'male' : screenplay.voiceGender || 'male';
+  const resolvedVoiceStyle: StudioVoiceStyle =
+    resolvedTemplate.category === 'editorial' ? 'documentary' : resolvedTemplate.category === 'social' ? 'reels' : 'promo';
+
   // If user attached a non-logo scene/product/sample photo, showcase it cleanly inside beat 1!
   let injectedScenePhoto = false;
   const beatsWithAssets: StudioBeat[] = await Promise.all(
@@ -248,7 +262,7 @@ export async function createStudioProjectFromPrompt(params: {
           ? fetchAIPhotoDataUri(sb.photoPrompt, dims.width, dims.height, 4100 + idx * 91).catch(() => null)
           : Promise.resolve(null),
         withAudio
-          ? synthesizeStudioBeatSpeech(sb.narration, screenplay.language, screenplay.voiceGender)
+          ? synthesizeStudioBeatSpeech(sb.narration, screenplay.language, resolvedVoiceGender, resolvedVoiceStyle)
           : Promise.resolve(null),
       ]);
 
@@ -299,7 +313,8 @@ export async function createStudioProjectFromPrompt(params: {
     width: dims.width,
     height: dims.height,
     language: screenplay.language,
-    voiceGender: screenplay.voiceGender,
+    voiceGender: resolvedVoiceGender,
+    voiceStyle: existing?.voiceStyle || resolvedVoiceStyle,
     templateId: resolvedTemplate.id,
     hero3dKind: resolvedTemplate.hero3dKind,
     cinematicLook: resolvedTemplate.cinematicLook,
@@ -570,7 +585,7 @@ Return STRICT JSON ONLY:
       }
 
       const ttsRes = narrationChanged
-        ? await synthesizeStudioBeatSpeech(nextNarration, project.language, project.voiceGender)
+        ? await synthesizeStudioBeatSpeech(nextNarration, project.language, project.voiceGender, project.voiceStyle || 'reels')
         : null;
 
       return {
@@ -598,7 +613,7 @@ Return STRICT JSON ONLY:
   for (const add of additions.slice(0, 3)) {
     const narration = typeof add.narration === 'string' ? add.narration.trim() : '';
     const ttsRes = narration
-      ? await synthesizeStudioBeatSpeech(narration, project.language, project.voiceGender)
+      ? await synthesizeStudioBeatSpeech(narration, project.language, project.voiceGender, project.voiceStyle || 'reels')
       : null;
 
     let img: string | null = null;
@@ -689,7 +704,8 @@ export function createBlankStudioProject(params: {
     width: dims.width,
     height: dims.height,
     language: 'uz',
-    voiceGender: 'female',
+    voiceGender: 'male',
+    voiceStyle: 'reels',
     templateId: tpl.id,
     hero3dKind: tpl.hero3dKind,
     cinematicLook: tpl.cinematicLook,

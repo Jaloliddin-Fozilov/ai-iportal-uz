@@ -327,6 +327,7 @@ export const VideoStudioWorkspace: React.FC<{ projectId: string }> = ({ projectI
             aspectRatio: nextProj.aspectRatio,
             language: nextProj.language,
             voiceGender: nextProj.voiceGender,
+            voiceStyle: nextProj.voiceStyle,
             templateId: nextProj.templateId,
             hero3dKind: nextProj.hero3dKind,
             cinematicLook: nextProj.cinematicLook,
@@ -636,6 +637,7 @@ export const VideoStudioWorkspace: React.FC<{ projectId: string }> = ({ projectI
           text: beat.narration,
           language: project.language,
           voiceGender: project.voiceGender,
+          voiceStyle: project.voiceStyle || 'reels',
         }),
       });
       const data = await res.json();
@@ -676,6 +678,7 @@ export const VideoStudioWorkspace: React.FC<{ projectId: string }> = ({ projectI
                 text: b.narration,
                 language: project.language,
                 voiceGender: project.voiceGender,
+                voiceStyle: project.voiceStyle || 'reels',
               }),
             });
             const data = await res.json();

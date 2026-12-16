@@ -25,13 +25,14 @@ export async function POST(
     const beatId = typeof body?.beatId === 'string' ? body.beatId : '';
     const text = typeof body?.text === 'string' ? body.text.trim() : '';
     const lang = (body?.language || project.language || 'uz') as 'uz' | 'ru' | 'en';
-    const gender = (body?.voiceGender || project.voiceGender || 'female') as 'female' | 'male';
+    const gender = (body?.voiceGender || project.voiceGender || 'male') as 'female' | 'male';
+    const style = (body?.voiceStyle || project.voiceStyle || 'reels') as 'reels' | 'promo' | 'documentary' | 'warm';
 
     if (!text) {
       return NextResponse.json({ success: false, error: 'Ovoz uchun matn bo‘sh bo‘lmasligi kerak.' }, { status: 400 });
     }
 
-    const res = await synthesizeStudioBeatSpeech(text, lang, gender);
+    const res = await synthesizeStudioBeatSpeech(text, lang, gender, style);
     if (!res) {
       return NextResponse.json({ success: false, error: 'TTS ovoz yaratib bo‘lmadi.' }, { status: 500 });
     }

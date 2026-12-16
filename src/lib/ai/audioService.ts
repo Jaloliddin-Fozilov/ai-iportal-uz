@@ -1,6 +1,9 @@
 import { LoadBalancer } from '../core/balancer';
 import { CircuitBreaker } from '../core/circuitBreaker';
 import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
+import { synthesizeWithGapiringTts, type UzbekVoiceStyle } from './gapiringTts';
+
+export type { UzbekVoiceStyle };
 
 export interface TranscribeResult {
   text: string;
@@ -12,8 +15,9 @@ export interface TranscribeResult {
 export interface SpeechResult {
   audioBuffer: Buffer;
   contentType: string;
-  provider: 'msedge';
+  provider: 'gapiring' | 'msedge';
   voice: string;
+  durationSec?: number;
 }
 
 function getGroqApiKey(): string {
@@ -314,34 +318,58 @@ export async function transcribeAudio(params: {
 }
 
 /**
- * Text-to-Speech (TTS) Voice Synthesis Engine
- * Powered by Microsoft Edge Neural HD Voice Studio (Madina & Sardor)
- * 100% Free, Unlimited, Human-like Natural Voice
+ * Text-to-Speech (TTS) Voice Synthesis Engine (100% Free Forever)
+ * - Tier 1 (Uzbek): Local Gapiring Large v2 Pure C Engine (24kHz + Broadcast EQ/Compressor Mastering)
+ * - Tier 2 / Russian & English: Microsoft Edge Neural HD 96kbps (Sardor, Madina, Dmitry, Svetlana, Jenny)
  */
 export async function generateSpeech(params: {
   text: string;
   voice?: string;
   speed?: number;
   model?: string;
+  style?: UzbekVoiceStyle;
 }): Promise<SpeechResult> {
-  const { text, voice = 'uz-female', speed = 1.0 } = params;
+  const { text, voice = 'uz-male', style = 'reels' } = params;
   const cleanText = text.trim();
   if (!cleanText) {
     throw new Error('Matn bo\'sh bo\'lishi mumkin emas.');
   }
 
   const lowerVoice = voice.toLowerCase();
-  const isMale = lowerVoice.includes('male') || lowerVoice.includes('sardor') || lowerVoice.includes('onyx') || lowerVoice.includes('echo');
-  const isRussian = lowerVoice.includes('ru') || lowerVoice.includes('svetlana');
-  const isEnglish = lowerVoice.includes('en') || lowerVoice.includes('jenny');
+  const isFemale = lowerVoice.includes('female') || lowerVoice.includes('madina') || lowerVoice.includes('nova') || lowerVoice.includes('shimmer') || lowerVoice.includes('f1');
+  const isMale = !isFemale || lowerVoice.includes('male') || lowerVoice.includes('sardor') || lowerVoice.includes('onyx') || lowerVoice.includes('echo') || lowerVoice.includes('m1');
+  const isRussian = lowerVoice.includes('ru') || lowerVoice.includes('svetlana') || lowerVoice.includes('dmitry');
+  const isEnglish = lowerVoice.includes('en') || lowerVoice.includes('jenny') || lowerVoice.includes('andrew');
 
-  let edgeVoice = isMale ? 'uz-UZ-SardorNeural' : 'uz-UZ-MadinaNeural';
-  if (isRussian) edgeVoice = 'ru-RU-SvetlanaNeural';
-  if (isEnglish) edgeVoice = 'en-US-JennyNeural';
+  // Tier 1: Local Gapiring Large v2 Pure C Engine for Uzbek!
+  if (!isRussian && !isEnglish) {
+    try {
+      const gapRes = await synthesizeWithGapiringTts({
+        text: cleanText,
+        gender: isFemale ? 'female' : 'male',
+        style,
+      });
+      if (gapRes && gapRes.audioBuffer.length > 0) {
+        return {
+          audioBuffer: gapRes.audioBuffer,
+          contentType: gapRes.contentType,
+          provider: 'gapiring',
+          voice: gapRes.voice,
+          durationSec: gapRes.durationSec,
+        };
+      }
+    } catch (gapErr: unknown) {
+      console.warn('[AudioService] Gapiring C TTS failed, falling back to Edge TTS:', gapErr);
+    }
+  }
+
+  let edgeVoice = isMale && !isFemale ? 'uz-UZ-SardorNeural' : 'uz-UZ-MadinaNeural';
+  if (isRussian) edgeVoice = isMale && !isFemale ? 'ru-RU-DmitryNeural' : 'ru-RU-SvetlanaNeural';
+  if (isEnglish) edgeVoice = isMale && !isFemale ? 'en-US-AndrewNeural' : 'en-US-JennyNeural';
 
   try {
     const tts = new MsEdgeTTS();
-    await tts.setMetadata(edgeVoice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
+    await tts.setMetadata(edgeVoice, OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3);
     const { audioStream } = await tts.toStream(cleanText);
 
     const chunks: Buffer[] = [];
@@ -349,7 +377,7 @@ export async function generateSpeech(params: {
 
     const audioBuffer = await new Promise<Buffer>((resolve, reject) => {
       audioStream.on('end', () => resolve(Buffer.concat(chunks)));
-      audioStream.on('error', (err: any) => reject(err));
+      audioStream.on('error', (err: unknown) => reject(err));
     });
 
     return {

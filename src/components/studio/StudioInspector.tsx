@@ -39,6 +39,7 @@ import {
   type StudioProject,
   type StudioTemplateId,
   type StudioTransition,
+  type StudioVoiceStyle,
 } from '@/lib/studio/types';
 import { getStudioTemplate } from '@/lib/studio/templates';
 import { TemplateGallery } from './TemplateGallery';
@@ -946,9 +947,14 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
           <>
             {/* Voiceover Engine */}
             <section className="space-y-2.5 bg-[#161922] border border-[#232836] rounded-xl p-3">
-              <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-slate-400">
-                <Mic className="w-3.5 h-3.5 text-amber-400" />
-                <span>Diktor ovozi (TTS)</span>
+              <div className="flex items-center justify-between gap-1.5">
+                <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-slate-400">
+                  <Mic className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Diktor ovozi</span>
+                </div>
+                <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                  Gapiring v2
+                </span>
               </div>
 
               <div className="grid grid-cols-3 gap-1">
@@ -977,8 +983,8 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
               <div className="grid grid-cols-2 gap-1">
                 {(
                   [
-                    { id: 'female', label: 'Ayol ovozi' },
-                    { id: 'male', label: 'Erkak ovozi' },
+                    { id: 'male', label: 'Erkak (m1)' },
+                    { id: 'female', label: 'Ayol (f1)' },
                   ] as const
                 ).map((g) => (
                   <button
@@ -995,6 +1001,35 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                   </button>
                 ))}
               </div>
+
+              {project.language === 'uz' && (
+                <div>
+                  <span className="block text-[10px] text-slate-400 mb-1">Ovoz ohangi</span>
+                  <div className="grid grid-cols-2 gap-1">
+                    {(
+                      [
+                        { id: 'reels', label: 'Tezkor Reels' },
+                        { id: 'promo', label: 'Promo / Reklama' },
+                        { id: 'documentary', label: 'Hujjatli' },
+                        { id: 'warm', label: 'Sokin Iliq' },
+                      ] as { id: StudioVoiceStyle; label: string }[]
+                    ).map((st) => (
+                      <button
+                        key={st.id}
+                        type="button"
+                        onClick={() => onUpdateProject((p) => ({ ...p, voiceStyle: st.id }))}
+                        className={`py-1.5 px-2 rounded-lg text-[10px] font-semibold border cursor-pointer ${
+                          (project.voiceStyle || 'reels') === st.id
+                            ? 'bg-amber-500/15 border-amber-400/70 text-amber-300'
+                            : 'bg-[#0e1118] border-[#242937] text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        {st.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               <button
                 type="button"

@@ -20,6 +20,7 @@ export type StudioBgMusicPreset =
   | 'warm-acoustic';
 
 export type StudioCaptionStyle = 'karaoke-pill' | 'minimal-subtitle' | 'bold-reels';
+export type StudioVoiceStyle = 'reels' | 'promo' | 'documentary' | 'warm';
 export type StudioImageRole = 'auto' | 'brand_logo' | 'scene_photo' | 'style_reference';
 
 export type StudioBeatArchetype =
@@ -115,6 +116,7 @@ export interface StudioProject {
   height: number;
   language: 'uz' | 'ru' | 'en';
   voiceGender: 'female' | 'male';
+  voiceStyle?: StudioVoiceStyle;
   hero3dKind: Studio3DKind;
   cinematicLook: StudioCinematicLook;
   templateId?: StudioTemplateId;
