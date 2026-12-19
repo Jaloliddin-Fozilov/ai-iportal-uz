@@ -32,6 +32,7 @@ export type StudioCaptionStyle =
   | 'minimal-subtitle';
 export type StudioVoiceStyle = 'reels' | 'promo' | 'documentary' | 'warm';
 export type StudioImageRole = 'auto' | 'brand_logo' | 'scene_photo' | 'style_reference';
+export type StudioVisualMode = 'hybrid' | 'cinema-media' | 'motion-svg';
 
 export type StudioBeatArchetype =
   | 'hero_3d_title'
@@ -77,6 +78,8 @@ export interface StudioBeat {
   id: string;
   role: 'hook' | 'problem' | 'reveal' | 'proof' | 'payoff' | 'endcard';
   archetype: StudioBeatArchetype;
+  /** Optional per-beat template style override so one video can mix multiple templates */
+  templateId?: StudioTemplateId;
   durationSec: number;
   transition: StudioTransition;
   cameraMove: StudioCameraMove;
@@ -87,6 +90,15 @@ export interface StudioBeat {
   photoPrompt?: string;
   imageDataUrl?: string | null;
   videoUrl?: string | null;
+  /** Optional Lottie JSON URL or built-in Lottie preset ID rendered frame-accurately on Canvas */
+  lottieUrl?: string | null;
+  lottiePreset?: string;
+  /** Optional AI-coded bespoke SVG layers (bgLayer, heroLayer, accentLayer) as base64 SVG data URIs */
+  svgLayers?: string[];
+  /** Optional real designer Iconify SVG data URI */
+  iconDataUrl?: string | null;
+  /** Source of visual media (wikimedia | pexels-video | pexels-photo | ai-photo | ai-svg | fallback-svg) */
+  mediaSource?: string;
   showUserLogo?: boolean;
   stops?: StudioRouteStop[];
   metrics?: StudioBentoMetric[];
@@ -131,6 +143,7 @@ export interface StudioProject {
   hero3dKind: Studio3DKind;
   cinematicLook: StudioCinematicLook;
   templateId?: StudioTemplateId;
+  visualMode?: StudioVisualMode;
   themeId: string;
   palette: StudioPalette;
   userLogoDataUrl?: string | null;

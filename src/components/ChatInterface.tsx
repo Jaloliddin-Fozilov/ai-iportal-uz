@@ -56,6 +56,7 @@ export const ChatInterface: React.FC = () => {
   const [videoAspectRatio, setVideoAspectRatio] = useState<'16:9' | '9:16' | '1:1'>('16:9');
   const [videoMode, setVideoMode] = useState<'auto' | 'ai-cinema' | 'motion-code'>('auto');
   const [videoTemplateId, setVideoTemplateId] = useState<StudioTemplateId | 'auto'>('auto');
+  const [webSearchMode, setWebSearchMode] = useState<boolean | 'auto'>('auto');
   const [isStreaming, setIsStreaming] = useState(false);
   const [systemPrompt, setSystemPrompt] = useState('');
   const [abortController, setAbortController] = useState<AbortController | null>(null);
@@ -311,6 +312,7 @@ export const ChatInterface: React.FC = () => {
             messages: contextMessages,
             withAudio: true,
             clientTts: useClientTts,
+            webSearch: webSearchMode !== false,
           }),
         });
         const studioData = await studioRes.json();
@@ -752,6 +754,7 @@ export const ChatInterface: React.FC = () => {
           messages: messagesPayload,
           stream: true,
           temperature: 0.7,
+          web_search: webSearchMode,
         }),
         signal: controller.signal,
       });
@@ -1108,6 +1111,8 @@ export const ChatInterface: React.FC = () => {
                     onChangeVideoMode={setVideoMode}
                     videoTemplateId={videoTemplateId}
                     onChangeVideoTemplateId={setVideoTemplateId}
+                    webSearchMode={webSearchMode}
+                    onChangeWebSearchMode={setWebSearchMode}
                   />
                 </div>
 
@@ -1158,6 +1163,8 @@ export const ChatInterface: React.FC = () => {
                 onChangeVideoMode={setVideoMode}
                 videoTemplateId={videoTemplateId}
                 onChangeVideoTemplateId={setVideoTemplateId}
+                webSearchMode={webSearchMode}
+                onChangeWebSearchMode={setWebSearchMode}
               />
             </div>
           )}

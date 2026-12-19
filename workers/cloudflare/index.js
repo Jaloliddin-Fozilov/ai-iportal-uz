@@ -12,6 +12,12 @@ const ALLOWED_HOSTS = [
   'api.cloudflare.com',
   'router.huggingface.co',
   'api-inference.huggingface.co',
+  'api.tavily.com',
+  'google.serper.dev',
+  'html.duckduckgo.com',
+  'api.duckduckgo.com',
+  'uz.wikipedia.org',
+  'en.wikipedia.org',
 ];
 
 export default {

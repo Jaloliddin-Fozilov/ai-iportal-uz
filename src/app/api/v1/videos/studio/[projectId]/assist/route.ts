@@ -41,6 +41,7 @@ export async function POST(
       attachmentDataUrl: typeof body?.attachmentDataUrl === 'string' ? body.attachmentDataUrl : undefined,
       attachmentRole: role,
       attachmentText: typeof body?.attachmentText === 'string' ? body.attachmentText : undefined,
+      useWebSearch: typeof body?.useWebSearch === 'boolean' ? body.useWebSearch : undefined,
     });
 
     return NextResponse.json({

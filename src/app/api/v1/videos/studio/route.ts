@@ -6,7 +6,7 @@ import {
 } from '@/lib/ai/studioProjectStore';
 import { resolveStudioOwnerId } from '@/lib/ai/studioAuth';
 import type { VideoAspectRatio } from '@/lib/ai/videoService';
-import type { StudioImageRole, StudioTemplateId } from '@/lib/studio/types';
+import type { StudioImageRole, StudioTemplateId, StudioVisualMode } from '@/lib/studio/types';
 import { isValidStudioTemplateId } from '@/lib/studio/templates';
 
 export const runtime = 'nodejs';
@@ -64,6 +64,11 @@ export async function POST(req: NextRequest) {
         ? body.imageRole
         : 'auto';
 
+    const visualMode: StudioVisualMode =
+      body?.visualMode === 'cinema-media' || body?.visualMode === 'motion-svg'
+        ? body.visualMode
+        : 'hybrid';
+
     const clientTts = body?.clientTts === true;
     const project = await createStudioProjectFromPrompt({
       ownerId,
@@ -72,6 +77,7 @@ export async function POST(req: NextRequest) {
       durationSec: typeof body?.duration === 'number' ? body.duration : undefined,
       withAudio: clientTts ? false : body?.withAudio !== false,
       templateId: templateId || 'auto',
+      visualMode,
       imageUrl: typeof body?.imageUrl === 'string' ? body.imageUrl : undefined,
       imageDataUrl: typeof body?.imageDataUrl === 'string' ? body.imageDataUrl : undefined,
       extraImageDataUrls: Array.isArray(body?.extraImageDataUrls)
@@ -79,6 +85,7 @@ export async function POST(req: NextRequest) {
         : undefined,
       imageRole,
       fileTextContext: typeof body?.fileTextContext === 'string' ? body.fileTextContext : undefined,
+      webSearch: body?.webSearch !== false,
       messages: Array.isArray(body?.messages) ? body.messages : [],
     });
 

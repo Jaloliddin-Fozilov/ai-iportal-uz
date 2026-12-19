@@ -6,9 +6,11 @@ import {
   FileText,
   Film,
   FolderOpen,
+  Globe,
   ImagePlus,
   Loader2,
   Paperclip,
+  Search,
   Send,
   Sparkles,
   Wand2,
@@ -28,6 +30,8 @@ interface StudioLeftDockProps {
   setAssistAttachmentRole: (r: StudioImageRole) => void;
   assistSending: boolean;
   assistError: string | null;
+  webSearchEnabled?: boolean;
+  onToggleWebSearch?: () => void;
   onSendAssist: (overrideMsg?: string) => void;
   onAttachFiles: (files: File[], targetArea: 'assistant' | 'beat') => void;
   onGenerateAiPhotoForBeat: () => void;
@@ -54,6 +58,8 @@ export const StudioLeftDock: React.FC<StudioLeftDockProps> = ({
   setAssistAttachmentRole,
   assistSending,
   assistError,
+  webSearchEnabled = true,
+  onToggleWebSearch,
   onSendAssist,
   onAttachFiles,
   onGenerateAiPhotoForBeat,
@@ -63,7 +69,31 @@ export const StudioLeftDock: React.FC<StudioLeftDockProps> = ({
 }) => {
   const [tab, setTab] = useState<'director' | 'media'>('director');
   const [cinemaPrompt, setCinemaPrompt] = useState('');
+  const [webQuery, setWebQuery] = useState('');
+  const [webSearching, setWebSearching] = useState(false);
+  const [webResults, setWebResults] = useState<Array<{ title: string; snippet: string; url: string }>>([]);
+  const [webPanelOpen, setWebPanelOpen] = useState(false);
   const endRef = useRef<HTMLDivElement | null>(null);
+
+  const handleRunWebSearch = async () => {
+    const q = webQuery.trim();
+    if (!q || webSearching) return;
+    setWebSearching(true);
+    try {
+      const res = await fetch('/api/v1/videos/studio/search', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query: q }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success && Array.isArray(data.results)) {
+        setWebResults(data.results);
+      }
+    } catch {
+    } finally {
+      setWebSearching(false);
+    }
+  };
 
   const projectImages = Array.from(
     new Set(
@@ -181,8 +211,85 @@ export const StudioLeftDock: React.FC<StudioLeftDockProps> = ({
             <div ref={endRef} />
           </div>
 
-          {/* Prompt Input Bar */}
+            {/* Prompt Input Bar */}
           <div className="shrink-0 border-t border-[#222633] p-2.5 bg-[#0e1016] space-y-2">
+            <div className="flex items-center justify-between gap-1.5">
+              {onToggleWebSearch && (
+                <button
+                  type="button"
+                  onClick={onToggleWebSearch}
+                  title="AI Rejissyor javob berishdan oldin internetdan real fakt va raqamlarni qidiradi"
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border transition-colors cursor-pointer ${
+                    webSearchEnabled
+                      ? 'bg-sky-500/15 border-sky-500/50 text-sky-300'
+                      : 'bg-[#161922] border-[#252a38] text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  <Globe className="w-3 h-3" />
+                  <span>Web Qidiruv: {webSearchEnabled ? 'Yoqilgan' : 'O‘chiq'}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setWebPanelOpen((v) => !v)}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#161922] border border-[#252a38] text-slate-300 hover:border-emerald-500/50 hover:text-emerald-300 transition-colors cursor-pointer"
+              >
+                <Search className="w-3 h-3" />
+                <span>Ma’lumot qidirish</span>
+              </button>
+            </div>
+
+            {webPanelOpen && (
+              <div className="bg-[#161922] border border-[#272d3d] rounded-xl p-2 space-y-1.5">
+                <div className="flex items-center gap-1">
+                  <input
+                    value={webQuery}
+                    onChange={(e) => setWebQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleRunWebSearch();
+                      }
+                    }}
+                    placeholder="Mavzu, statistika yoki fakt yozing..."
+                    className="flex-1 bg-[#0d1016] border border-[#252a38] focus:border-sky-500 rounded-lg px-2 py-1 text-[11px] text-white outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={webSearching || !webQuery.trim()}
+                    onClick={handleRunWebSearch}
+                    className="px-2 py-1 rounded-lg bg-sky-500 hover:bg-sky-400 disabled:opacity-40 text-slate-950 font-bold text-[10px] cursor-pointer shrink-0"
+                  >
+                    {webSearching ? <Loader2 className="w-3 h-3 animate-spin" /> : 'Qidirish'}
+                  </button>
+                </div>
+                {webResults.length > 0 && (
+                  <div className="max-h-36 overflow-y-auto space-y-1 pr-0.5">
+                    {webResults.map((r, ri) => (
+                      <div
+                        key={`${r.url}-${ri}`}
+                        className="bg-[#0d1016] border border-[#232836] rounded-lg p-1.5 text-[10px]"
+                      >
+                        <div className="font-semibold text-sky-300 truncate">{r.title}</div>
+                        <p className="text-slate-400 line-clamp-2 mt-0.5">{r.snippet}</p>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onSendAssist(
+                              `Ushbu real ma'lumot asosida sahna #${selectedBeatIdx + 1} ni boyit: "${r.title} — ${r.snippet}"`
+                            );
+                            setWebPanelOpen(false);
+                          }}
+                          className="mt-1 text-[9px] font-bold text-emerald-400 hover:text-emerald-300 cursor-pointer"
+                        >
+                          + Sahnaga qo‘shish
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
             {assistAttachment && (
               <div className="bg-[#161922] border border-[#272d3d] rounded-xl p-2 flex items-start justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">

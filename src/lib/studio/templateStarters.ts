@@ -1,5 +1,5 @@
 import type { StudioBeat, StudioTemplateId } from './types';
-import type { StudioTemplateDefinition } from './templates';
+import { STUDIO_TEMPLATES, type StudioTemplateDefinition } from './templates';
 
 type StarterBeatSpec = Omit<StudioBeat, 'id' | 'audioDataUrl' | 'transition'> & {
   transition?: StudioBeat['transition'];
@@ -1117,9 +1117,614 @@ const STARTER_DECKS: Record<StudioTemplateId, TemplateStarterDeck> = {
   },
 };
 
+const EXTRA_TEMPLATE_ITEMS: Record<StudioTemplateId, StarterBeatSpec[]> = {
+  'emerald-tech-explainer': [
+    {
+      role: 'reveal',
+      archetype: 'comparison_split',
+      durationSec: 4.0,
+      cameraMove: 'orbit-right',
+      kicker: 'TAQQOSLASH',
+      headline: 'Qo‘lda boshqarish va AI avtomatika',
+      subline: 'Vaqtingizni qayerda yo‘qotayotganingizni ko‘ring.',
+      narration: 'An’anaviy usul soatlab vaqt olsa, aqlli tizim buni soniyalarda hal qiladi.',
+      comparison: {
+        leftTitle: 'Eski jarayon',
+        leftPoints: ['Qo‘lda tekshirish', 'Kechikkan hisobot'],
+        rightTitle: 'AI Quvur',
+        rightPoints: ['Real-vaqt tahlil', 'Nol inson xatosi'],
+      },
+    },
+    {
+      role: 'payoff',
+      archetype: 'kinetic_quote',
+      durationSec: 3.6,
+      cameraMove: 'push-in',
+      kicker: 'ASOSIY TAMOYIL',
+      headline: 'Texnologiya murakkablikni yashirib, tezlikni ochishi kerak.',
+      subline: 'Har bir jamoa uchun soddalashtirilgan kuch.',
+      narration: 'Haqiqiy innovatsiya murakkablikda emas, natijaning soddaligida ko‘rinadi.',
+      quoteHighlight: 'tezlikni',
+    },
+  ],
+  'crimson-editorial-reels': [
+    {
+      role: 'proof',
+      archetype: 'bento_metrics',
+      durationSec: 3.8,
+      cameraMove: 'pull-back',
+      kicker: 'STATISTIKA',
+      headline: 'Tomoshabinni ushlab qolish raqamlari',
+      subline: 'Birinchi 3 soniya hamma narsani hal qiladi.',
+      narration: 'To‘g‘ri tuzilgan dinamik ssenariy ko‘rishlar sonini keskin oshiradi.',
+      metrics: [
+        { value: '3.2s', label: 'Ilgak vaqti', note: 'Diqqatni tortish chegarasi' },
+        { value: '+240%', label: 'Saqlashlar', note: 'Kuchli faktlar hisobiga' },
+        { value: '82%', label: 'Oxirigacha', note: 'Ritm va subtitr effekti' },
+      ],
+    },
+    {
+      role: 'reveal',
+      archetype: 'photo_story_card',
+      durationSec: 3.8,
+      cameraMove: 'push-in',
+      kicker: 'KADR ORTIDA',
+      headline: 'Har bir kesim — yangi emotsiya',
+      subline: 'Statik kadrdan jonli hikoyaga o‘ting.',
+      narration: 'Tomoshabin ko‘zi har ikki soniyada yangi vizual turtki kutadi.',
+      photoPrompt: 'editorial crimson studio lighting dramatic portrait cinema frame',
+    },
+  ],
+  'top-ranking-board': [
+    {
+      role: 'reveal',
+      archetype: 'timeline_steps',
+      durationSec: 4.2,
+      cameraMove: 'orbit-right',
+      kicker: 'BAHOLASH MEZONI',
+      headline: 'Reyting qanday shakllanadi?',
+      subline: 'Uchta asosiy mezon bo‘yicha xolis tahlil.',
+      narration: 'Har bir nomzod tezlik, sifat va foydalanuvchi bahosi asosida saralanadi.',
+      steps: [
+        { step: '01', title: 'Real tezlik', detail: 'Amaliy sinovlardagi aniq natija' },
+        { step: '02', title: 'Narx va qiymat', detail: 'Har bir so‘mga to‘g‘ri keladigan foyda' },
+        { step: '03', title: 'Jamoa ishonchi', detail: 'Haqiqiy sharhlar va barqarorlik' },
+      ],
+    },
+    {
+      role: 'payoff',
+      archetype: 'kinetic_quote',
+      durationSec: 3.5,
+      cameraMove: 'settle',
+      kicker: 'XULOSA',
+      headline: 'Eng yaxshisi — shovqinli emas, barqaror natija berganidir.',
+      subline: 'Top-3 g‘oliblar jadvali yangilandi.',
+      narration: 'Raqamlar hech qachon aldamaydi: birinchi o‘rin munosiblar qo‘lida.',
+      quoteHighlight: 'barqaror',
+    },
+  ],
+  'anthropic-saas-motion': [
+    {
+      role: 'reveal',
+      archetype: 'comparison_split',
+      durationSec: 4.2,
+      cameraMove: 'orbit-right',
+      kicker: 'ISH JARAYONI',
+      headline: 'Tarqoq fayllar vs Yagona Studio',
+      subline: 'Jamoa bir joyda ishlaganda nimalar o‘zgaradi.',
+      narration: 'O‘nlab ilovalar o‘rniga bitta toza va tushunarli ishchi maydon yetarli.',
+      comparison: {
+        leftTitle: 'Tarqoq tizim',
+        leftPoints: ['Yo‘qolgan versiyalar', 'Sekin kelishuv'],
+        rightTitle: 'Yagona Studio',
+        rightPoints: ['Jonli hamkorlik', 'Bir zumda nashr'],
+      },
+    },
+    {
+      role: 'proof',
+      archetype: 'countdown_hook',
+      durationSec: 3.4,
+      cameraMove: 'push-in',
+      kicker: 'TEZKOR START',
+      headline: 'Bir daqiqada ishga tushiring',
+      subline: 'Murakkab sozlamalarsiz tayyor muhit.',
+      narration: 'Hisob oching va oltmish soniya ichida ilk natijani oling.',
+      countdown: { number: '60', unit: 'SONIYA', label: 'To‘liq tayyor tizim' },
+    },
+  ],
+  'cad-brand-blueprint': [
+    {
+      role: 'reveal',
+      archetype: 'isometric_stack',
+      durationSec: 4.2,
+      cameraMove: 'orbit-right',
+      kicker: 'GEOMETRIYA',
+      headline: 'Brendning uch qatlamli strukturasi',
+      subline: 'Proporsiya, shrift va rang tizimi uyg‘unligi.',
+      narration: 'Har bir chiziq va burchak brend xarakterini aniq ifodalash uchun chiziladi.',
+      steps: [
+        { step: 'A1', title: 'Modulli panjara', detail: 'Oltin kesim asosidagi nisbatlar' },
+        { step: 'B2', title: 'Monogramma ruhi', detail: 'Kichik o‘lchamda ham aniq o‘qilish' },
+        { step: 'C3', title: 'Material palitra', detail: 'Bosma va raqamli muhitda bir xil' },
+      ],
+    },
+    {
+      role: 'proof',
+      archetype: 'kinetic_quote',
+      durationSec: 3.6,
+      cameraMove: 'pull-back',
+      kicker: 'DIZAYN FALSAFASI',
+      headline: 'Ortiqcha bezak olib tashlanganda haqiqiy shakl qoladi.',
+      subline: 'Toza vektor va muhandislik aniqligi.',
+      narration: 'Minimalizm — bu bo‘shliq emas, balki har bir chiziqning ma’nosidir.',
+      quoteHighlight: 'haqiqiy',
+    },
+  ],
+  'tower-stats-3d': [
+    {
+      role: 'reveal',
+      archetype: 'comparison_split',
+      durationSec: 4.2,
+      cameraMove: 'orbit-right',
+      kicker: 'DUEL · A VS B',
+      headline: '2024 va 2026 ko‘rsatkichlari',
+      subline: 'Ikki yil ichidagi keskin sakrash.',
+      narration: 'Oldingi ko‘rsatkichlar bilan bugungi natijani yonma-yon solishtirib ko‘ring.',
+      comparison: {
+        leftTitle: '2024 Holati',
+        leftPoints: ['1.2M foydalanuvchi', 'O‘rtacha 18% o‘sish'],
+        rightTitle: '2026 Holati',
+        rightPoints: ['4.8M foydalanuvchi', 'Yillik 64% sakrash'],
+      },
+    },
+    {
+      role: 'payoff',
+      archetype: 'countdown_hook',
+      durationSec: 3.4,
+      cameraMove: 'push-in',
+      kicker: 'REKORD',
+      headline: 'O‘sish sur’ati to‘xtamayapti',
+      subline: 'Har chorakda yangi cho‘qqi.',
+      narration: 'So‘nggi o‘n ikki oyda bozor ulushi to‘rt barobarga kengaydi.',
+      countdown: { number: '4X', unit: 'O‘SISH', label: 'Bir yillik dinamika' },
+    },
+  ],
+  'cinema-3d': [
+    {
+      role: 'reveal',
+      archetype: 'photo_story_card',
+      durationSec: 4.2,
+      cameraMove: 'push-in',
+      kicker: 'ATMOSFERA',
+      headline: 'Yorug‘lik va soya o‘yini',
+      subline: 'Har bir kadr katta ekran darajasida.',
+      narration: 'Kinematografik yoritish oddiy obyektni ham unutilmas san’at asariga aylantiradi.',
+      photoPrompt: 'cinematic golden hour 3d studio silhouette dramatic volumetric light',
+    },
+    {
+      role: 'payoff',
+      archetype: 'kinetic_quote',
+      durationSec: 3.6,
+      cameraMove: 'pull-back',
+      kicker: 'PREMYERA',
+      headline: 'Tasvir gapirganda ortiqcha so‘zga hojat qolmaydi.',
+      subline: 'Yangi avlod vizual hikoyasi.',
+      narration: 'Tomoshabin ekrandan ko‘z uzolmaydigan muhitni birgalikda yaratamiz.',
+      quoteHighlight: 'Tasvir',
+    },
+  ],
+  'apple-keynote': [
+    {
+      role: 'reveal',
+      archetype: 'comparison_split',
+      durationSec: 4.0,
+      cameraMove: 'orbit-right',
+      kicker: 'YANGILANISH',
+      headline: 'Avvalgi avlod vs Yangi Pro',
+      subline: 'Har bir detal qayta ko‘rib chiqildi.',
+      narration: 'Yengilroq korpus, ikki barobar tez protsessor va tiniqroq ekran.',
+      comparison: {
+        leftTitle: 'Avvalgi avlod',
+        leftPoints: ['Standart tezlik', 'Oddiy displey'],
+        rightTitle: 'Yangi Pro',
+        rightPoints: ['2x tezkor yadro', 'ProMotion 120Hz'],
+      },
+    },
+    {
+      role: 'proof',
+      archetype: 'kinetic_quote',
+      durationSec: 3.5,
+      cameraMove: 'settle',
+      kicker: 'ONE MORE THING',
+      headline: 'Eng kuchli texnologiya — siz sezmaydigan darajada silliq ishlaganidir.',
+      subline: 'Har kuni qo‘lingizda his qiladigan farq.',
+      narration: 'Biz murakkab muhandislikni kundalik qulaylikka aylantirdik.',
+      quoteHighlight: 'silliq',
+    },
+  ],
+  'vox-editorial': [
+    {
+      role: 'reveal',
+      archetype: 'map_route_flow',
+      durationSec: 4.4,
+      cameraMove: 'orbit-right',
+      kicker: 'GEOGRAFIYA',
+      headline: 'Voqea qayergacha yetib bordi?',
+      subline: 'Uchta asosiy nuqta orasidagi bog‘liqlik.',
+      narration: 'Xaritadagi har bir chiziq iqtisodiy va madaniy aloqalar qanday o‘zgarganini ko‘rsatadi.',
+      stops: [
+        { name: 'Markaz', tag: '01 · Manba', fact: 'Asosiy qarorlar qabul qilingan nuqta' },
+        { name: 'Voha', tag: '02 · Tranzit', fact: 'Asosiy oqim o‘tadigan strategik yo‘lak' },
+        { name: 'Mintaqa', tag: '03 · Ta’sir', fact: 'Yangi bozor va imkoniyatlar markazi' },
+      ],
+    },
+    {
+      role: 'proof',
+      archetype: 'comparison_split',
+      durationSec: 4.0,
+      cameraMove: 'pull-back',
+      kicker: 'KONTEKST',
+      headline: 'Kutilgan ssenariy va Haqiqiy manzara',
+      subline: 'Faktlar nimani o‘zgartirdi?',
+      narration: 'Dastlabki taxminlar bilan bugungi real faktlar o‘rtasida katta tafovut bor.',
+      comparison: {
+        leftTitle: 'Dastlabki taxmin',
+        leftPoints: ['Sekin moslashuv', 'Cheklangan ta’sir'],
+        rightTitle: 'Real manzara',
+        rightPoints: ['Tezkor o‘zgarish', 'Global qamrov'],
+      },
+    },
+  ],
+  'swiss-brutalist': [
+    {
+      role: 'reveal',
+      archetype: 'kinetic_quote',
+      durationSec: 3.6,
+      cameraMove: 'push-in',
+      kicker: 'MANIFEST · 02',
+      headline: 'Shakl vazifaga bo‘ysunadi, bezak esa haqiqatni yashirmaydi.',
+      subline: 'Sof tipografika va qat’iy ritm.',
+      narration: 'Shveytsariya uslubida har bir piksel o‘z vazifasini aniq bajaradi.',
+      quoteHighlight: 'vazifaga',
+    },
+    {
+      role: 'proof',
+      archetype: 'bento_metrics',
+      durationSec: 3.8,
+      cameraMove: 'orbit-right',
+      kicker: 'ANIQ FAKTLAR',
+      headline: 'Raqamlar panjarasi',
+      subline: 'Hech qanday ortiqcha bezaksiz.',
+      narration: 'Uchta asosiy raqam loyihaning haqiqiy ko‘lamini darhol ko‘rsatadi.',
+      metrics: [
+        { value: '12', label: 'Modullar', note: 'Qat’iy grid tizimi' },
+        { value: '0.1s', label: 'Reaksiya', note: 'Tezkor kesimlar' },
+        { value: 'A+', label: 'Kontrast', note: 'Maksimal o‘qiluvchanlik' },
+      ],
+    },
+  ],
+  'cyber-hud': [
+    {
+      role: 'reveal',
+      archetype: 'isometric_stack',
+      durationSec: 4.2,
+      cameraMove: 'orbit-right',
+      kicker: 'SYS // LAYERS',
+      headline: 'Kiber-xavfsizlik qatlamlari',
+      subline: 'Har bir paket real vaqtda tekshiriladi.',
+      narration: 'Uch bosqichli himoya protokoli tarmoqqa kiruvchi har bir so‘rovni filtrlaydi.',
+      steps: [
+        { step: 'L1', title: 'Perimetr Firewall', detail: 'Shubhali trafikni bir zumda bloklash' },
+        { step: 'L2', title: 'Zero-Trust Auth', detail: 'Har bir sessiya uchun dinamik kalit' },
+        { step: 'L3', title: 'AI Monitoring', detail: 'Anomaliyalarni oldindan aniqlash' },
+      ],
+    },
+    {
+      role: 'proof',
+      archetype: 'countdown_hook',
+      durationSec: 3.4,
+      cameraMove: 'push-in',
+      kicker: 'LATENCY CHECK',
+      headline: '12 millisoniyada himoya',
+      subline: 'Tezlikni yo‘qotmasdan to‘liq xavfsizlik.',
+      narration: 'Tizim atigi o‘n ikki millisoniyada tahdidni zararsizlantiradi.',
+      countdown: { number: '12', unit: 'MS', label: 'Bloklash tezligi' },
+    },
+  ],
+  'luxury-gold': [
+    {
+      role: 'reveal',
+      archetype: 'photo_story_card',
+      durationSec: 4.2,
+      cameraMove: 'settle',
+      kicker: 'HUNARMANDCHILIK',
+      headline: 'Har bir chokda hashamat va sabr',
+      subline: 'Cheklangan kolleksiya, abadiy did.',
+      narration: 'Haqiqiy nafislik shoshilmasdan, qo‘l mehnati bilan yaratilgan detallarda seziladi.',
+      photoPrompt: 'luxury gold and black minimalist watch atelier macro warm light',
+    },
+    {
+      role: 'payoff',
+      archetype: 'kinetic_quote',
+      durationSec: 3.8,
+      cameraMove: 'pull-back',
+      kicker: 'MEROS',
+      headline: 'Moda o‘tadi, ammo haqiqiy uslub va sifat abadiy qoladi.',
+      subline: 'Yopiq klub a’zolari uchun maxsus taqdimot.',
+      narration: 'Bu shunchaki buyum emas — avloddan avlodga o‘tadigan qadriyat.',
+      quoteHighlight: 'abadiy',
+    },
+  ],
+  'neon-reels': [
+    {
+      role: 'reveal',
+      archetype: 'countdown_hook',
+      durationSec: 3.2,
+      cameraMove: 'push-in',
+      kicker: 'LIVE DROP',
+      headline: 'Atigi 24 soat qoldi',
+      subline: 'Cheklangan seriya tugashiga sanoqli vaqt.',
+      narration: 'Shoshiling, asosiy kolleksiya yopilishiga atigi yigirma to‘rt soat qoldi.',
+      countdown: { number: '24', unit: 'SOAT', label: 'Aksiya yakuni' },
+    },
+    {
+      role: 'proof',
+      archetype: 'bento_metrics',
+      durationSec: 3.8,
+      cameraMove: 'orbit-right',
+      kicker: 'TREND',
+      headline: 'Nega hamma shu haqida gapiryapti?',
+      subline: 'Tungi shahar energiyasi va yorqin ritm.',
+      narration: 'Minglab yoshlar tanlagan yangi format endi sizning qo‘lingizda.',
+      metrics: [
+        { value: '50K+', label: 'Tomosha', note: 'Birinchi kechada' },
+        { value: '4.9★', label: 'Baho', note: 'Ishtirokchilar fikri' },
+        { value: '100%', label: 'Vibe', note: 'Sof energiya' },
+      ],
+    },
+  ],
+  'corporate-bento': [
+    {
+      role: 'reveal',
+      archetype: 'timeline_steps',
+      durationSec: 4.2,
+      cameraMove: 'orbit-right',
+      kicker: 'STRATEGIYA',
+      headline: 'Choraklik o‘sish yo‘l xaritasi',
+      subline: 'Har bir bo‘lim uchun aniq vazifa va muddat.',
+      narration: 'Uch bosqichli reja kompaniya daromadini barqaror oshirishga xizmat qiladi.',
+      steps: [
+        { step: 'Q1', title: 'Optimizatsiya', detail: 'Ichki xarajatlarni 18% kamaytirish' },
+        { step: 'Q2', title: 'Kengayish', detail: 'Yangi hududiy filiallarni ochish' },
+        { step: 'Q3', title: 'Avtomatika', detail: 'CRM va hisobotlarni birlashtirish' },
+      ],
+    },
+    {
+      role: 'proof',
+      archetype: 'comparison_split',
+      durationSec: 4.0,
+      cameraMove: 'pull-back',
+      kicker: 'SAMARADORLIK',
+      headline: 'Eski hisobot vs Bento Dashboard',
+      subline: 'Rahbarlar uchun tezkor qaror vositasi.',
+      narration: 'Qalin jadvallar o‘rniga bitta ekranda barcha asosiy ko‘rsatkichlarni ko‘ring.',
+      comparison: {
+        leftTitle: 'Excel jadvallar',
+        leftPoints: ['Haftalik kechikish', 'Murakkab tahlil'],
+        rightTitle: 'Bento Tizim',
+        rightPoints: ['Jonli ko‘rsatkich', 'Aniq prognoz'],
+      },
+    },
+  ],
+  'retro-vhs': [
+    {
+      role: 'reveal',
+      archetype: 'photo_story_card',
+      durationSec: 4.0,
+      cameraMove: 'push-in',
+      kicker: 'ARCHIVE · 1998',
+      headline: 'Kassetadagi iliq xotiralar',
+      subline: 'Analog donadorlik va haqiqiy nostalgiya.',
+      narration: 'O‘sha davrning o‘ziga xos rangi va ovozi yana ekranga qaytmoqda.',
+      photoPrompt: 'retro 90s analog film aesthetic neon arcade night photography',
+    },
+    {
+      role: 'payoff',
+      archetype: 'kinetic_quote',
+      durationSec: 3.6,
+      cameraMove: 'settle',
+      kicker: 'REWIND',
+      headline: 'Ba’zan oldinga yurish uchun o‘tmishning eng yaxshi ohangini eslash kerak.',
+      subline: 'Vintage ruhiyat, zamonaviy sifat.',
+      narration: 'Klassik uslub hech qachon eskirmaydi — u shunchaki yangicha yangraydi.',
+      quoteHighlight: 'ohangini',
+    },
+  ],
+  'nature-organic': [
+    {
+      role: 'reveal',
+      archetype: 'timeline_steps',
+      durationSec: 4.2,
+      cameraMove: 'orbit-right',
+      kicker: 'TABIIY MANBA',
+      headline: 'Daladan dasturxongacha toza yo‘l',
+      subline: 'Hech qanday sun’iy qo‘shimchalarsiz.',
+      narration: 'Har bir mahsulot quyosh nuri va toza tabiat bag‘rida yetishtiriladi.',
+      steps: [
+        { step: '01', title: 'Organik urug‘', detail: 'Tabiiy tuproqda parvarish' },
+        { step: '02', title: 'Sovuq siqish', detail: 'Barcha vitaminlarni saqlab qolish' },
+        { step: '03', title: 'Eko qadoq', detail: 'Tabiatga zarar yetkazmaydigan idish' },
+      ],
+    },
+    {
+      role: 'proof',
+      archetype: 'kinetic_quote',
+      durationSec: 3.8,
+      cameraMove: 'pull-back',
+      kicker: 'TABIAT SADOSI',
+      headline: 'Tabiat bergan sof ne’mat — tanangiz va ruhingiz uchun eng yaxshi g‘amxo‘rlik.',
+      subline: '100% tabiiy tarkib va halol sifat.',
+      narration: 'Sog‘lom hayot har kuni tanlaydigan kichik va to‘g‘ri qarorlardan boshlanadi.',
+      quoteHighlight: 'sof',
+    },
+  ],
+  'news-broadcast': [
+    {
+      role: 'reveal',
+      archetype: 'map_route_flow',
+      durationSec: 4.2,
+      cameraMove: 'orbit-right',
+      kicker: 'JONLI XARITA',
+      headline: 'Voqea joyidan tezkor tafsilot',
+      subline: 'Hududlar bo‘yicha so‘nggi ma’lumotlar.',
+      narration: 'Muxbirlarimiz uchta asosiy nuqtadan vaziyat rivojini kuzatib bormoqda.',
+      stops: [
+        { name: 'Poytaxt', tag: '01 · Bayonot', fact: 'Rasmiy brifing bo‘lib o‘tdi' },
+        { name: 'Hudud', tag: '02 · Amaliyot', fact: 'Yangi loyiha ishga tushirildi' },
+        { name: 'Xalqaro', tag: '03 · Munosabat', fact: 'Hamkorlar ijobiy baho berdi' },
+      ],
+    },
+    {
+      role: 'proof',
+      archetype: 'bento_metrics',
+      durationSec: 3.8,
+      cameraMove: 'pull-back',
+      kicker: 'TEZKOR RAQAMLAR',
+      headline: 'Kun statistikasi',
+      subline: 'Rasmiy manbalar tasdiqlagan ko‘rsatkichlar.',
+      narration: 'Bugungi asosiy raqamlar vaziyatning ijobiy tomonga o‘zgarganini ko‘rsatmoqda.',
+      metrics: [
+        { value: '+28%', label: 'Faollik', note: 'O‘tgan oyga nisbatan' },
+        { value: '14 ta', label: 'Hudud', note: 'To‘liq qamrov' },
+        { value: 'LIVE', label: 'Status', note: 'Yangilanib bormoqda' },
+      ],
+    },
+  ],
+  'blueprint-cad': [
+    {
+      role: 'reveal',
+      archetype: 'isometric_stack',
+      durationSec: 4.2,
+      cameraMove: 'orbit-right',
+      kicker: 'KONSTRUKSIYA',
+      headline: 'Muhandislik qatlamlari',
+      subline: 'Millimetr aniqligidagi loyiha chizmasi.',
+      narration: 'Bino mustahkamligi poydevordan tom qismigacha bo‘lgan aniq hisob-kitobga bog‘liq.',
+      steps: [
+        { step: '01', title: 'Geodeziya', detail: 'Grunt va yuklama tahlili' },
+        { step: '02', title: 'Karkas', detail: 'Seysmik bardoshli temir-beton' },
+        { step: '03', title: 'Fasad', detail: 'Energiya tejovchi zamonaviy qoplama' },
+      ],
+    },
+    {
+      role: 'proof',
+      archetype: 'comparison_split',
+      durationSec: 4.0,
+      cameraMove: 'pull-back',
+      kicker: 'LOYIHA TAHLILI',
+      headline: 'Oddiy chizma vs 3D BIM',
+      subline: 'Xatolarni qurilishdan oldin bartaraf eting.',
+      narration: 'Raqamli egizak yordamida barcha muhandislik tarmoqlarini oldindan tekshiramiz.',
+      comparison: {
+        leftTitle: 'Qog‘oz chizma',
+        leftPoints: ['Yashirin to‘qnashuvlar', 'Ortiqcha xarajat'],
+        rightTitle: 'BIM Model',
+        rightPoints: ['100% aniqlik', 'Tejalgan byudjet'],
+      },
+    },
+  ],
+  'pastel-soft': [
+    {
+      role: 'reveal',
+      archetype: 'photo_story_card',
+      durationSec: 4.0,
+      cameraMove: 'settle',
+      kicker: 'PARVARISH',
+      headline: 'Yumshoq tekstura va tabiiy parvarish',
+      subline: 'Har kungi go‘zallik marosimingiz uchun.',
+      narration: 'Yengil formula terini namlantirib, tabiiy yorqinlik baxsh etadi.',
+      photoPrompt: 'pastel minimalist skincare bottle soft sunlight aesthetic studio',
+    },
+    {
+      role: 'payoff',
+      archetype: 'kinetic_quote',
+      durationSec: 3.6,
+      cameraMove: 'pull-back',
+      kicker: 'ILHOM',
+      headline: 'O‘zingizga ajratgan besh daqiqa — kun davomidagi eng yaxshi sarmoya.',
+      subline: 'Sokinlik, nafislik va o‘ziga ishonch.',
+      narration: 'Har bir tongni o‘zingizga bo‘lgan mehr va yumshoq parvarish bilan boshlang.',
+      quoteHighlight: 'mehr',
+    },
+  ],
+  'sport-impact': [
+    {
+      role: 'reveal',
+      archetype: 'countdown_hook',
+      durationSec: 3.2,
+      cameraMove: 'push-in',
+      kicker: 'CHALLENGE',
+      headline: '30 kunlik o‘zgarish',
+      subline: 'Bugun boshlasangiz, bir oydan keyin o‘zingizga rahmat aytasiz.',
+      narration: 'Hech qanday bahona yo‘q — o‘ttiz kunlik intizom hamma narsani o‘zgartiradi.',
+      countdown: { number: '30', unit: 'KUN', label: 'Maksimal intizom' },
+    },
+    {
+      role: 'proof',
+      archetype: 'comparison_split',
+      durationSec: 3.8,
+      cameraMove: 'orbit-right',
+      kicker: 'VS O‘ZINGIZ',
+      headline: 'Kechagi siz va Bugungi natija',
+      subline: 'Har mashg‘ulot — yangi rekord.',
+      narration: 'Raqibingiz boshqalar emas, kechagi sustkashlik va qo‘rquvdir.',
+      comparison: {
+        leftTitle: 'Bahonalar',
+        leftPoints: ['Ertaga boshlayman', 'Vaqtim yo‘q'],
+        rightTitle: 'Chempion',
+        rightPoints: ['Har kuni harakat', 'To‘xtamas intizom'],
+      },
+    },
+  ],
+};
+
+export interface TemplateScenePreset {
+  id: string;
+  templateId: StudioTemplateId;
+  templateName: string;
+  accentColor: string;
+  beat: StarterBeatSpec;
+}
+
+export function getTemplateLibraryItems(): TemplateScenePreset[] {
+  const items: TemplateScenePreset[] = [];
+  for (const tpl of STUDIO_TEMPLATES) {
+    const deck = STARTER_DECKS[tpl.id];
+    const extra = EXTRA_TEMPLATE_ITEMS[tpl.id] || [];
+    const combined = [...(deck?.beats || []), ...extra];
+    combined.forEach((b, idx) => {
+      items.push({
+        id: `${tpl.id}__${idx}`,
+        templateId: tpl.id,
+        templateName: tpl.name,
+        accentColor: tpl.palette.accent,
+        beat: b,
+      });
+    });
+  }
+  return items;
+}
+
 export function buildStarterBeatsForTemplate(tpl: StudioTemplateDefinition, now: number): StudioBeat[] {
   const deck = STARTER_DECKS[tpl.id] || STARTER_DECKS['cinema-3d'];
-  return deck.beats.map((b, idx) => ({
+  const extra = EXTRA_TEMPLATE_ITEMS[tpl.id] || [];
+  // Insert extra varied items right before the final endcard so every template starts with 5-6 diverse scenes!
+  const baseBeats = deck.beats;
+  const endcard = baseBeats[baseBeats.length - 1];
+  const bodyBeats = baseBeats.slice(0, -1);
+  const fullDeck = endcard ? [...bodyBeats, ...extra, endcard] : [...baseBeats, ...extra];
+
+  return fullDeck.map((b, idx) => ({
     ...b,
     id: `beat-${now.toString(36)}-${idx + 1}`,
     transition: b.transition || tpl.defaultTransition,

@@ -41,7 +41,8 @@ import {
   type StudioTransition,
   type StudioVoiceStyle,
 } from '@/lib/studio/types';
-import { getStudioTemplate } from '@/lib/studio/templates';
+import { STUDIO_TEMPLATES, getStudioTemplate } from '@/lib/studio/templates';
+import { LOTTIE_PRESETS } from '@/lib/studio/lottiePresets';
 import { TemplateGallery } from './TemplateGallery';
 
 interface StudioInspectorProps {
@@ -135,6 +136,54 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
   const [musicQuery, setMusicQuery] = useState('ambient cinematic');
   const [musicSearching, setMusicSearching] = useState(false);
   const [musicResults, setMusicResults] = useState<OpenMusicItem[]>([]);
+  const [mediaSearchQuery, setMediaSearchQuery] = useState('');
+  const [mediaSearching, setMediaSearching] = useState<'photo' | 'icon' | null>(null);
+  const [mediaSearchError, setMediaSearchError] = useState<string | null>(null);
+
+  const handleHybridMediaSearch = async (type: 'photo' | 'icon') => {
+    const query = (mediaSearchQuery.trim() || selectedBeat.headline || project.title).trim();
+    if (!query || mediaSearching) return;
+    setMediaSearching(type);
+    setMediaSearchError(null);
+    try {
+      const res = await fetch('/api/v1/videos/studio/media-search', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(
+          type === 'icon'
+            ? { query, type: 'icon', accent: project.palette.accent }
+            : { query, type: 'photo' }
+        ),
+      });
+      const data = await res.json();
+      if (!data.success) {
+        setMediaSearchError(data.error || 'Qidiruvda xatolik');
+        return;
+      }
+      if (type === 'icon') {
+        if (data.dataUrl) {
+          onUpdateBeat({ iconDataUrl: data.dataUrl });
+        } else {
+          setMediaSearchError('Ikonka topilmadi');
+        }
+      } else {
+        if (data.imageDataUrl || data.videoUrl) {
+          onUpdateBeat({
+            imageDataUrl: data.imageDataUrl ?? null,
+            videoUrl: data.videoUrl ?? null,
+            archetype: data.videoUrl ? 'video_clip' : 'photo_story_card',
+            mediaSource: data.source,
+          });
+        } else {
+          setMediaSearchError('Real media topilmadi');
+        }
+      }
+    } catch {
+      setMediaSearchError('Server bilan aloqa xatosi');
+    } finally {
+      setMediaSearching(null);
+    }
+  };
 
   const handleSearchOpenMusic = async (overrideQuery?: string) => {
     const q = (overrideQuery ?? musicQuery).trim();
@@ -258,6 +307,181 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                     </button>
                   );
                 })}
+              </div>
+
+              <div className="pt-1">
+                <label className="block text-[10px] text-slate-400 mb-1">
+                  Sahna uslubi (Shablon aralashtirish)
+                </label>
+                <select
+                  value={selectedBeat.templateId || ''}
+                  onChange={(e) =>
+                    onUpdateBeat({
+                      templateId: (e.target.value || undefined) as StudioTemplateId | undefined,
+                    })
+                  }
+                  className="w-full bg-[#0d1016] border border-[#252a38] focus:border-emerald-500 rounded-lg px-2.5 py-1.5 text-xs font-medium text-white outline-none"
+                >
+                  <option value="">
+                    Loyiha asosiy uslubi ({getStudioTemplate(project.templateId).name})
+                  </option>
+                  {STUDIO_TEMPLATES.map((tpl) => (
+                    <option key={tpl.id} value={tpl.id}>
+                      {tpl.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="pt-1 space-y-1.5">
+                <label className="block text-[10px] text-slate-400">
+                  Lottie Animatsiya (Vektor harakat)
+                </label>
+                <select
+                  value={selectedBeat.lottiePreset || ''}
+                  onChange={(e) =>
+                    onUpdateBeat({
+                      lottiePreset: e.target.value || undefined,
+                    })
+                  }
+                  className="w-full bg-[#0d1016] border border-[#252a38] focus:border-emerald-500 rounded-lg px-2.5 py-1.5 text-xs font-medium text-white outline-none"
+                >
+                  <option value="">Avto / Lottie yo‘q</option>
+                  {LOTTIE_PRESETS.map((lp) => (
+                    <option key={lp.id} value={lp.id}>
+                      {lp.label} ({lp.category})
+                    </option>
+                  ))}
+                </select>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    value={selectedBeat.lottieUrl || ''}
+                    onChange={(e) =>
+                      onUpdateBeat({
+                        lottieUrl: e.target.value.trim() || null,
+                      })
+                    }
+                    placeholder="Lottie .json URL (yoki fayl yuklang)..."
+                    className="flex-1 bg-[#0d1016] border border-[#252a38] focus:border-emerald-500 rounded-lg px-2.5 py-1 text-[11px] text-slate-200 placeholder:text-slate-600 outline-none"
+                  />
+                  <label className="px-2 py-1 rounded-lg bg-[#1d2230] hover:bg-[#262d3f] border border-[#2e3548] text-[10px] font-semibold text-emerald-300 cursor-pointer shrink-0">
+                    .json
+                    <input
+                      type="file"
+                      accept=".json,application/json"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!file) return;
+                        try {
+                          const txt = await file.text();
+                          JSON.parse(txt);
+                          const dataUrl = `data:application/json;base64,${btoa(unescape(encodeURIComponent(txt)))}`;
+                          onUpdateBeat({ lottieUrl: dataUrl });
+                        } catch {}
+                      }}
+                    />
+                  </label>
+                </div>
+              </div>
+            </section>
+
+            {/* 1b. Real Media & AI SVG */}
+            <section className="space-y-2 bg-[#161922] border border-[#232836] rounded-xl p-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] font-bold uppercase tracking-[0.08em] text-slate-400">
+                  Real Media &amp; AI SVG
+                </span>
+                {selectedBeat.mediaSource && (
+                  <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-[9px] font-mono font-semibold text-emerald-300 truncate max-w-[140px]">
+                    Manba: {selectedBeat.mediaSource}
+                  </span>
+                )}
+              </div>
+
+              {selectedBeat.svgLayers && selectedBeat.svgLayers.length > 0 && (
+                <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-violet-500/10 border border-violet-500/30 text-[10px] text-violet-200">
+                  <span className="truncate font-medium">
+                    AI SVG sahna ({selectedBeat.svgLayers.length} qatlam)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onUpdateBeat({ svgLayers: undefined })}
+                    className="text-rose-300 hover:text-rose-200 font-semibold shrink-0 cursor-pointer"
+                  >
+                    Olib tashlash
+                  </button>
+                </div>
+              )}
+
+              {selectedBeat.iconDataUrl && (
+                <div className="flex items-center justify-between gap-2 px-2 py-1 rounded-lg bg-[#0d1016] border border-[#252a38]">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <img
+                      src={selectedBeat.iconDataUrl}
+                      alt="Ikonka"
+                      className="w-5 h-5 object-contain shrink-0"
+                    />
+                    <span className="text-[10px] text-slate-300 truncate">Ikonka biriktirilgan</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onUpdateBeat({ iconDataUrl: null })}
+                    className="text-[10px] text-slate-400 hover:text-rose-400 shrink-0 cursor-pointer"
+                  >
+                    Olib tashlash
+                  </button>
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <label className="block text-[10px] text-slate-400">
+                  Real rasm/ikonka qidirish
+                </label>
+                <input
+                  value={mediaSearchQuery}
+                  onChange={(e) => setMediaSearchQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleHybridMediaSearch('photo');
+                    }
+                  }}
+                  placeholder={selectedBeat.headline || 'Masalan: Registan Samarkand, rocket...'}
+                  className="w-full bg-[#0d1016] border border-[#252a38] focus:border-emerald-500 rounded-lg px-2.5 py-1.5 text-[11px] text-white placeholder:text-slate-600 outline-none"
+                />
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    disabled={mediaSearching !== null}
+                    onClick={() => handleHybridMediaSearch('photo')}
+                    className="flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#1e2330] hover:bg-[#272d3d] disabled:opacity-50 border border-[#2e3547] text-[11px] font-semibold text-slate-200 cursor-pointer"
+                  >
+                    {mediaSearching === 'photo' ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400" />
+                    ) : (
+                      <ImageIcon className="w-3.5 h-3.5 text-emerald-400" />
+                    )}
+                    <span>Real Foto</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={mediaSearching !== null}
+                    onClick={() => handleHybridMediaSearch('icon')}
+                    className="flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#1e2330] hover:bg-[#272d3d] disabled:opacity-50 border border-[#2e3547] text-[11px] font-semibold text-slate-200 cursor-pointer"
+                  >
+                    {mediaSearching === 'icon' ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-violet-400" />
+                    ) : (
+                      <Sparkles className="w-3.5 h-3.5 text-violet-400" />
+                    )}
+                    <span>Ikonka (SVG)</span>
+                  </button>
+                </div>
+                {mediaSearchError && (
+                  <p className="text-[10px] text-rose-400">{mediaSearchError}</p>
+                )}
               </div>
             </section>
 

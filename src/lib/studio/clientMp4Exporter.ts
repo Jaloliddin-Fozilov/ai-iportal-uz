@@ -4,6 +4,7 @@ import { Muxer, ArrayBufferTarget } from 'mp4-muxer';
 import type { StudioProject } from './types';
 import { StudioCanvasCompositor } from './clientRenderer';
 import { renderStudioMusicLoopBuffer } from './bgMusicEngine';
+import { scheduleBeatTransitionSfx, scheduleHookImpactSfx } from './sfxEngine';
 
 export type ExportQuality = 'hd' | 'fullhd';
 
@@ -306,26 +307,17 @@ export async function synthesizeMixedAudioBuffer(
       }
     }
 
-    if (i > 0) {
-      const sfxLen = Math.floor(0.26 * sampleRate);
-      const noiseBuf = offline.createBuffer(1, sfxLen, sampleRate);
-      const ch = noiseBuf.getChannelData(0);
-      for (let s = 0; s < sfxLen; s++) {
-        const env = Math.sin((s / sfxLen) * Math.PI);
-        ch[s] = (Math.random() * 2 - 1) * env * 0.075;
-      }
-      const sfxSrc = offline.createBufferSource();
-      sfxSrc.buffer = noiseBuf;
-      const filter = offline.createBiquadFilter();
-      filter.type = 'bandpass';
-      filter.frequency.value = 680;
-      filter.Q.value = 1.8;
-      sfxSrc.connect(filter);
-      filter.connect(offline.destination);
-      sfxSrc.start(Math.max(0, cursorSec - 0.08));
+    if (i === 0) {
+      scheduleHookImpactSfx(offline, offline.destination, 0.03, 0.15);
+    } else {
+      scheduleBeatTransitionSfx(offline, offline.destination, beat.transition, Math.max(0, cursorSec - 0.06), 0.17);
     }
 
     cursorSec += dur;
+  }
+
+  if (totalSec > 0.6 && (hasCustomMusic || bgPreset !== 'none')) {
+    bgGainNode.gain.setTargetAtTime(0.0001, Math.max(0, totalSec - 0.55), 0.18);
   }
 
   return offline.startRendering();

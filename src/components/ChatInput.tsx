@@ -20,7 +20,8 @@ import {
   MicOff,
   Video,
   Palette,
-  Check
+  Check,
+  Globe
 } from 'lucide-react';
 import { ModelSelector } from './ModelSelector';
 import { ChatAttachment } from '@/lib/core/types';
@@ -46,6 +47,8 @@ interface ChatInputProps {
   onChangeVideoMode?: (mode: 'auto' | 'ai-cinema' | 'motion-code') => void;
   videoTemplateId?: StudioTemplateId | 'auto';
   onChangeVideoTemplateId?: (id: StudioTemplateId | 'auto') => void;
+  webSearchMode?: boolean | 'auto';
+  onChangeWebSearchMode?: (mode: boolean | 'auto') => void;
 }
 
 export const ChatInput: React.FC<ChatInputProps> = ({
@@ -62,6 +65,8 @@ export const ChatInput: React.FC<ChatInputProps> = ({
   onChangeVideoMode,
   videoTemplateId = 'auto',
   onChangeVideoTemplateId,
+  webSearchMode = 'auto',
+  onChangeWebSearchMode,
 }) => {
   const [input, setInput] = useState('');
   const [showSystemSettings, setShowSystemSettings] = useState(false);
@@ -507,6 +512,34 @@ export const ChatInput: React.FC<ChatInputProps> = ({
             >
               <Wand2 className="w-3.5 h-3.5" />
             </button>
+
+            {onChangeWebSearchMode && (
+              <button
+                type="button"
+                onClick={() =>
+                  onChangeWebSearchMode(
+                    webSearchMode === 'auto' ? true : webSearchMode === true ? false : 'auto'
+                  )
+                }
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-[10px] font-bold transition-colors cursor-pointer shrink-0 border ${
+                  webSearchMode === true
+                    ? 'bg-sky-50 border-sky-300 text-sky-700'
+                    : webSearchMode === 'auto'
+                    ? 'bg-slate-100 border-slate-200 text-slate-600 hover:bg-slate-200/70'
+                    : 'bg-white border-slate-200 text-slate-400 hover:text-slate-600'
+                }`}
+                title="Internetdan real ma'lumot qidirish (Avto / Doim / O'chiq)"
+              >
+                <Globe className="w-3 h-3" />
+                <span>
+                  {webSearchMode === true
+                    ? 'Web: Doim'
+                    : webSearchMode === 'auto'
+                    ? 'Web: Avto'
+                    : 'Web: O‘chiq'}
+                </span>
+              </button>
+            )}
           </div>
 
           {isVideoMode && onChangeVideoAspectRatio && (

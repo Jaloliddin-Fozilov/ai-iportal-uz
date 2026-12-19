@@ -4,7 +4,11 @@ import { masterRouter } from '../core/router';
 import { analyzeVideoIntentWithAI } from './videoIntentArchitect';
 import { selectVideoSkillsContext } from './videoSkillsLoader';
 import { writeVideoScreenplayWithAI } from './videoScreenwriter';
+import { searchWebForData } from './webSearchService';
+import { pickLottiePresetForBeat } from '../studio/lottiePresets';
 import { fetchAIPhotoDataUri, resolveUserImageDataUri } from './codedVideoService';
+import { fetchIconifySvgDataUri, fetchRealMediaForBeat } from './realMediaFetcher';
+import { generateBespokeSvgSceneWithAI } from './aiSceneCoder';
 import { generateSpeech } from './audioService';
 import type { VideoAspectRatio } from './videoService';
 import { canAccessStudioProject } from './studioAuth';
@@ -20,6 +24,7 @@ import {
   type StudioProject,
   type StudioTemplateId,
   type StudioTransition,
+  type StudioVisualMode,
   type StudioVoiceStyle,
 } from '../studio/types';
 import {
@@ -166,6 +171,49 @@ export async function synthesizeStudioBeatSpeech(
   }
 }
 
+function pickBeatTemplateOverride(
+  archetype: StudioBeat['archetype'],
+  idx: number,
+  totalBeats: number,
+  projectTemplateId: StudioTemplateId,
+  prompt: string
+): StudioTemplateId | undefined {
+  // Keep Beat 0 (hook) and final Beat (endcard) in the project's primary hero template
+  if (idx === 0 || idx >= totalBeats - 1) return undefined;
+  const lower = (prompt || '').toLowerCase();
+  const isTech = /\b(ai|kod|dastur|app|saas|texnolog|kiber|server|api)\b/i.test(lower);
+  const isHistoryOrTravel = /\b(tarix|yodgorlik|samarqand|buxoro|xiva|sayohat|meros|madaniyat|registon)\b/i.test(lower);
+
+  let chosen: StudioTemplateId | undefined;
+  switch (archetype) {
+    case 'photo_story_card':
+      chosen = isHistoryOrTravel ? 'cinema-3d' : isTech ? 'emerald-tech-explainer' : 'luxury-gold';
+      break;
+    case 'map_route_flow':
+      chosen = 'vox-editorial';
+      break;
+    case 'bento_metrics':
+      chosen = isHistoryOrTravel ? 'vox-editorial' : idx % 2 === 0 ? 'tower-stats-3d' : 'corporate-bento';
+      break;
+    case 'comparison_split':
+      chosen = 'top-ranking-board';
+      break;
+    case 'countdown_hook':
+      chosen = 'crimson-editorial-reels';
+      break;
+    case 'kinetic_quote':
+      chosen = isHistoryOrTravel ? 'luxury-gold' : 'swiss-brutalist';
+      break;
+    case 'isometric_stack':
+    case 'timeline_steps':
+      chosen = isTech ? 'emerald-tech-explainer' : 'anthropic-saas-motion';
+      break;
+    default:
+      chosen = undefined;
+  }
+  return chosen && chosen !== projectTemplateId ? chosen : undefined;
+}
+
 export async function createStudioProjectFromPrompt(params: {
   ownerId: string;
   prompt: string;
@@ -173,11 +221,13 @@ export async function createStudioProjectFromPrompt(params: {
   durationSec?: number;
   withAudio?: boolean;
   templateId?: StudioTemplateId | 'auto';
+  visualMode?: StudioVisualMode;
   imageUrl?: string;
   imageDataUrl?: string;
   extraImageDataUrls?: string[];
   imageRole?: StudioImageRole;
   fileTextContext?: string;
+  webSearch?: boolean;
   messages?: unknown[];
   existingProjectId?: string;
   existingHistory?: StudioAssistantMessage[];
@@ -189,15 +239,18 @@ export async function createStudioProjectFromPrompt(params: {
     durationSec,
     withAudio = true,
     templateId,
+    visualMode = 'hybrid',
     imageUrl,
     imageDataUrl,
     extraImageDataUrls = [],
     imageRole = 'auto',
     fileTextContext,
+    webSearch = true,
     messages = [],
     existingProjectId,
     existingHistory,
   } = params;
+  const resolvedVisualMode: StudioVisualMode = visualMode || 'hybrid';
 
   const uploadedDataUrl = await resolveUserImageDataUri(imageUrl, imageDataUrl);
   const resolvedExtraImages = (
@@ -212,15 +265,18 @@ export async function createStudioProjectFromPrompt(params: {
     ? `${prompt}\n\n[Attached File Reference]:\n${fileTextContext.slice(0, 2200)}`
     : prompt;
 
-  const intent = await analyzeVideoIntentWithAI({
-    prompt: promptWithFile,
-    requestedAspectRatio: aspectRatio,
-    requestedDuration: durationSec,
-    requestedWithAudio: withAudio,
-    requestedMode: 'motion-code',
-    hasUserImage: Boolean(uploadedDataUrl),
-    messages: Array.isArray(messages) ? messages : [],
-  });
+  const [intent, webBundle] = await Promise.all([
+    analyzeVideoIntentWithAI({
+      prompt: promptWithFile,
+      requestedAspectRatio: aspectRatio,
+      requestedDuration: durationSec,
+      requestedWithAudio: withAudio,
+      requestedMode: 'motion-code',
+      hasUserImage: Boolean(uploadedDataUrl),
+      messages: Array.isArray(messages) ? messages : [],
+    }),
+    webSearch ? searchWebForData(prompt).catch(() => null) : Promise.resolve(null),
+  ]);
 
   // Determine whether attached image is genuinely a Brand Logo OR a scene/sample/reference image
   const treatAsBrandLogo = Boolean(
@@ -253,6 +309,7 @@ export async function createStudioProjectFromPrompt(params: {
     width: dims.width,
     height: dims.height,
     palette: activePalette,
+    webContext: webBundle?.contextBlock,
   });
 
   // Default Uzbek Reels to punchy male Gapiring voice unless screenplay explicitly asked otherwise
@@ -281,27 +338,158 @@ export async function createStudioProjectFromPrompt(params: {
 
   const beatsWithAssets: StudioBeat[] = await Promise.all(
     screenplay.beats.map(async (sb, idx): Promise<StudioBeat> => {
-      let beatArchetype = sb.archetype;
+      let beatArchetype: StudioBeatArchetype = sb.archetype;
       const customImage: string | null = userImageSlotMap.get(idx) || null;
-      if (customImage) {
-        beatArchetype = 'photo_story_card';
-      }
+      const isOutro = beatArchetype === 'brand_logo_outro' || sb.role === 'endcard';
 
-      const [photoDataUrl, ttsRes] = await Promise.all([
-        customImage
-          ? Promise.resolve(customImage)
-          : sb.photoPrompt
-          ? fetchAIPhotoDataUri(sb.photoPrompt, dims.width, dims.height, 4100 + idx * 91).catch(() => null)
-          : Promise.resolve(null),
+      let photoDataUrl: string | null = null;
+      let videoUrl: string | null = null;
+      let svgLayers: string[] | undefined;
+      let iconDataUrl: string | null = null;
+      let mediaSource: string | undefined;
+
+      const mediaQuery = `${prompt} ${sb.headline}`.trim();
+      const fallbackPhotoPrompt =
+        sb.photoPrompt || `${intent.visualDirection}, ${sb.headline}, cinematic photography`;
+
+      const visualPromise = (async () => {
+        if (customImage) {
+          beatArchetype = 'photo_story_card';
+          photoDataUrl = customImage;
+          mediaSource = 'user-upload';
+          return;
+        }
+
+        if (resolvedVisualMode === 'cinema-media') {
+          if (beatArchetype === 'brand_logo_outro' && treatAsBrandLogo) return;
+          const mediaRes = await fetchRealMediaForBeat({
+            query: mediaQuery,
+            fallbackPrompt: fallbackPhotoPrompt,
+            width: dims.width,
+            height: dims.height,
+            seed: 4100 + idx * 91,
+            preferRealPhoto: true,
+          }).catch(() => null);
+
+          if (mediaRes) {
+            if (mediaRes.source !== 'none') mediaSource = mediaRes.source;
+            if (mediaRes.videoUrl) {
+              beatArchetype = 'video_clip';
+              videoUrl = mediaRes.videoUrl;
+            } else if (mediaRes.imageDataUrl) {
+              photoDataUrl = mediaRes.imageDataUrl;
+              if (sb.archetype === 'hero_3d_title' || sb.archetype === 'photo_story_card') {
+                beatArchetype = 'photo_story_card';
+              }
+            }
+          }
+          return;
+        }
+
+        if (resolvedVisualMode === 'motion-svg') {
+          if (!isOutro) {
+            const svgRes = await generateBespokeSvgSceneWithAI({
+              prompt,
+              beatTitle: sb.headline,
+              beatSubline: sb.subline,
+              beatRole: sb.role,
+              beatArchetype,
+              palette: activePalette,
+              webContext: webBundle?.contextBlock,
+            }).catch(() => null);
+            if (svgRes && svgRes.layers.length > 0) {
+              svgLayers = svgRes.layers;
+              mediaSource = svgRes.source;
+            }
+          } else if (!treatAsBrandLogo) {
+            iconDataUrl = await fetchIconifySvgDataUri(
+              intent.brandName || prompt,
+              activePalette.accent
+            ).catch(() => null);
+          }
+          return;
+        }
+
+        // Default 'hybrid' visual mode: real media on hook/even/photo beats + AI SVG & Iconify on explainer beats
+        if (
+          idx === 0 ||
+          beatArchetype === 'photo_story_card' ||
+          (idx % 2 === 0 && idx < screenplay.beats.length - 1)
+        ) {
+          const mediaRes = await fetchRealMediaForBeat({
+            query: mediaQuery,
+            fallbackPrompt: fallbackPhotoPrompt,
+            width: dims.width,
+            height: dims.height,
+            seed: 4100 + idx * 91,
+            preferRealPhoto: true,
+          }).catch(() => null);
+
+          if (mediaRes) {
+            if (mediaRes.source !== 'none') mediaSource = mediaRes.source;
+            if (mediaRes.videoUrl) {
+              beatArchetype = 'video_clip';
+              videoUrl = mediaRes.videoUrl;
+            } else if (mediaRes.imageDataUrl && (idx === 0 || sb.archetype === 'photo_story_card')) {
+              photoDataUrl = mediaRes.imageDataUrl;
+            }
+          }
+        } else if (idx % 2 === 1 && !isOutro) {
+          const [svgRes, iconRes] = await Promise.all([
+            generateBespokeSvgSceneWithAI({
+              prompt,
+              beatTitle: sb.headline,
+              beatSubline: sb.subline,
+              beatRole: sb.role,
+              beatArchetype,
+              palette: activePalette,
+              webContext: webBundle?.contextBlock,
+            }).catch(() => null),
+            fetchIconifySvgDataUri(`${sb.kicker} ${sb.headline}`, activePalette.accent).catch(
+              () => null
+            ),
+          ]);
+          if (svgRes && svgRes.layers.length > 0) {
+            svgLayers = svgRes.layers;
+            mediaSource = svgRes.source;
+          }
+          if (iconRes) {
+            iconDataUrl = iconRes;
+          }
+        } else if (isOutro && !treatAsBrandLogo) {
+          iconDataUrl = await fetchIconifySvgDataUri(
+            intent.brandName || prompt,
+            activePalette.accent
+          ).catch(() => null);
+        }
+      })();
+
+      const [, ttsRes] = await Promise.all([
+        visualPromise,
         withAudio
           ? synthesizeStudioBeatSpeech(sb.narration, screenplay.language, resolvedVoiceGender, resolvedVoiceStyle)
           : Promise.resolve(null),
       ]);
 
+      const beatTemplateOverride = pickBeatTemplateOverride(
+        beatArchetype,
+        idx,
+        screenplay.beats.length,
+        resolvedTemplate.id,
+        prompt
+      );
+      const lottiePreset =
+        beatArchetype !== 'photo_story_card'
+          ? pickLottiePresetForBeat(prompt, `${sb.kicker} ${sb.headline}`, idx)
+          : undefined;
+      const lottieUrl = lottiePreset ? `/lottie/${lottiePreset}.json` : undefined;
+
       return {
         id: sb.id || `beat-${idx}`,
         role: sb.role,
         archetype: beatArchetype,
+        ...(beatTemplateOverride ? { templateId: beatTemplateOverride } : {}),
+        ...(lottiePreset ? { lottiePreset, lottieUrl } : {}),
         cameraMove: sb.cameraMove || 'push-in',
         durationSec: ttsRes ? Math.max(sb.durationSec, ttsRes.audioDurationSec) : sb.durationSec,
         transition: sb.transition,
@@ -311,7 +499,10 @@ export async function createStudioProjectFromPrompt(params: {
         narration: sb.narration,
         photoPrompt: sb.photoPrompt,
         imageDataUrl: photoDataUrl,
-        videoUrl: null,
+        videoUrl,
+        ...(svgLayers ? { svgLayers } : {}),
+        ...(iconDataUrl ? { iconDataUrl } : {}),
+        ...(mediaSource ? { mediaSource } : {}),
         showUserLogo: treatAsBrandLogo ? sb.showUserLogo : false,
         stops: sb.stops,
         metrics: sb.metrics,
@@ -341,6 +532,7 @@ export async function createStudioProjectFromPrompt(params: {
     voiceGender: resolvedVoiceGender,
     voiceStyle: existing?.voiceStyle || resolvedVoiceStyle,
     templateId: resolvedTemplate.id,
+    visualMode: resolvedVisualMode,
     hero3dKind: resolvedTemplate.hero3dKind,
     cinematicLook: resolvedTemplate.cinematicLook,
     themeId: resolvedTemplate.themeId,
@@ -405,6 +597,7 @@ export async function assistStudioProjectWithAI(params: {
   attachmentDataUrl?: string;
   attachmentRole?: StudioImageRole;
   attachmentText?: string;
+  useWebSearch?: boolean;
 }): Promise<{ reply: string; project: StudioProject; action: 'regenerate' | 'edit' }> {
   const {
     projectId,
@@ -416,6 +609,7 @@ export async function assistStudioProjectWithAI(params: {
     attachmentDataUrl,
     attachmentRole = 'auto',
     attachmentText,
+    useWebSearch,
   } = params;
 
   const project = getStudioProjectForOwner(projectId, ownerId);
@@ -494,13 +688,23 @@ Return STRICT JSON ONLY:
   ]
 }`;
 
+  const shouldSearchWeb =
+    useWebSearch === true ||
+    (useWebSearch !== false &&
+      /\b(qidir|izla|internet|web|fakt|statistika|ma['ʻ‘’]?lumot|narx|yangilik|real|search|data|raqam)\b/i.test(message));
+  const assistWebBundle = shouldSearchWeb ? await searchWebForData(message).catch(() => null) : null;
+
   const res = await masterRouter.executeChat({
     model: 'iportal-ai',
     messages: [
       { role: 'system', content: systemPrompt },
       {
         role: 'user',
-        content: `${message}${attachmentText ? `\n\n[Attached File Text]:\n${attachmentText.slice(0, 1500)}` : ''}`,
+        content: `${message}${attachmentText ? `\n\n[Attached File Text]:\n${attachmentText.slice(0, 1500)}` : ''}${
+          assistWebBundle?.contextBlock
+            ? `\n\n[REAL-TIME WEB SEARCH DATA — use these real facts and numbers]:\n${assistWebBundle.contextBlock}`
+            : ''
+        }`,
       },
     ],
     temperature: 0.25,
@@ -524,6 +728,7 @@ Return STRICT JSON ONLY:
       ownerId,
       prompt: newPrompt,
       aspectRatio: project.aspectRatio,
+      visualMode: project.visualMode,
       withAudio: true,
       imageDataUrl: attachmentKind === 'image' ? attachmentDataUrl : undefined,
       imageRole: attachmentRole,

@@ -48,6 +48,7 @@ import {
 } from '@/lib/studio/clientMediaHelper';
 import { StudioTimeline, type TimelineBeatSpan } from './studio/StudioTimeline';
 import { StudioInspector } from './studio/StudioInspector';
+import type { TemplateScenePreset } from '@/lib/studio/templateStarters';
 import { StudioLeftDock } from './studio/StudioLeftDock';
 import { StudioExportModal } from './studio/StudioExportModal';
 
@@ -174,6 +175,7 @@ export const VideoStudioWorkspace: React.FC<{ projectId: string }> = ({ projectI
   const [assistAttachmentRole, setAssistAttachmentRole] = useState<StudioImageRole>('auto');
   const [assistSending, setAssistSending] = useState(false);
   const [assistError, setAssistError] = useState<string | null>(null);
+  const [assistWebSearch, setAssistWebSearch] = useState(true);
 
   // Refs
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -540,6 +542,24 @@ export const VideoStudioWorkspace: React.FC<{ projectId: string }> = ({ projectI
     if (!project) return;
     const insertAt = Math.min(project.beats.length, selectedBeatIdx + 1);
     const nextBeat = buildDefaultBeat(archetype);
+    updateProject((prev) => {
+      const next = [...prev.beats];
+      next.splice(insertAt, 0, nextBeat);
+      return { ...prev, beats: next };
+    });
+    setSelectedBeatIdx(insertAt);
+  };
+
+  const handleAddTemplateItem = (preset: TemplateScenePreset) => {
+    if (!project) return;
+    const insertAt = Math.min(project.beats.length, selectedBeatIdx + 1);
+    const nextBeat: StudioBeat = {
+      ...preset.beat,
+      id: `beat-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+      transition: preset.beat.transition || 'whip',
+      templateId: preset.templateId !== project.templateId ? preset.templateId : undefined,
+      audioDataUrl: null,
+    };
     updateProject((prev) => {
       const next = [...prev.beats];
       next.splice(insertAt, 0, nextBeat);
@@ -942,6 +962,7 @@ export const VideoStudioWorkspace: React.FC<{ projectId: string }> = ({ projectI
           attachmentDataUrl: assistAttachment?.dataUrl,
           attachmentRole: assistAttachmentRole,
           attachmentText: assistAttachment?.textContent,
+          useWebSearch: assistWebSearch,
         }),
       });
       const data = await res.json();
@@ -1172,6 +1193,8 @@ export const VideoStudioWorkspace: React.FC<{ projectId: string }> = ({ projectI
             setAssistAttachmentRole={setAssistAttachmentRole}
             assistSending={assistSending}
             assistError={assistError}
+            webSearchEnabled={assistWebSearch}
+            onToggleWebSearch={() => setAssistWebSearch((v) => !v)}
             onSendAssist={handleSendAssist}
             onAttachFiles={handleAttachFiles}
             onGenerateAiPhotoForBeat={handleGenerateAiPhoto}
@@ -1359,6 +1382,7 @@ export const VideoStudioWorkspace: React.FC<{ projectId: string }> = ({ projectI
         onResizeBeatDuration={handleResizeBeatDuration}
         onChangeBeatTransition={handleChangeBeatTransition}
         onAddScene={handleAddScene}
+        onAddTemplateItem={handleAddTemplateItem}
         onSplitAtPlayhead={handleSplitAtPlayhead}
         onDuplicateBeat={handleDuplicateBeat}
         onMoveBeat={handleMoveBeat}

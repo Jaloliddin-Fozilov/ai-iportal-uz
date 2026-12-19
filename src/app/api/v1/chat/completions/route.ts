@@ -6,6 +6,7 @@ import { recordRequestStats } from '@/lib/storage/statsStore';
 import { SecurityGuard } from '@/lib/core/security';
 import { composeSystemMessages } from '@/lib/core/systemPrompt';
 import { ChatCompletionRequest, ChatMessage } from '@/lib/core/types';
+import { searchWebForData, shouldAutoSearchForQuery } from '@/lib/ai/webSearchService';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -177,6 +178,19 @@ export async function POST(req: NextRequest) {
         currentLen += len;
       }
       trimmedDialogue = [...kept, lastMsg];
+    }
+
+    // Optional / Auto Real-Time Web Search Enrichment for AI Chat
+    const webSearchPref = (body as unknown as { web_search?: boolean | 'auto' })?.web_search;
+    const lastUserMsg = [...trimmedDialogue].reverse().find((m) => m.role === 'user')?.content || '';
+    if (
+      lastUserMsg &&
+      (webSearchPref === true || (webSearchPref !== false && shouldAutoSearchForQuery(lastUserMsg)))
+    ) {
+      const webBundle = await searchWebForData(lastUserMsg).catch(() => null);
+      if (webBundle?.contextBlock) {
+        systemSafeguard.content += `\n\n[REAL-TIME WEB SEARCH DATA — Query: "${webBundle.query}"]\nQuyidagi internetdan olingan real ma'lumotlar va manbalardan foydalanib aniq javob bering. Javob oxirida foydalanilgan asosiy manba havolalarini qisqacha keltirishingiz mumkin:\n${webBundle.contextBlock}`;
+      }
     }
 
     // Always place composed system safeguard as first message

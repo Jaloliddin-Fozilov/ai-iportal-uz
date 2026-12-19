@@ -9,6 +9,8 @@ import type {
 } from './types';
 import { getStudioTemplate, type StudioTemplateDefinition } from './templates';
 import { isReferenceTemplate, renderReferenceTemplateFrame } from './referenceRenderers';
+import { LottieCanvasManager } from './lottieCanvasEngine';
+import { pickLottiePresetForBeat } from './lottiePresets';
 
 function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
@@ -85,7 +87,9 @@ function drawImageCover(
   y: number,
   w: number,
   h: number,
-  zoom = 1.0
+  zoom = 1.0,
+  panX = 0,
+  panY = 0
 ) {
   const mw =
     media instanceof HTMLVideoElement ? media.videoWidth || w : media.naturalWidth || w;
@@ -95,8 +99,8 @@ function drawImageCover(
   const scale = Math.max(w / mw, h / mh) * zoom;
   const dw = mw * scale;
   const dh = mh * scale;
-  const dx = x + (w - dw) / 2;
-  const dy = y + (h - dh) / 2;
+  const dx = x + (w - dw) / 2 + panX;
+  const dy = y + (h - dh) / 2 + panY;
   ctx.drawImage(media, dx, dy, dw, dh);
 }
 
@@ -144,6 +148,7 @@ export class StudioCanvasCompositor {
 
   private imageCache = new Map<string, HTMLImageElement>();
   private videoCache = new Map<string, HTMLVideoElement>();
+  private lottieManager = new LottieCanvasManager();
   private activeTemplate: StudioTemplateDefinition = getStudioTemplate('cinema-3d');
   private activeAccent = '#38bdf8';
 
@@ -167,6 +172,7 @@ export class StudioCanvasCompositor {
   public dispose(): void {
     this.renderer?.dispose();
     this.renderer = null;
+    this.lottieManager.dispose();
     this.imageCache.clear();
     this.videoCache.forEach((v) => {
       v.pause();
@@ -181,7 +187,20 @@ export class StudioCanvasCompositor {
     if (project.userLogoDataUrl) imgUrls.add(project.userLogoDataUrl);
     for (const b of project.beats) {
       if (b.imageDataUrl) imgUrls.add(b.imageDataUrl);
+      for (const uri of b.svgLayers || []) {
+        if (uri) imgUrls.add(uri);
+      }
+      if (b.iconDataUrl) imgUrls.add(b.iconDataUrl);
       if (b.videoUrl) vidUrls.add(b.videoUrl);
+      if (b.lottieUrl || b.lottiePreset) {
+        const lKey = `${b.id}:${b.lottieUrl || b.lottiePreset}`;
+        void this.lottieManager.ensureLoaded(lKey, {
+          lottieUrl: b.lottieUrl,
+          lottiePreset: b.lottiePreset,
+          accentHex: project.palette.accent,
+          inkHex: project.palette.ink,
+        });
+      }
     }
 
     await Promise.all([
@@ -430,12 +449,13 @@ export class StudioCanvasCompositor {
         : 1;
     const beatAlpha = clamp(Math.min(enterAlpha, exitAlpha), 0, 1);
 
-    const tpl = getStudioTemplate(project.templateId);
+    const effectiveTemplateId = beat.templateId || project.templateId;
+    const tpl = getStudioTemplate(effectiveTemplateId);
     this.activeTemplate = tpl;
     this.activeAccent = project.palette.accent;
 
     // Fast path for the 6 Flagship Reference Motion-Design Templates!
-    if (isReferenceTemplate(project.templateId)) {
+    if (isReferenceTemplate(effectiveTemplateId)) {
       ctx.save();
       const transDur = 0.42;
       const transProg = active.idx === 0 ? 1 : clamp(localT / transDur, 0, 1);
@@ -462,7 +482,7 @@ export class StudioCanvasCompositor {
         }
       }
 
-      renderReferenceTemplateFrame({
+      const rendered = renderReferenceTemplateFrame({
         ctx,
         project,
         beat,
@@ -478,33 +498,51 @@ export class StudioCanvasCompositor {
         vScale,
         beatImg: beat.imageDataUrl ? this.imageCache.get(beat.imageDataUrl) : undefined,
         logoImg: project.userLogoDataUrl ? this.imageCache.get(project.userLogoDataUrl) : undefined,
+        drawLottie: (lx, ly, lSize, fallbackPreset) => {
+          const preset = beat.lottiePreset || fallbackPreset;
+          const lKey = `${beat.id}:${beat.lottieUrl || preset || 'default'}`;
+          return this.lottieManager.drawAtTime(
+            ctx,
+            lKey,
+            localT,
+            lx,
+            ly,
+            lSize,
+            preset,
+            project.palette.accent,
+            project.palette.ink
+          );
+        },
       });
       ctx.restore();
 
-      // Sleek top progress bar
-      const globalProg = clamp(tSec / Math.max(0.1, totalDur), 0, 1);
-      ctx.fillStyle = 'rgba(255,255,255,0.12)';
-      ctx.fillRect(0, 0, W, Math.max(2, 3 * vScale));
-      ctx.fillStyle = project.palette.accent;
-      ctx.fillRect(0, 0, W * globalProg, Math.max(2, 3 * vScale));
+      if (rendered) {
+        // Sleek top progress bar
+        const globalProg = clamp(tSec / Math.max(0.1, totalDur), 0, 1);
+        ctx.fillStyle = 'rgba(255,255,255,0.12)';
+        ctx.fillRect(0, 0, W, Math.max(2, 3 * vScale));
+        ctx.fillStyle = project.palette.accent;
+        ctx.fillRect(0, 0, W * globalProg, Math.max(2, 3 * vScale));
 
-      // Captions (matching viral reference style!)
-      if (project.captionsEnabled !== false) {
-        this.drawCaptions(ctx, project, beat, beatProg, W, H, isVert, vScale);
-      }
+        // Captions (matching viral reference style!)
+        if (project.captionsEnabled !== false) {
+          this.drawCaptions(ctx, project, beat, beatProg, W, H, isVert, vScale);
+        }
 
-      if (showSafeGuides) {
-        ctx.save();
-        ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
-        ctx.lineWidth = 1.5;
-        ctx.setLineDash([6, 6]);
-        const sx = W * (isVert ? 0.07 : 0.065);
-        const sy = H * (isVert ? 0.11 : 0.08);
-        ctx.strokeRect(sx, sy, W - sx * 2, H - sy - H * (isVert ? 0.19 : 0.15));
+        if (showSafeGuides) {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+          ctx.lineWidth = 1.5;
+          ctx.setLineDash([6, 6]);
+          const sx = W * (isVert ? 0.07 : 0.065);
+          const sy = H * (isVert ? 0.11 : 0.08);
+          ctx.strokeRect(sx, sy, W - sx * 2, H - sy - H * (isVert ? 0.19 : 0.15));
+          ctx.restore();
+        }
         ctx.restore();
+        return;
       }
       ctx.restore();
-      return;
     }
 
     // 1. Template-Specific Procedural Backdrop Engine
@@ -611,6 +649,7 @@ export class StudioCanvasCompositor {
       centerY,
       localT,
       beatProg,
+      beatIdx: active.idx,
     });
     ctx.restore();
 
@@ -628,15 +667,29 @@ export class StudioCanvasCompositor {
       ctx.fillStyle = floodGrad;
       ctx.fillRect(bandX, 0, bandW, H);
       ctx.restore();
+    } else if (active.idx > 0 && beat.transition === 'whip' && transProg < 0.65) {
+      const streakAlpha = (1 - transProg / 0.65) * 0.22;
+      ctx.save();
+      ctx.globalAlpha = streakAlpha;
+      ctx.fillStyle = project.palette.accent;
+      for (let si = 0; si < 5; si++) {
+        const sy = H * (0.16 + si * 0.17);
+        const sw = W * (0.28 + (si % 2) * 0.18) * (1 - transProg);
+        const sx = W * 0.1 + ((si * 137) % Math.max(1, W * 0.45)) * (1 - transEased);
+        ctx.fillRect(sx, sy, sw, Math.max(1.5, 2.5 * vScale));
+      }
+      ctx.restore();
     }
 
-    // 5. Film Vignette + Template Signature Chrome Overlay + Progress Bar + Watermark + Captions
+    // 5. Film Vignette + Cinematic Look Atmosphere + Template Signature Chrome Overlay + Progress Bar + Watermark + Captions
     const isLightTheme = isLightColor(project.palette.ground);
     const vig = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.34, W / 2, H / 2, Math.max(W, H) * 0.75);
     vig.addColorStop(0, 'transparent');
     vig.addColorStop(1, isLightTheme ? 'rgba(15, 23, 42, 0.08)' : 'rgba(0, 0, 0, 0.44)');
     ctx.fillStyle = vig;
     ctx.fillRect(0, 0, W, H);
+
+    this.drawCinematicAtmosphere(ctx, project, tSec, W, H, vScale, isLightTheme);
 
     this.drawTemplateChromeOverlay(ctx, project, tpl, tSec, totalDur, active.idx, spans.length, W, H, vScale);
 
@@ -1173,6 +1226,58 @@ export class StudioCanvasCompositor {
     ctx.restore();
   }
 
+  private drawCinematicAtmosphere(
+    ctx: CanvasRenderingContext2D,
+    project: StudioProject,
+    tSec: number,
+    W: number,
+    H: number,
+    vScale: number,
+    isLightTheme: boolean
+  ) {
+    const look = project.cinematicLook || 'editorial-documentary';
+    ctx.save();
+
+    if (look === 'golden-hour-cinema' || look === 'warm-artisan-atelier') {
+      // Drifting warm organic light leak
+      const lx = W * (0.78 + Math.sin(tSec * 0.42) * 0.12);
+      const ly = H * (0.18 + Math.cos(tSec * 0.35) * 0.08);
+      const r = Math.max(W, H) * 0.48;
+      const leak = ctx.createRadialGradient(lx, ly, 0, lx, ly, r);
+      leak.addColorStop(0, look === 'golden-hour-cinema' ? 'rgba(251, 191, 36, 0.13)' : 'rgba(245, 158, 11, 0.11)');
+      leak.addColorStop(0.5, 'rgba(249, 115, 22, 0.04)');
+      leak.addColorStop(1, 'transparent');
+      ctx.fillStyle = leak;
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    if (look === 'warm-artisan-atelier') {
+      // Soft floating golden dust motes
+      ctx.fillStyle = isLightTheme ? 'rgba(180, 83, 9, 0.18)' : 'rgba(253, 224, 71, 0.22)';
+      for (let i = 0; i < 14; i++) {
+        const px = ((Math.sin(i * 73.1 + tSec * 0.18) * 0.5 + 0.5) * 0.88 + 0.06) * W;
+        const py = ((Math.cos(i * 41.7 - tSec * 0.14) * 0.5 + 0.5) * 0.84 + 0.08) * H;
+        const rad = (1.2 + (i % 3) * 0.8) * vScale;
+        ctx.globalAlpha = 0.25 + 0.25 * Math.sin(tSec * 1.4 + i);
+        ctx.beginPath();
+        ctx.arc(px, py, rad, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    } else if (look === 'deep-space-telemetry') {
+      // Subtle sweeping telemetry scanline
+      const scanY = ((tSec * 0.18) % 1) * H;
+      const scanGrad = ctx.createLinearGradient(0, scanY - 28 * vScale, 0, scanY + 28 * vScale);
+      scanGrad.addColorStop(0, 'transparent');
+      scanGrad.addColorStop(0.5, 'rgba(56, 189, 248, 0.07)');
+      scanGrad.addColorStop(1, 'transparent');
+      ctx.fillStyle = scanGrad;
+      ctx.fillRect(0, scanY - 28 * vScale, W, 56 * vScale);
+    }
+
+    ctx.restore();
+  }
+
   private drawPillBadge(
     ctx: CanvasRenderingContext2D,
     text: string,
@@ -1432,6 +1537,78 @@ export class StudioCanvasCompositor {
     ctx.restore();
   }
 
+  /** Renders up to 3 AI-coded SVG motion layers with staggered choreography. */
+  private drawSvgMotionLayers(
+    ctx: CanvasRenderingContext2D,
+    beat: StudioBeat,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    localT: number,
+    beatProg: number,
+    vScale: number
+  ): boolean {
+    const uris = beat.svgLayers || [];
+    if (!uris.length) return false;
+    const imgs = uris.map((uri) => (uri ? this.imageCache.get(uri) : undefined));
+    if (!imgs.some(Boolean)) return false;
+
+    const cx = x + w / 2;
+    const cy = y + h / 2;
+
+    const bgImg = imgs[0];
+    if (bgImg) {
+      const bgAlpha = easeOutCubic(clamp(localT / 0.5, 0, 1));
+      const bgScale = 1.0 + beatProg * 0.05;
+      const bgPanX = Math.sin(localT * 0.6) * 8 * vScale;
+      ctx.save();
+      ctx.globalAlpha *= bgAlpha;
+      ctx.translate(cx + bgPanX, cy);
+      ctx.scale(bgScale, bgScale);
+      drawImageContain(ctx, bgImg, -w / 2, -h / 2, w, h);
+      ctx.restore();
+    }
+
+    const heroImg = imgs[1];
+    if (heroImg) {
+      const p = easeOutExpo(clamp((localT - 0.08) / 0.55, 0, 1));
+      const heroScale = 0.86 + 0.14 * p;
+      const heroY = (1 - p) * 26 * vScale;
+      ctx.save();
+      ctx.globalAlpha *= p;
+      ctx.shadowColor = 'rgba(0,0,0,0.35)';
+      ctx.shadowBlur = 24 * vScale;
+      ctx.translate(cx, cy + heroY);
+      ctx.scale(heroScale, heroScale);
+      drawImageContain(ctx, heroImg, -w / 2, -h / 2, w, h);
+      ctx.restore();
+    }
+
+    const accentImg = imgs[2];
+    if (accentImg) {
+      const p = easeOutExpo(clamp((localT - 0.22) / 0.5, 0, 1));
+      const bobY = Math.sin(localT * 2.4) * 7 * vScale;
+      ctx.save();
+      ctx.globalAlpha *= p;
+      ctx.translate(cx, cy + bobY);
+      drawImageContain(ctx, accentImg, -w / 2, -h / 2, w, h);
+      ctx.restore();
+    }
+
+    for (let i = 3; i < imgs.length; i++) {
+      const extraImg = imgs[i];
+      if (!extraImg) continue;
+      const p = easeOutCubic(clamp((localT - 0.28) / 0.5, 0, 1));
+      ctx.save();
+      ctx.globalAlpha *= p;
+      drawImageContain(ctx, extraImg, x, y, w, h);
+      ctx.restore();
+    }
+
+    return true;
+  }
+
   private drawBeatArchetype(
     ctx: CanvasRenderingContext2D,
     project: StudioProject,
@@ -1448,9 +1625,12 @@ export class StudioCanvasCompositor {
       centerY: number;
       localT: number;
       beatProg: number;
+      beatIdx: number;
     }
   ) {
-    const { W, isVert, vScale, padX, contentW, topSafe, stageH, centerY, localT } = geo;
+    const { W, H, isVert, vScale, padX, contentW, topSafe, stageH, centerY, localT, beatProg, beatIdx } = geo;
+    const bottomSafe = H - topSafe - stageH;
+    const layoutVariant = (beatIdx + (this.activeTemplate.id.charCodeAt(0) || 0)) % 3;
     const { palette } = project;
     const isLight = isLightColor(palette.ground);
     const cx = W / 2;
@@ -1458,6 +1638,8 @@ export class StudioCanvasCompositor {
     const logoImg = project.userLogoDataUrl ? this.imageCache.get(project.userLogoDataUrl) : undefined;
     const beatImg = beat.imageDataUrl ? this.imageCache.get(beat.imageDataUrl) : undefined;
     const beatVid = beat.videoUrl ? this.videoCache.get(beat.videoUrl) : undefined;
+    const iconImg = beat.iconDataUrl ? this.imageCache.get(beat.iconDataUrl) : undefined;
+    const hasSvgLayers = Boolean(beat.svgLayers && beat.svgLayers.length > 0);
 
     if (beat.archetype === 'video_clip' && beatVid) {
       if (beatVid.duration && !Number.isNaN(beatVid.duration) && !beatVid.seeking) {
@@ -1466,77 +1648,268 @@ export class StudioCanvasCompositor {
           beatVid.currentTime = desiredT;
         }
       }
-      const cardW = contentW;
-      const cardH = Math.min(stageH * 0.86, isVert ? 780 * vScale : 490 * vScale);
-      const x = (W - cardW) / 2;
-      const y = centerY - cardH / 2;
       ctx.save();
-      roundRectPath(ctx, x, y, cardW, cardH, 28 * vScale);
-      ctx.clip();
-      drawImageCover(ctx, beatVid, x, y, cardW, cardH, 1.0 + geo.beatProg * 0.03);
-      const scrim = ctx.createLinearGradient(0, y + cardH * 0.4, 0, y + cardH);
-      scrim.addColorStop(0, 'transparent');
-      scrim.addColorStop(1, 'rgba(6, 10, 18, 0.88)');
+      drawImageCover(ctx, beatVid, 0, 0, W, H, 1.03 + geo.beatProg * 0.04);
+      const scrim = ctx.createLinearGradient(0, 0, 0, H);
+      scrim.addColorStop(0, 'rgba(6, 10, 18, 0.12)');
+      scrim.addColorStop(0.5, 'rgba(6, 10, 18, 0.42)');
+      scrim.addColorStop(1, 'rgba(6, 10, 18, 0.92)');
       ctx.fillStyle = scrim;
-      ctx.fillRect(x, y, cardW, cardH);
+      ctx.fillRect(0, 0, W, H);
 
       if (beat.headline) {
-        this.drawPillBadge(ctx, beat.kicker, x + 32 * vScale, y + cardH - 150 * vScale, project, vScale, 'left', true);
-        ctx.font = `800 ${Math.round((isVert ? 34 : 42) * vScale)}px "Inter", system-ui, sans-serif`;
+        const headSize = Math.round((isVert ? 38 : 48) * vScale);
+        const textBottom = H - bottomSafe - 24 * vScale;
+        ctx.font = this.displayFont(headSize, 800);
+        const lines = wrapTextLines(ctx, beat.headline, contentW * 0.92, 2);
+        const headTop = textBottom - lines.length * (headSize * 1.15);
+        this.drawPillBadge(ctx, beat.kicker, padX, headTop - 44 * vScale, project, vScale, 'left', true);
         ctx.fillStyle = '#ffffff';
         ctx.textAlign = 'left';
         ctx.textBaseline = 'top';
-        const lines = wrapTextLines(ctx, beat.headline, cardW - 64 * vScale, 2);
-        lines.forEach((ln, li) => ctx.fillText(ln, x + 32 * vScale, y + cardH - 104 * vScale + li * 46 * vScale));
+        lines.forEach((ln, li) => ctx.fillText(ln, padX, headTop + li * (headSize * 1.15)));
       }
-      ctx.restore();
-      ctx.save();
-      roundRectPath(ctx, x, y, cardW, cardH, 28 * vScale);
-      ctx.strokeStyle = 'rgba(255,255,255,0.22)';
-      ctx.lineWidth = 2;
-      ctx.stroke();
       ctx.restore();
       return;
     }
 
-    if (beat.archetype === 'photo_story_card' && beatImg) {
-      const cardW = contentW;
-      const cardH = Math.min(stageH * 0.86, isVert ? 760 * vScale : 480 * vScale);
-      const x = (W - cardW) / 2;
-      const y = centerY - cardH / 2;
+    if ((beat.archetype === 'photo_story_card' || (beat.archetype === 'video_clip' && !beatVid && !hasSvgLayers)) && beatImg) {
+      const prog = beatProg;
+      let camZoom = 1.05 + prog * 0.07;
+      let panX = 0;
+      let panY = 0;
+      if (beat.cameraMove === 'pull-back') {
+        camZoom = 1.13 - prog * 0.07;
+      } else if (beat.cameraMove === 'orbit-right') {
+        camZoom = 1.09;
+        panX = (prog - 0.5) * -36 * vScale;
+      } else if (beat.cameraMove === 'settle') {
+        camZoom = 1.06 - easeOutCubic(prog) * 0.04;
+      } else {
+        panY = (prog - 0.5) * -18 * vScale;
+      }
+
       ctx.save();
-      roundRectPath(ctx, x, y, cardW, cardH, 28 * vScale);
-      ctx.clip();
-      drawImageCover(ctx, beatImg, x, y, cardW, cardH, 1.0 + geo.beatProg * 0.06);
-      const scrim = ctx.createLinearGradient(0, y + cardH * 0.25, 0, y + cardH);
-      scrim.addColorStop(0, 'rgba(6,10,18,0.12)');
-      scrim.addColorStop(0.55, 'rgba(6,10,18,0.52)');
+      drawImageCover(ctx, beatImg, 0, 0, W, H, camZoom, panX, panY);
+      const scrim = ctx.createLinearGradient(0, 0, 0, H);
+      scrim.addColorStop(0, 'rgba(6,10,18,0.08)');
+      scrim.addColorStop(0.5, 'rgba(6,10,18,0.45)');
       scrim.addColorStop(1, 'rgba(6,10,18,0.92)');
       ctx.fillStyle = scrim;
-      ctx.fillRect(x, y, cardW, cardH);
+      ctx.fillRect(0, 0, W, H);
 
-      const pad = 34 * vScale;
-      this.drawPillBadge(ctx, beat.kicker, x + pad, y + cardH - 180 * vScale, project, vScale, 'left', false);
-      ctx.font = `800 ${Math.round((isVert ? 36 : 46) * vScale)}px "Inter", system-ui, sans-serif`;
+      const headSize = Math.round((isVert ? 40 : 52) * vScale);
+      ctx.font = this.displayFont(headSize, 800);
+      const headLines = wrapTextLines(ctx, this.formatHeadline(beat.headline), contentW, 2);
+      const headLineH = headSize * 1.14;
+
+      const subSize = Math.round((isVert ? 22 : 25) * vScale);
+      ctx.font = this.bodyFont(subSize, 500);
+      const subLines = beat.subline ? wrapTextLines(ctx, beat.subline, contentW * 0.92, 2) : [];
+      const subLineH = subSize * 1.3;
+
+      const subBlockH = subLines.length ? subLines.length * subLineH : 0;
+      const headBlockH = headLines.length * headLineH;
+      const pillH = 34 * vScale;
+
+      const baseBottom = H - bottomSafe - 24 * vScale;
+      const subStartY = baseBottom - subBlockH;
+      const headStartY = subStartY - (subLines.length ? 14 * vScale : 0) - headBlockH;
+      const pillY = headStartY - pillH - 16 * vScale;
+
+      if (iconImg) {
+        const badgeSize = 56 * vScale;
+        const badgeX = padX;
+        const badgeY = pillY - badgeSize - 16 * vScale;
+        ctx.save();
+        ctx.shadowColor = palette.accent;
+        ctx.shadowBlur = 20 * vScale;
+        roundRectPath(ctx, badgeX, badgeY, badgeSize, badgeSize, 16 * vScale);
+        ctx.fillStyle = 'rgba(10, 16, 28, 0.72)';
+        ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = palette.accent;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        drawImageContain(ctx, iconImg, badgeX + 10 * vScale, badgeY + 10 * vScale, badgeSize - 20 * vScale, badgeSize - 20 * vScale);
+        ctx.restore();
+      }
+
+      this.drawPillBadge(ctx, beat.kicker, padX, pillY, project, vScale, 'left', false);
+
+      ctx.font = this.displayFont(headSize, 800);
       ctx.fillStyle = '#ffffff';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'top';
-      const lines = wrapTextLines(ctx, beat.headline, cardW - pad * 2, 2);
-      lines.forEach((ln, li) => ctx.fillText(ln, x + pad, y + cardH - 134 * vScale + li * 48 * vScale));
+      headLines.forEach((ln, li) => {
+        const lineProg = easeOutExpo(clamp((localT - li * 0.11) / 0.45, 0, 1));
+        ctx.save();
+        ctx.globalAlpha *= lineProg;
+        ctx.shadowColor = 'rgba(0,0,0,0.45)';
+        ctx.shadowBlur = 14 * vScale;
+        ctx.fillText(ln, padX, headStartY + li * headLineH + (1 - lineProg) * 18 * vScale);
+        ctx.restore();
+      });
 
-      ctx.font = `500 ${Math.round((isVert ? 22 : 24) * vScale)}px "Inter", system-ui, sans-serif`;
-      ctx.fillStyle = 'rgba(241, 245, 249, 0.88)';
-      const subLines = wrapTextLines(ctx, beat.subline, cardW - pad * 2, 2);
-      subLines.forEach((ln, li) => ctx.fillText(ln, x + pad, y + cardH - 48 * vScale + li * 26 * vScale));
+      if (subLines.length) {
+        const subProg = easeOutCubic(clamp((localT - 0.18) / 0.45, 0, 1));
+        ctx.save();
+        ctx.globalAlpha *= subProg;
+        ctx.font = this.bodyFont(subSize, 500);
+        ctx.fillStyle = 'rgba(241, 245, 249, 0.9)';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+        subLines.forEach((ln, li) =>
+          ctx.fillText(ln, padX, subStartY + li * subLineH + (1 - subProg) * 10 * vScale)
+        );
+        ctx.restore();
+      }
+
+      ctx.restore();
+      return;
+    }
+
+    // Soft full-bleed photo backdrop for structured, quote, and hero scenes so the entire video stays cohesive
+    if (
+      beatImg &&
+      beat.archetype !== 'photo_story_card' &&
+      beat.archetype !== 'brand_logo_outro' &&
+      (beat.archetype === 'bento_metrics' ||
+        beat.archetype === 'map_route_flow' ||
+        beat.archetype === 'timeline_steps' ||
+        beat.archetype === 'comparison_split' ||
+        beat.archetype === 'isometric_stack' ||
+        beat.archetype === 'countdown_hook' ||
+        beat.archetype === 'kinetic_quote' ||
+        beat.archetype === 'hero_3d_title')
+    ) {
+      const bgZoom = 1.03 + beatProg * 0.05;
+      ctx.save();
+      ctx.globalAlpha *= 0.28;
+      drawImageCover(ctx, beatImg, 0, 0, W, H, bgZoom, 0, 0);
       ctx.restore();
 
       ctx.save();
-      roundRectPath(ctx, x, y, cardW, cardH, 28 * vScale);
-      ctx.strokeStyle = 'rgba(255,255,255,0.2)';
-      ctx.lineWidth = 1.8;
-      ctx.stroke();
+      const scrim = ctx.createLinearGradient(0, 0, 0, H);
+      if (isLight) {
+        scrim.addColorStop(0, 'rgba(246,247,249,0.68)');
+        scrim.addColorStop(1, 'rgba(246,247,249,0.84)');
+      } else {
+        scrim.addColorStop(0, 'rgba(6,10,18,0.52)');
+        scrim.addColorStop(0.5, 'rgba(6,10,18,0.62)');
+        scrim.addColorStop(1, 'rgba(6,10,18,0.82)');
+      }
+      ctx.fillStyle = scrim;
+      ctx.fillRect(0, 0, W, H);
       ctx.restore();
-      return;
+    }
+
+    // Bespoke AI-coded SVG animated artwork behind structured data/timeline/comparison beats
+    if (
+      hasSvgLayers &&
+      (beat.archetype === 'bento_metrics' ||
+        beat.archetype === 'map_route_flow' ||
+        beat.archetype === 'timeline_steps' ||
+        beat.archetype === 'comparison_split' ||
+        beat.archetype === 'isometric_stack' ||
+        beat.archetype === 'countdown_hook')
+    ) {
+      ctx.save();
+      ctx.globalAlpha *= 0.34;
+      const artW = Math.min(W * 0.92, isVert ? 680 * vScale : 880 * vScale);
+      const artH = isVert ? 480 * vScale : 420 * vScale;
+      this.drawSvgMotionLayers(ctx, beat, (W - artW) / 2, centerY - artH / 2, artW, artH, localT, beatProg, vScale);
+      ctx.restore();
+    }
+
+    // AI-Coded Bespoke Multi-Layer SVG Motion Stage
+    if (
+      hasSvgLayers &&
+      (beat.archetype === 'hero_3d_title' ||
+        beat.archetype === 'kinetic_quote' ||
+        beat.archetype === 'brand_logo_outro' ||
+        (beat.archetype === 'photo_story_card' && !beatImg))
+    ) {
+      const svgStageW = Math.min(contentW, isVert ? 620 * vScale : 760 * vScale);
+      const svgStageH = isVert ? 420 * vScale : 340 * vScale;
+      const svgStageX = cx - svgStageW / 2;
+      const svgStageY = topSafe + (isVert ? 24 * vScale : 4 * vScale);
+
+      const drewSvg = this.drawSvgMotionLayers(
+        ctx,
+        beat,
+        svgStageX,
+        svgStageY,
+        svgStageW,
+        svgStageH,
+        localT,
+        beatProg,
+        vScale
+      );
+
+      if (drewSvg) {
+        let cursorY = svgStageY + svgStageH + (isVert ? 22 * vScale : 10 * vScale);
+        const badgeH = this.drawPillBadge(ctx, beat.kicker, cx, cursorY, project, vScale);
+        cursorY += badgeH + (isVert ? 16 * vScale : 10 * vScale);
+
+        const headSize = Math.round((isVert ? 44 : 40) * vScale);
+        ctx.font = this.displayFont(headSize, 800);
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+        const headLines = wrapTextLines(ctx, this.formatHeadline(beat.headline), contentW * 0.92, 2);
+        const headLineH = headSize * 1.12;
+        headLines.forEach((ln, i) => {
+          const lineProg = easeOutExpo(clamp((localT - i * 0.1) / 0.48, 0, 1));
+          const ly = cursorY + i * headLineH + (1 - lineProg) * 16 * vScale;
+          ctx.save();
+          ctx.globalAlpha *= lineProg;
+          ctx.fillStyle = palette.ink;
+          ctx.fillText(ln, cx, ly);
+          ctx.restore();
+        });
+        cursorY += headLines.length * headLineH + (isVert ? 14 * vScale : 10 * vScale);
+
+        if (beat.archetype === 'brand_logo_outro') {
+          const ctaText = beat.subline || beat.headline;
+          ctx.font = `800 ${Math.round((isVert ? 20 : 19) * vScale)}px "Inter", system-ui, sans-serif`;
+          const ctaLines = wrapTextLines(ctx, ctaText, contentW * 0.78, 2);
+          const pillW = Math.min(
+            contentW * 0.88,
+            Math.max(240 * vScale, ...ctaLines.map((l) => ctx.measureText(l).width + 60 * vScale))
+          );
+          const pillH = Math.max(48 * vScale, ctaLines.length * 26 * vScale + 20 * vScale);
+          ctx.save();
+          roundRectPath(ctx, cx - pillW / 2, cursorY, pillW, pillH, pillH / 2);
+          ctx.fillStyle = palette.accent;
+          ctx.shadowColor = palette.accentSoft;
+          ctx.shadowBlur = 24;
+          ctx.fill();
+          ctx.shadowBlur = 0;
+          ctx.fillStyle = '#0b0f17';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctaLines.forEach((ln, i) => {
+            const ly = cursorY + pillH / 2 + (i - (ctaLines.length - 1) / 2) * 24 * vScale;
+            ctx.fillText(ln, cx, ly);
+          });
+          ctx.restore();
+        } else if (beat.subline) {
+          const subProg = easeOutCubic(clamp((localT - 0.2) / 0.45, 0, 1));
+          const subSize = Math.round((isVert ? 23 : 21) * vScale);
+          ctx.save();
+          ctx.globalAlpha *= subProg;
+          ctx.font = this.bodyFont(subSize, 500);
+          ctx.fillStyle = palette.muted;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'top';
+          const sLines = wrapTextLines(ctx, beat.subline, contentW * 0.85, 2);
+          sLines.forEach((ln, i) =>
+            ctx.fillText(ln, cx, cursorY + i * (subSize * 1.28) + (1 - subProg) * 8 * vScale)
+          );
+          ctx.restore();
+        }
+        return;
+      }
     }
 
     if (beat.archetype === 'map_route_flow') {
@@ -1655,16 +2028,33 @@ export class StudioCanvasCompositor {
       headLines.forEach((ln, i) => ctx.fillText(ln, cx, topSafe + 54 * vScale + i * 44 * vScale));
 
       const startY = topSafe + (headLines.length > 1 ? 156 : 118) * vScale;
-      const cols = isIso || isVert ? 1 : steps.length;
+      const cols = isIso || isVert || layoutVariant !== 0 ? 1 : steps.length;
       const gap = 16 * vScale;
       const stackW = isIso ? Math.min(contentW, isVert ? contentW : 820 * vScale) : contentW;
       const cardW = cols === 1 ? stackW : (contentW - gap * (cols - 1)) / cols;
       const cardH = cols === 1 ? Math.min(130 * vScale, (stageH - 160 * vScale) / steps.length - gap) : 230 * vScale;
 
+      // Variant 0: draw animated vertical connector line between vertical steps
+      if (cols === 1 && layoutVariant === 0 && steps.length > 1) {
+        const lineX = (W - cardW) / 2 + 44 * vScale;
+        const lineTop = startY + cardH * 0.5;
+        const lineBot = startY + (steps.length - 1) * (cardH + gap) + cardH * 0.5;
+        const lineProg = easeOutCubic(clamp(localT / 0.9, 0, 1));
+        ctx.save();
+        ctx.strokeStyle = palette.accentSoft;
+        ctx.lineWidth = 3 * vScale;
+        ctx.beginPath();
+        ctx.moveTo(lineX, lineTop);
+        ctx.lineTo(lineX, lineTop + (lineBot - lineTop) * lineProg);
+        ctx.stroke();
+        ctx.restore();
+      }
+
       steps.forEach((st, si) => {
         const cardProg = easeOutExpo((localT - 0.1 - si * 0.12) / 0.45);
         if (cardProg <= 0.02) return;
-        const x = cols === 1 ? (W - cardW) / 2 : padX + si * (cardW + gap);
+        const staggerShift = cols === 1 && layoutVariant === 1 ? (si % 2 === 0 ? -16 : 16) * vScale : 0;
+        const x = (cols === 1 ? (W - cardW) / 2 : padX + si * (cardW + gap)) + staggerShift;
         const y = cols === 1 ? startY + si * (cardH + gap) : startY + 24 * vScale;
 
         ctx.save();
@@ -1673,8 +2063,36 @@ export class StudioCanvasCompositor {
           ctx.translate(x + cardW / 2, y + cardH / 2);
           ctx.transform(1, -0.025, 0.035, 1, 0, (1 - cardProg) * 28 * vScale);
           ctx.translate(-(x + cardW / 2), -(y + cardH / 2));
+        } else if (layoutVariant === 1) {
+          ctx.translate((si % 2 === 0 ? -1 : 1) * (1 - cardProg) * 32 * vScale, 0);
         } else {
           ctx.translate(0, (1 - cardProg) * 26 * vScale);
+        }
+
+        if (layoutVariant === 2 && cols === 1) {
+          // Editorial Watermark List (no heavy box — sleek hairline divider + oversized watermark number)
+          ctx.fillStyle = palette.accentSoft;
+          ctx.font = `900 ${Math.round(56 * vScale)}px "Inter", system-ui, sans-serif`;
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(st.step, x + 8 * vScale, y + cardH / 2);
+
+          ctx.font = `800 ${Math.round(24 * vScale)}px "Inter", system-ui, sans-serif`;
+          ctx.fillStyle = palette.ink;
+          ctx.textBaseline = 'top';
+          ctx.fillText(st.title, x + 96 * vScale, y + 18 * vScale, cardW - 110 * vScale);
+
+          ctx.font = `500 ${Math.round(17 * vScale)}px "Inter", system-ui, sans-serif`;
+          ctx.fillStyle = palette.muted;
+          const dLines = wrapTextLines(ctx, st.detail, cardW - 110 * vScale, 2);
+          dLines.forEach((ln, li) => ctx.fillText(ln, x + 96 * vScale, y + 52 * vScale + li * 22 * vScale));
+
+          if (si < steps.length - 1) {
+            ctx.fillStyle = isLight ? 'rgba(15,23,42,0.12)' : 'rgba(255,255,255,0.12)';
+            ctx.fillRect(x, y + cardH + gap * 0.45, cardW, 1.2);
+          }
+          ctx.restore();
+          return;
         }
 
         this.drawFrostedCard(ctx, x, y, cardW, cardH, 20 * vScale, undefined, undefined, isLight);
@@ -1743,16 +2161,72 @@ export class StudioCanvasCompositor {
       const cardW = cols === 1 ? contentW : (contentW - gap * (cols - 1)) / cols;
       const cardH = cols === 1 ? 162 * vScale : 240 * vScale;
 
+      if (layoutVariant === 2) {
+        // Variant 2: Horizontal Animated Progress-Bar Strips
+        const rowH = Math.min(138 * vScale, (stageH - 165 * vScale) / metrics.length - gap);
+        metrics.forEach((m, mi) => {
+          const cardProg = easeOutExpo((localT - 0.1 - mi * 0.11) / 0.45);
+          if (cardProg <= 0.02) return;
+          const x = padX;
+          const y = startY + mi * (rowH + gap * 0.85);
+          ctx.save();
+          ctx.globalAlpha *= cardProg;
+          ctx.translate((1 - cardProg) * -28 * vScale, 0);
+          this.drawFrostedCard(ctx, x, y, contentW, rowH, 18 * vScale, undefined, undefined, isLight);
+
+          ctx.font = `900 ${Math.round(34 * vScale)}px "Inter", system-ui, sans-serif`;
+          ctx.fillStyle = palette.accent;
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'top';
+          ctx.fillText(m.value, x + 24 * vScale, y + 18 * vScale, 150 * vScale);
+
+          ctx.font = `800 ${Math.round(20 * vScale)}px "Inter", system-ui, sans-serif`;
+          ctx.fillStyle = palette.ink;
+          ctx.fillText(m.label, x + 178 * vScale, y + 20 * vScale, contentW - 205 * vScale);
+
+          ctx.font = `500 ${Math.round(15 * vScale)}px "Inter", system-ui, sans-serif`;
+          ctx.fillStyle = palette.muted;
+          ctx.fillText(m.note, x + 178 * vScale, y + 48 * vScale, contentW - 205 * vScale);
+
+          const barW = contentW - 48 * vScale;
+          const fillW = barW * (0.45 + 0.18 * (2 - mi)) * easeOutCubic(clamp((localT - 0.18) / 0.8, 0.08, 1));
+          ctx.fillStyle = isLight ? 'rgba(15,23,42,0.08)' : 'rgba(255,255,255,0.08)';
+          roundRectPath(ctx, x + 24 * vScale, y + rowH - 22 * vScale, barW, 8 * vScale, 4 * vScale);
+          ctx.fill();
+          ctx.fillStyle = palette.accent;
+          roundRectPath(ctx, x + 24 * vScale, y + rowH - 22 * vScale, fillW, 8 * vScale, 4 * vScale);
+          ctx.fill();
+          ctx.restore();
+        });
+        return;
+      }
+
       metrics.forEach((m, mi) => {
         const cardProg = easeOutExpo((localT - 0.1 - mi * 0.11) / 0.45);
         if (cardProg <= 0.02) return;
-        const x = cols === 1 ? padX : padX + mi * (cardW + gap);
-        const y = cols === 1 ? startY + mi * (cardH + gap * 0.8) : startY + 26 * vScale;
+        let x = cols === 1 ? padX : padX + mi * (cardW + gap);
+        let y = cols === 1 ? startY + mi * (cardH + gap * 0.8) : startY + 26 * vScale;
+        let w = cardW;
+        let h = cardH;
+        // Variant 1 on vertical: 1st metric is a featured full-width hero card, next 2 sit side-by-side!
+        if (layoutVariant === 1 && isVert && metrics.length === 3) {
+          if (mi === 0) {
+            w = contentW;
+            h = 190 * vScale;
+            x = padX;
+            y = startY;
+          } else {
+            w = (contentW - gap) / 2;
+            h = 210 * vScale;
+            x = padX + (mi - 1) * (w + gap);
+            y = startY + 190 * vScale + gap;
+          }
+        }
 
         ctx.save();
         ctx.globalAlpha *= cardProg;
         ctx.translate(0, (1 - cardProg) * 28 * vScale);
-        this.drawFrostedCard(ctx, x, y, cardW, cardH, 24 * vScale, undefined, undefined, isLight);
+        this.drawFrostedCard(ctx, x, y, w, h, 24 * vScale, undefined, undefined, isLight);
 
         this.drawPillBadge(ctx, m.label, x + 22 * vScale, y + 20 * vScale, project, vScale * 0.82, 'left');
 
@@ -1770,11 +2244,11 @@ export class StudioCanvasCompositor {
         ctx.fillStyle = palette.accent;
         ctx.textAlign = 'left';
         ctx.textBaseline = 'top';
-        ctx.fillText(displayVal, x + 22 * vScale, y + 66 * vScale, cardW - 44 * vScale);
+        ctx.fillText(displayVal, x + 22 * vScale, y + 66 * vScale, w - 44 * vScale);
 
         ctx.font = `500 ${Math.round(18 * vScale)}px "Inter", system-ui, sans-serif`;
         ctx.fillStyle = palette.muted;
-        const nLines = wrapTextLines(ctx, m.note, cardW - 44 * vScale, 2);
+        const nLines = wrapTextLines(ctx, m.note, w - 44 * vScale, 2);
         nLines.forEach((ln, li) => ctx.fillText(ln, x + 22 * vScale, y + (isVert ? 114 : 132) * vScale + li * 23 * vScale));
         ctx.restore();
       });
@@ -1885,21 +2359,53 @@ export class StudioCanvasCompositor {
       const x = (W - boxW) / 2;
       const y = centerY - boxH / 2;
       this.drawFrostedCard(ctx, x, y, boxW, boxH, 24 * vScale, undefined, undefined, isLight);
+      const barH = (boxH - 28 * vScale) * easeOutExpo(clamp(localT / 0.5, 0, 1));
       ctx.fillStyle = palette.accent;
-      ctx.fillRect(x, y + 14 * vScale, 6 * vScale, boxH - 28 * vScale);
+      ctx.fillRect(x, y + 14 * vScale, 6 * vScale, barH);
 
       this.drawPillBadge(ctx, beat.kicker, x + 36 * vScale, y + 30 * vScale, project, vScale * 0.9, 'left');
       ctx.font = this.displayFont((isVert ? 36 : 44) * vScale, 800);
-      ctx.fillStyle = palette.ink;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'top';
       const lines = wrapTextLines(ctx, this.formatHeadline(beat.headline), boxW - 72 * vScale, 3);
-      lines.forEach((ln, i) => ctx.fillText(ln, x + 36 * vScale, y + 86 * vScale + i * 52 * vScale));
+      const hiWord = (beat.quoteHighlight || '').trim().toLowerCase();
+      lines.forEach((ln, i) => {
+        const lineProg = easeOutExpo(clamp((localT - i * 0.12) / 0.45, 0, 1));
+        const ly = y + 86 * vScale + i * 52 * vScale + (1 - lineProg) * 16 * vScale;
+        ctx.save();
+        ctx.globalAlpha *= lineProg;
+        if (hiWord && ln.toLowerCase().includes(hiWord)) {
+          const idx = ln.toLowerCase().indexOf(hiWord);
+          const before = ln.slice(0, idx);
+          const match = ln.slice(idx, idx + hiWord.length);
+          const after = ln.slice(idx + hiWord.length);
+          const bx = x + 36 * vScale;
+          const bw = ctx.measureText(before).width;
+          const mw = ctx.measureText(match).width;
+          ctx.fillStyle = palette.accentSoft;
+          roundRectPath(ctx, bx + bw - 4 * vScale, ly - 2 * vScale, mw + 8 * vScale, 46 * vScale, 8 * vScale);
+          ctx.fill();
+          ctx.fillStyle = palette.ink;
+          ctx.fillText(before, bx, ly);
+          ctx.fillStyle = palette.accent;
+          ctx.fillText(match, bx + bw, ly);
+          ctx.fillStyle = palette.ink;
+          ctx.fillText(after, bx + bw + mw, ly);
+        } else {
+          ctx.fillStyle = palette.ink;
+          ctx.fillText(ln, x + 36 * vScale, ly);
+        }
+        ctx.restore();
+      });
 
+      const subProg = easeOutCubic(clamp((localT - 0.22) / 0.45, 0, 1));
+      ctx.save();
+      ctx.globalAlpha *= subProg;
       ctx.font = this.bodyFont(22 * vScale, 500);
       ctx.fillStyle = palette.muted;
       const subLines = wrapTextLines(ctx, beat.subline, boxW - 72 * vScale, 2);
-      subLines.forEach((ln, i) => ctx.fillText(ln, x + 36 * vScale, y + boxH - 72 * vScale + i * 26 * vScale));
+      subLines.forEach((ln, i) => ctx.fillText(ln, x + 36 * vScale, y + boxH - 72 * vScale + i * 26 * vScale + (1 - subProg) * 8 * vScale));
+      ctx.restore();
       return;
     }
 
@@ -1909,7 +2415,13 @@ export class StudioCanvasCompositor {
         ((beat.archetype === 'brand_logo_outro' && beat.showUserLogo !== false) ||
           (beat.archetype === 'hero_3d_title' && beat.showUserLogo))
     );
-    let cursorY = centerY - (showLogo ? 185 : 105) * vScale;
+    const showIconBadge = Boolean(
+      !showLogo &&
+        !hasSvgLayers &&
+        iconImg &&
+        (beat.archetype === 'hero_3d_title' || beat.archetype === 'brand_logo_outro')
+    );
+    let cursorY = centerY - (showLogo ? 185 : showIconBadge ? 155 : 105) * vScale;
 
     if (showLogo && logoImg) {
       const boxSize = (beat.archetype === 'brand_logo_outro' ? 180 : 148) * vScale;
@@ -1921,6 +2433,47 @@ export class StudioCanvasCompositor {
       drawImageContain(ctx, logoImg, lx + 14 * vScale, cursorY + 14 * vScale, boxSize - 28 * vScale, boxSize - 28 * vScale);
       ctx.restore();
       cursorY += boxSize + 24 * vScale;
+    } else if (showIconBadge && iconImg) {
+      const badgeSize = 88 * vScale;
+      const bx = cx - badgeSize / 2;
+      const by = cursorY;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, by + badgeSize / 2, badgeSize / 2, 0, Math.PI * 2);
+      ctx.fillStyle = isLight ? 'rgba(15, 23, 42, 0.08)' : 'rgba(255, 255, 255, 0.1)';
+      ctx.fill();
+      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = palette.accent;
+      ctx.shadowColor = palette.accentSoft;
+      ctx.shadowBlur = 18 * vScale;
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      const inset = 20 * vScale;
+      drawImageContain(ctx, iconImg, bx + inset, by + inset, badgeSize - inset * 2, badgeSize - inset * 2);
+      ctx.restore();
+      cursorY += badgeSize + 20 * vScale;
+      const h = this.drawPillBadge(ctx, beat.kicker, cx, cursorY, project, vScale);
+      cursorY += h + 22 * vScale;
+    } else if (beat.lottieUrl || beat.lottiePreset) {
+      const boxSize = 136 * vScale;
+      const preset = beat.lottiePreset || pickLottiePresetForBeat(project.prompt, `${beat.kicker} ${beat.headline}`, 0);
+      const lKey = `${beat.id}:${beat.lottieUrl || preset}`;
+      const drew = this.lottieManager.drawAtTime(
+        ctx,
+        lKey,
+        localT,
+        cx,
+        cursorY + boxSize / 2 - 12 * vScale,
+        boxSize,
+        preset,
+        palette.accent,
+        palette.ink
+      );
+      if (drew) {
+        cursorY += boxSize + 10 * vScale;
+      }
+      const h = this.drawPillBadge(ctx, beat.kicker, cx, cursorY, project, vScale);
+      cursorY += h + 18 * vScale;
     } else {
       const h = this.drawPillBadge(ctx, beat.kicker, cx, cursorY, project, vScale);
       cursorY += h + 22 * vScale;
@@ -1934,9 +2487,12 @@ export class StudioCanvasCompositor {
     const formattedHead = this.formatHeadline(beat.headline);
     const headLines = wrapTextLines(ctx, formattedHead, contentW * 0.92, 3);
     headLines.forEach((ln, i) => {
-      const ly = cursorY + i * (headSize * 1.12);
+      const lineProg = easeOutExpo(clamp((localT - i * 0.1) / 0.48, 0, 1));
+      const ly = cursorY + i * (headSize * 1.12) + (1 - lineProg) * 18 * vScale;
+      ctx.save();
+      ctx.globalAlpha *= lineProg;
       if (this.activeTemplate.id === 'vox-editorial') {
-        const lw = ctx.measureText(ln).width + 20 * vScale;
+        const lw = (ctx.measureText(ln).width + 20 * vScale) * lineProg;
         ctx.save();
         ctx.fillStyle = 'rgba(250, 204, 21, 0.52)';
         ctx.fillRect(cx - lw / 2, ly + headSize * 0.72, lw, headSize * 0.28);
@@ -1951,6 +2507,7 @@ export class StudioCanvasCompositor {
       }
       ctx.fillStyle = palette.ink;
       ctx.fillText(ln, cx, ly);
+      ctx.restore();
     });
     cursorY += headLines.length * (headSize * 1.12) + 22 * vScale;
 

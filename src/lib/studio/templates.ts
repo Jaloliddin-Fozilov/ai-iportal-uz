@@ -312,7 +312,7 @@ export const STUDIO_TEMPLATES: StudioTemplateDefinition[] = [
       accent: '#38bdf8',
       accentSoft: 'rgba(56, 189, 248, 0.22)',
     },
-    matchHints: ['kino', 'cinema', 'film', '3d', 'kosmos', 'space', 'epic'],
+    matchHints: ['kino', 'cinema', 'film', '3d', 'kosmos', 'space', 'epic', 'yodgorlik', 'qadimiy', 'meros'],
   },
   {
     id: 'apple-keynote',
@@ -368,7 +368,7 @@ export const STUDIO_TEMPLATES: StudioTemplateDefinition[] = [
       accent: '#e11d48',
       accentSoft: 'rgba(250, 204, 21, 0.42)',
     },
-    matchHints: ['vox', 'tarix', 'explainer', 'tushuntir', 'nega', 'qanday', 'hujjatli', 'documentary', 'iqtisod'],
+    matchHints: ['vox', 'tarix', 'tarixiy', 'yodgorlik', 'madaniyat', 'meros', 'explainer', 'tushuntir', 'nega', 'qanday', 'hujjatli', 'documentary', 'iqtisod', 'registon', 'temur'],
   },
   {
     id: 'swiss-brutalist',
@@ -728,28 +728,28 @@ export function pickTemplateForPrompt(
 
   if (best && bestScore > 0) return best;
 
-  // Deterministic variety fallback prioritizing the 6 flagship reference motion templates
+  // Deterministic variety fallback (never fall back to specialized CAD blueprint on unrelated prompts)
   if (aspectRatio === '9:16') {
     const verticalPool: StudioTemplateId[] = [
-      'emerald-tech-explainer',
+      'cinema-3d',
+      'vox-editorial',
       'crimson-editorial-reels',
-      'top-ranking-board',
+      'emerald-tech-explainer',
       'anthropic-saas-motion',
-      'tower-stats-3d',
-      'cad-brand-blueprint',
+      'top-ranking-board',
     ];
     const h = Array.from(lower).reduce((s, c) => s + c.charCodeAt(0), 0);
     return STUDIO_TEMPLATE_MAP[verticalPool[h % verticalPool.length]];
   }
 
   const generalPool: StudioTemplateId[] = [
+    'cinema-3d',
+    'vox-editorial',
     'emerald-tech-explainer',
     'anthropic-saas-motion',
     'crimson-editorial-reels',
-    'cad-brand-blueprint',
     'top-ranking-board',
     'apple-keynote',
-    'vox-editorial',
   ];
   const hash = Array.from(lower).reduce((s, c) => s + c.charCodeAt(0), 0);
   return STUDIO_TEMPLATE_MAP[generalPool[hash % generalPool.length]];

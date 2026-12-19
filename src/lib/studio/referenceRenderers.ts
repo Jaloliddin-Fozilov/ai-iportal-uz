@@ -2,6 +2,7 @@
 
 import type { StudioBeat, StudioProject } from './types';
 import type { StudioTemplateId } from './templates';
+import { pickLottiePresetForBeat } from './lottiePresets';
 
 export interface ReferenceRenderContext {
   ctx: CanvasRenderingContext2D;
@@ -19,6 +20,7 @@ export interface ReferenceRenderContext {
   vScale: number;
   beatImg?: HTMLImageElement;
   logoImg?: HTMLImageElement;
+  drawLottie?: (cx: number, cy: number, size: number, fallbackPreset?: string) => boolean;
 }
 
 const REFERENCE_IDS = new Set<StudioTemplateId>([
@@ -718,6 +720,11 @@ function renderEmeraldTechExplainer(rc: ReferenceRenderContext) {
     ctx.restore();
   }
 
+  if (rc.drawLottie) {
+    const lp = beat.lottiePreset || pickLottiePresetForBeat(rc.project.prompt, `${beat.kicker} ${beat.headline}`, rc.beatIdx);
+    rc.drawLottie(winX + winW - 56 * vScale, winY + 74 * vScale, 82 * vScale, lp);
+  }
+
   // Bottom golden pill CTA on outro
   if (beat.archetype === 'brand_logo_outro') {
     const ctaW = Math.min(contentW * 0.85, 420 * vScale);
@@ -966,6 +973,11 @@ function renderCrimsonEditorialReels(rc: ReferenceRenderContext) {
       '#16a34a',
       vScale
     );
+  }
+
+  if (rc.drawLottie && !(beat.archetype === 'photo_story_card' && beatImg)) {
+    const lp = beat.lottiePreset || pickLottiePresetForBeat(rc.project.prompt, `${beat.kicker} ${beat.headline}`, beatIdx);
+    rc.drawLottie(W - padX - 48 * vScale, H * 0.16, 86 * vScale, lp);
   }
 }
 
@@ -1392,6 +1404,11 @@ function renderAnthropicSaasMotion(rc: ReferenceRenderContext) {
   rr(ctx, padX + 24 * vScale, cardY + 144 * vScale, barW * easeOutCubic(clamp(localT / 1.3, 0.1, 1)), 12 * vScale, 6 * vScale);
   ctx.fillStyle = bgColors[surface];
   ctx.fill();
+
+  if (rc.drawLottie) {
+    const lp = beat.lottiePreset || pickLottiePresetForBeat(rc.project.prompt, `${beat.kicker} ${beat.headline}`, beatIdx);
+    rc.drawLottie(W - padX - 52 * vScale, H * 0.14, 92 * vScale, lp);
+  }
 }
 
 // ============================================================================
@@ -1516,13 +1533,17 @@ function renderCadBrandBlueprint(rc: ReferenceRenderContext) {
     ctx.restore();
   }
 
-  // 5. Center Artboard Content (Logo / Headline / Vector Geometry + Live Pen Tool Cursor!)
+  // 5. Center Artboard Content (Logo / Topic-Driven Lottie Animation / Fallback Vector Geometry)
+  const lottieSize = 186 * vScale;
+  const lottiePreset = beat.lottiePreset || pickLottiePresetForBeat(project.prompt, `${beat.kicker} ${beat.headline}`, rc.beatIdx);
   if (logoImg && beat.archetype === 'brand_logo_outro') {
     const s = 170 * vScale;
     rr(ctx, cx - s / 2, artY + artH * 0.2, s, s, 28 * vScale);
     ctx.fillStyle = '#faf8f2';
     ctx.fill();
     drawCover(ctx, logoImg, cx - s / 2 + 16 * vScale, artY + artH * 0.2 + 16 * vScale, s - 32 * vScale, s - 32 * vScale, 1);
+  } else if (rc.drawLottie && rc.drawLottie(cx, artY + 136 * vScale, lottieSize, lottiePreset)) {
+    // Topic-driven Lottie animation rendered inside the artboard!
   } else {
     // Draw animated geometric vector diamond mark tracing live with anchor nodes
     const traceP = clamp(localT / 1.4, 0, 1);
@@ -1776,9 +1797,26 @@ function renderTowerStats3D(rc: ReferenceRenderContext) {
   }
 }
 
-/** Master router for the 6 flagship reference motion templates */
+/** Master router for the 6 flagship reference motion templates (supports per-beat templateId override) */
 export function renderReferenceTemplateFrame(rc: ReferenceRenderContext): boolean {
-  switch (rc.project.templateId) {
+  const effectiveTemplateId = rc.beat.templateId || rc.project.templateId;
+  // Always let standard compositor render real video clips, interactive map routes,
+  // AI-coded multi-layer SVG motion scenes, and full-bleed real photos
+  // (except emerald-tech-explainer which has a dedicated photo layout)
+  if (
+    rc.beat.archetype === 'video_clip' ||
+    rc.beat.archetype === 'map_route_flow' ||
+    Boolean(rc.beat.svgLayers && rc.beat.svgLayers.length > 0) ||
+    Boolean(
+      rc.beat.imageDataUrl &&
+        rc.beatImg &&
+        rc.beat.archetype !== 'brand_logo_outro' &&
+        effectiveTemplateId !== 'emerald-tech-explainer'
+    )
+  ) {
+    return false;
+  }
+  switch (effectiveTemplateId) {
     case 'emerald-tech-explainer':
       renderEmeraldTechExplainer(rc);
       return true;

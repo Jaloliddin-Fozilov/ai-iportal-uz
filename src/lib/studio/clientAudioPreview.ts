@@ -2,6 +2,7 @@
 
 import type { StudioBgMusicPreset, StudioProject } from './types';
 import { renderStudioMusicLoopBuffer } from './bgMusicEngine';
+import { scheduleBeatTransitionSfx, scheduleHookImpactSfx } from './sfxEngine';
 
 /**
  * Live Web Audio preview engine for Video Studio:
@@ -148,11 +149,14 @@ export class StudioAudioPreviewEngine {
 
     let cursor = 0;
     let activeBeat = project.beats[0];
+    let activeIdx = 0;
     let beatStart = 0;
-    for (const b of project.beats) {
+    for (let bi = 0; bi < project.beats.length; bi++) {
+      const b = project.beats[bi];
       const dur = Math.max(1.5, Number(b.durationSec) || 3.5);
       if (tSec >= cursor && tSec < cursor + dur) {
         activeBeat = b;
+        activeIdx = bi;
         beatStart = cursor;
         break;
       }
@@ -163,6 +167,17 @@ export class StudioAudioPreviewEngine {
 
     if (this.activeBeatId !== activeBeat.id) {
       this.activeBeatId = activeBeat.id;
+      const localElapsed = Math.max(0, tSec - beatStart);
+      if (localElapsed < 0.28) {
+        const ctx = this.ensureContext();
+        if (ctx) {
+          if (activeIdx === 0) {
+            scheduleHookImpactSfx(ctx, ctx.destination, ctx.currentTime + 0.01, 0.14);
+          } else {
+            scheduleBeatTransitionSfx(ctx, ctx.destination, activeBeat.transition, ctx.currentTime + 0.01, 0.16);
+          }
+        }
+      }
       if (this.voiceEl) {
         this.voiceEl.pause();
         this.voiceEl = null;

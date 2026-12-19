@@ -30,6 +30,8 @@ import type {
   StudioProject,
   StudioTransition,
 } from '@/lib/studio/types';
+import { STUDIO_TEMPLATES, getStudioTemplate } from '@/lib/studio/templates';
+import { getTemplateLibraryItems, type TemplateScenePreset } from '@/lib/studio/templateStarters';
 
 export interface TimelineBeatSpan {
   beat: StudioBeat;
@@ -49,6 +51,7 @@ interface StudioTimelineProps {
   onResizeBeatDuration: (idx: number, nextDuration: number) => void;
   onChangeBeatTransition: (idx: number, transition: StudioTransition) => void;
   onAddScene: (archetype: StudioBeatArchetype) => void;
+  onAddTemplateItem?: (preset: TemplateScenePreset) => void;
   onSplitAtPlayhead: () => void;
   onDuplicateBeat: (idx: number) => void;
   onMoveBeat: (idx: number, dir: -1 | 1) => void;
@@ -132,6 +135,7 @@ export const StudioTimeline: React.FC<StudioTimelineProps> = ({
   onResizeBeatDuration,
   onChangeBeatTransition,
   onAddScene,
+  onAddTemplateItem,
   onSplitAtPlayhead,
   onDuplicateBeat,
   onMoveBeat,
@@ -141,8 +145,15 @@ export const StudioTimeline: React.FC<StudioTimelineProps> = ({
 }) => {
   const [pxPerSec, setPxPerSec] = useState(64);
   const [addMenuOpen, setAddMenuOpen] = useState(false);
+  const [addMenuTab, setAddMenuTab] = useState<'archetypes' | 'presets'>('presets');
+  const [presetTemplateFilter, setPresetTemplateFilter] = useState<string>('all');
   const [openTransitionIdx, setOpenTransitionIdx] = useState<number | null>(null);
   const tracksScrollRef = useRef<HTMLDivElement | null>(null);
+  const templateLibrary = useMemo(() => getTemplateLibraryItems(), []);
+  const filteredPresets = useMemo(() => {
+    if (presetTemplateFilter === 'all') return templateLibrary;
+    return templateLibrary.filter((item) => item.templateId === presetTemplateFilter);
+  }, [templateLibrary, presetTemplateFilter]);
   const rulerRef = useRef<HTMLDivElement | null>(null);
 
   const timelineWidth = Math.max(640, Math.ceil((totalDuration + 1) * pxPerSec));
@@ -236,31 +247,111 @@ export const StudioTimeline: React.FC<StudioTimelineProps> = ({
                   className="fixed inset-0 z-30"
                   onClick={() => setAddMenuOpen(false)}
                 />
-                <div className="absolute bottom-full left-0 mb-2 w-72 bg-[#161922] border border-[#2a3040] rounded-xl shadow-2xl p-1.5 z-40 grid grid-cols-1 gap-0.5 max-h-80 overflow-y-auto">
-                  {ADD_SCENE_OPTIONS.map((opt) => {
-                    const Icon = opt.icon;
-                    return (
+                <div className="absolute bottom-full left-0 mb-2 w-80 bg-[#161922] border border-[#2a3040] rounded-xl shadow-2xl p-2 z-40 flex flex-col gap-1.5 max-h-96">
+                  {onAddTemplateItem && (
+                    <div className="grid grid-cols-2 gap-1 bg-[#0f1117] p-1 rounded-lg border border-[#232836] shrink-0">
                       <button
-                        key={opt.archetype}
                         type="button"
-                        onClick={() => {
-                          onAddScene(opt.archetype);
-                          setAddMenuOpen(false);
-                        }}
-                        className="flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-[#222736] text-left transition-colors cursor-pointer"
+                        onClick={() => setAddMenuTab('presets')}
+                        className={`py-1 rounded-md text-[10px] font-bold transition-colors cursor-pointer ${
+                          addMenuTab === 'presets'
+                            ? 'bg-emerald-500 text-slate-950'
+                            : 'text-slate-400 hover:text-white'
+                        }`}
                       >
-                        <div className="w-7 h-7 rounded-lg bg-[#1d2230] border border-[#2c3345] flex items-center justify-center text-emerald-400 shrink-0">
-                          <Icon className="w-3.5 h-3.5" />
-                        </div>
-                        <div className="min-w-0">
-                          <div className="text-[11px] font-bold text-slate-100 leading-tight">
-                            {opt.label}
-                          </div>
-                          <div className="text-[10px] text-slate-400 truncate">{opt.desc}</div>
-                        </div>
+                        Shablon itemlari ({templateLibrary.length})
                       </button>
-                    );
-                  })}
+                      <button
+                        type="button"
+                        onClick={() => setAddMenuTab('archetypes')}
+                        className={`py-1 rounded-md text-[10px] font-bold transition-colors cursor-pointer ${
+                          addMenuTab === 'archetypes'
+                            ? 'bg-emerald-500 text-slate-950'
+                            : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        Oddiy maketlar
+                      </button>
+                    </div>
+                  )}
+
+                  {addMenuTab === 'presets' && onAddTemplateItem ? (
+                    <>
+                      <select
+                        value={presetTemplateFilter}
+                        onChange={(e) => setPresetTemplateFilter(e.target.value)}
+                        className="w-full bg-[#0d1016] border border-[#252a38] rounded-lg px-2 py-1 text-[10px] font-semibold text-slate-200 outline-none shrink-0"
+                      >
+                        <option value="all">Barcha shablonlar (20 ta)</option>
+                        {STUDIO_TEMPLATES.map((tpl) => (
+                          <option key={tpl.id} value={tpl.id}>
+                            {tpl.name}
+                          </option>
+                        ))}
+                      </select>
+                      <div className="overflow-y-auto space-y-1 pr-0.5">
+                        {filteredPresets.map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => {
+                              onAddTemplateItem(item);
+                              setAddMenuOpen(false);
+                            }}
+                            className="w-full flex items-start gap-2 px-2 py-1.5 rounded-lg hover:bg-[#222736] text-left transition-colors cursor-pointer border border-transparent hover:border-[#2e3547]"
+                          >
+                            <span
+                              className="w-2 h-2 rounded-full mt-1.5 shrink-0"
+                              style={{ backgroundColor: item.accentColor }}
+                            />
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="text-[10px] font-bold text-emerald-400 truncate">
+                                  {item.templateName}
+                                </span>
+                                <span className="text-[9px] font-mono text-slate-500 shrink-0">
+                                  {archetypeBadgeLabel(item.beat.archetype)}
+                                </span>
+                              </div>
+                              <div className="text-[11px] font-semibold text-slate-100 truncate">
+                                {item.beat.headline}
+                              </div>
+                              <div className="text-[10px] text-slate-400 truncate">
+                                {item.beat.subline}
+                              </div>
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  ) : (
+                    <div className="overflow-y-auto grid grid-cols-1 gap-0.5">
+                      {ADD_SCENE_OPTIONS.map((opt) => {
+                        const Icon = opt.icon;
+                        return (
+                          <button
+                            key={opt.archetype}
+                            type="button"
+                            onClick={() => {
+                              onAddScene(opt.archetype);
+                              setAddMenuOpen(false);
+                            }}
+                            className="flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-[#222736] text-left transition-colors cursor-pointer"
+                          >
+                            <div className="w-7 h-7 rounded-lg bg-[#1d2230] border border-[#2c3345] flex items-center justify-center text-emerald-400 shrink-0">
+                              <Icon className="w-3.5 h-3.5" />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="text-[11px] font-bold text-slate-100 leading-tight">
+                                {opt.label}
+                              </div>
+                              <div className="text-[10px] text-slate-400 truncate">{opt.desc}</div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               </>
             )}
@@ -439,7 +530,11 @@ export const StudioTimeline: React.FC<StudioTimelineProps> = ({
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center justify-between gap-1 text-[9px] text-slate-400 leading-none mb-0.5">
                             <span className="font-mono font-bold text-emerald-400">#{idx + 1}</span>
-                            <span className="truncate">{archetypeBadgeLabel(beat.archetype)}</span>
+                            <span className="truncate">
+                              {beat.templateId && beat.templateId !== project.templateId
+                                ? `${getStudioTemplate(beat.templateId).name.split(' ')[0]} · ${archetypeBadgeLabel(beat.archetype)}`
+                                : archetypeBadgeLabel(beat.archetype)}
+                            </span>
                             <span className="font-mono tabular-nums shrink-0">{dur.toFixed(1)}s</span>
                           </div>
                           <p className="text-[11px] font-semibold text-slate-100 truncate leading-tight">

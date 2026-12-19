@@ -104,7 +104,7 @@ const VALID_TRANSITIONS = new Set<HyperTransition>(['iris', 'whip', 'blur-swap',
 const VALID_3D = new Set<Hyper3DKind>(['none', 'torus_knot', 'crystal', 'globe', 'rings', 'prism']);
 
 const BANNED_GENERIC_SLOP_RE =
-  /^(?:brand\s*studio|uztrain|ai\s*platforma?|studio\s*craft|kelajakka\s*qo['‘’]?shiling|yuklab\s*oling|endi\s*boshlang|natijani\s*belgilovchi\s*uch\s*ustun|uch\s*qatlamli\s*aqlli\s*tizim)$/i;
+  /^(?:brand\s*studio|uztrain|ai\s*platforma?|studio\s*craft|kelajakka\s*qo['‘’]?shiling|yuklab\s*oling|endi\s*boshlang|natijani\s*belgilovchi\s*uch\s*ustun|uch\s*qatlamli\s*aqlli\s*tizim|yuqori\s*sifat\s*va\s*aniqlik|barqaror\s*va\s*tezkor\s*ishlash|three\s*pillars\s*of\s*quality|crafted\s*with\s*meaning)$/i;
 
 function truncateWordsCleanly(text: string, maxLen: number): string {
   if (text.length <= maxLen) return text;
@@ -183,8 +183,8 @@ function buildCohesiveFallbackScreenplay(
           transition: 'colour-flood',
           kicker: subject.toUpperCase().slice(0, 20),
           headline: intent.keyMessage.slice(0, 44) || subject,
-          subline: 'Every meaningful detail, clearly told.',
-          narration: `Let us explore the true story behind ${subject}.`,
+          subline: 'Why the smallest details change everything.',
+          narration: `Most people overlook what makes ${subject} truly unforgettable — until they experience it firsthand.`,
           showUserLogo: hasUserImage,
         },
         {
@@ -221,15 +221,15 @@ function buildCohesiveFallbackScreenplay(
           archetype: isCountdown ? 'countdown_hook' : 'bento_metrics',
           durationSec: beatDur,
           transition: 'blur-swap',
-          kicker: 'WHAT MATTERS',
-          headline: isCountdown ? 'Ready In Seconds' : 'Three Pillars Of Quality',
-          subline: 'Clear benchmarks that speak for themselves.',
-          narration: 'Every stage is designed around real clarity, speed, and lasting impression.',
+          kicker: 'THE DIFFERENCE',
+          headline: isCountdown ? 'Ready In Seconds' : 'What Actually Changes',
+          subline: 'Real moments that stay with the audience.',
+          narration: 'When craft meets real human purpose, every second carries weight and clarity.',
           countdown: isCountdown ? { number: '30', unit: 'SEC', label: 'Launch Speed' } : undefined,
           metrics: [
-            { value: '100%', label: 'Clear Story', note: 'Structured from start to finish' },
-            { value: '3x', label: 'Stronger Focus', note: 'Designed for real audience retention' },
-            { value: '24/7', label: 'Ready Quality', note: 'Consistent look across formats' },
+            { value: '01', label: 'Human Focus', note: 'Built around real everyday needs' },
+            { value: '02', label: 'Crafted Detail', note: 'Nothing added without a clear reason' },
+            { value: '03', label: 'Lasting Impact', note: 'Designed to be remembered, not scrolled past' },
           ],
         },
         {
@@ -273,8 +273,10 @@ function buildCohesiveFallbackScreenplay(
         transition: 'colour-flood',
         kicker: subject.toUpperCase().slice(0, 22),
         headline: truncateWordsCleanly(intent.keyMessage, 42) || subject,
-        subline: isMap ? 'Tarixiy shaharlar bo‘ylab tezkor safar' : 'Har bir bosqichda yuqori sifat va aniqlik',
-        narration: `Bugun ${subject} haqidagi eng qiziqarli faktlar va muhim jihatlarni ko‘rib chiqamiz.`,
+        subline: isMap ? 'Har bir bekatda tirik tarix va ruh' : 'Oddiy narsalar ortidagi haqiqiy ma’no',
+        narration: isMap
+          ? `Siz ${subject} yo‘lida shunchaki manzilni emas, asrlar nafasini his qilasiz.`
+          : `Ko‘pchilik ${subject} haqida eshitgan, lekin uning asl siri nimada ekanini bilmaydi.`,
         showUserLogo: hasUserImage,
       },
       {
@@ -283,12 +285,12 @@ function buildCohesiveFallbackScreenplay(
         archetype: isMap ? 'map_route_flow' : isIsoOrTech ? 'isometric_stack' : 'timeline_steps',
         durationSec: beatDur,
         transition: 'whip',
-        kicker: isMap ? 'YO‘NALISH XARITASI' : 'ASOSIY TUZILMA',
-        headline: isMap ? 'Manzildan manzilga aniq yo‘l' : 'Uch qatlamli aqlli tizim',
-        subline: isMap ? 'Poytaxtdan ko‘hna Samarqand sari' : 'Har bir qadam aniq maqsadga xizmat qiladi',
+        kicker: isMap ? 'YO‘NALISH XARITASI' : 'ICHKI JARAYON',
+        headline: isMap ? 'Manzildan manzilga jonli hikoya' : 'Natija qanday tug‘iladi?',
+        subline: isMap ? 'Poytaxtdan ko‘hna Samarqand sari' : 'Har bir bosqich o‘ziga xos mehr bilan yaratiladi',
         narration: isMap
-          ? 'Avvalo yo‘nalishdagi asosiy bekatlar va ularning o‘ziga xos tarixiga e’tibor beraylik.'
-          : 'Tizim uchta asosiy qatlam orqali aniq va tartibli natija yaratadi.',
+          ? 'Yo‘l davomida uchta muhim nuqta bir-birini to‘ldirib, safarga chuqur mazmun beradi.'
+          : 'Bu yerda tasodif yo‘q — har bir qadam aniq fikr va tajriba asosida qurilgan.',
         stops: isMap
           ? [
               { name: 'Toshkent', tag: '01 · Boshlanish', fact: 'Zamonaviy poytaxt va temiryo‘l markazi' },
@@ -298,9 +300,9 @@ function buildCohesiveFallbackScreenplay(
           : undefined,
         steps: !isMap
           ? [
-              { step: '01', title: 'Tahlil va reja', detail: 'Vazifa chuqur o‘rganilib yo‘nalish belgilanadi' },
-              { step: '02', title: 'Tizimli ishlov', detail: 'Asosiy jarayonlar bir zumda bajariladi' },
-              { step: '03', title: 'Tayyor natija', detail: 'Foydalanuvchiga aniq va qulay yechim taqdim etiladi' },
+              { step: '01', title: 'Asl g‘oya', detail: 'Insonning haqiqiy ehtiyojidan kelib chiqadi' },
+              { step: '02', title: 'Nozik ishlov', detail: 'Har bir detalga alohida e’tibor beriladi' },
+              { step: '03', title: 'Unutilmas taassurot', detail: 'Tomoshabin qalbida uzoq saqlanib qoladi' },
             ]
           : undefined,
       },
@@ -310,12 +312,12 @@ function buildCohesiveFallbackScreenplay(
         archetype: isCountdown ? 'countdown_hook' : 'bento_metrics',
         durationSec: beatDur,
         transition: 'blur-swap',
-        kicker: isMap ? 'SAFAR KO‘RSATKICHLARI' : 'ASOSIY KO‘RSATKICHLAR',
-        headline: isCountdown ? 'Sanoqli soniyalarda tayyor' : isMap ? 'Tezlik va qulaylik uyg‘unligi' : 'Natijani belgilovchi uch ustun',
-        subline: isMap ? 'Qisqa vaqtda boy tarixiy taassurot' : 'Aniq ko‘rsatkichlar bilan isbotlangan samaradorlik',
+        kicker: isMap ? 'SAFAR TAASSUROTI' : 'HAQIQIY QIYMAT',
+        headline: isCountdown ? 'Sanoqli soniyalarda tayyor' : isMap ? 'Tezlik va ruhiyat uyg‘unligi' : 'Nega aynan shu yondashuv?',
+        subline: isMap ? 'Qisqa vaqtda boy tarixiy taassurot' : 'Quruq raqamlar emas, seziladigan farq',
         narration: isMap
-          ? 'Tezkor harakat va qulay sharoit tufayli butun safar maroqli va mazmunli o‘tadi.'
-          : 'Uchta asosiy ko‘rsatkich tizimning haqiqiy kuchini yaqqol ko‘rsatib turadi.',
+          ? 'Tezkor harakat tufayli yo‘l charchatmaydi, aksincha yangi kashfiyotlarga ilhom beradi.'
+          : 'Haqiqiy sifat shoshqaloqlikda emas, balki har bir mayda detalga berilgan e’tiborda ko‘rinadi.',
         countdown: isCountdown ? { number: '30', unit: 'SONIYA', label: 'Tezkor ishga tushish' } : undefined,
         metrics: isMap
           ? [
@@ -324,9 +326,9 @@ function buildCohesiveFallbackScreenplay(
               { value: '3 ta', label: 'Tarixiy bekat', note: 'Boy meros va madaniyat' },
             ]
           : [
-              { value: '99%', label: 'Ishonchlilik', note: 'Barqaror va tezkor ishlash' },
-              { value: '3x', label: 'Yuqori tezlik', note: 'Vaqtingizni sezilarli tejaydi' },
-              { value: '24/7', label: 'Doimiy tayyorlik', note: 'Istalgan paytda uzluksiz xizmat' },
+              { value: '100%', label: 'Samimiy ruh', note: 'Har bir kadrda tirik ma’no' },
+              { value: '3x', label: 'Chuqurroq ta’sir', note: 'Oddiy reklamadan keskin farq' },
+              { value: '1 ta', label: 'Asosiy maqsad', note: 'Tomoshabin ishonchini qozonish' },
             ],
       },
       {
@@ -336,11 +338,11 @@ function buildCohesiveFallbackScreenplay(
         durationSec: beatDur,
         transition: 'iris',
         kicker: subject.toUpperCase().slice(0, 22),
-        headline: hasUserImage ? `${subject} bilan tanishing` : isMap ? 'Yangi kashfiyotlar sari' : `${subject} — yangi bosqich`,
+        headline: hasUserImage ? `${subject} bilan his qiling` : isMap ? 'Yo‘lga chiqish vaqti keldi' : `${subject} — o‘z hikoyangiz`,
         subline: truncateWordsCleanly(intent.keyMessage, 54) || subject,
         narration: isMap
-          ? 'Shunday qilib, har bir bekat o‘z tarixi bilan unutilmas taassurot qoldiradi.'
-          : `Xulosa qilib aytganda, ${subject} zamonaviy yondashuv va aniqlikni birlashtiradi.`,
+          ? 'Eng yaxshi sayohat — sizga yangi ma’no va iliq xotiralar qoldiradigan safardir.'
+          : `Zero haqiqiy qiymat shunchaki ko‘rinishda emas, ${subject} beradigan tuyg‘udadir.`,
         showUserLogo: hasUserImage,
       },
     ],
@@ -386,8 +388,9 @@ export async function writeVideoScreenplayWithAI(params: {
   width: number;
   height: number;
   palette: VideoScreenplay['palette'];
+  webContext?: string;
 }): Promise<VideoScreenplay> {
-  const { prompt, intent, hasUserImage, targetSec, width, height, palette } = params;
+  const { prompt, intent, hasUserImage, targetSec, width, height, palette, webContext } = params;
   const fallback = buildCohesiveFallbackScreenplay(prompt, intent, hasUserImage, targetSec, palette);
   const skills = selectVideoSkillsContext(intent);
   const beatCount = targetSec <= 16 ? 4 : targetSec <= 26 ? 5 : 6;
@@ -400,23 +403,23 @@ export async function writeVideoScreenplayWithAI(params: {
   const isVertical = height > width;
 
   const systemPrompt = `You are a Principal Documentary & Commercial Screenwriter.
-Write ONE cohesive, meaningful ${beatCount}-beat video script (~${targetSec}s total) directly serving the user prompt. NO HTML, NO CSS! Only meaningful storytelling, real domain facts, and structured visual data.
+Write ONE cohesive, deeply meaningful ${beatCount}-beat video script (~${targetSec}s total) directly serving the user prompt. NO HTML, NO CSS! Only genuine storytelling, human emotion, concrete details, and structured visual data.
 
-MANDATORY STORYTELLING & LOGICAL COHERENCE RULES:
-1. STRICT CAUSAL STRUCTURE (NEVER put "Avvalo..." on Beat 0!):
-   - Beat 0 (HOOK): Strong engaging premise or core question from the prompt. Screen headline & subline MUST express the EXACT SAME concrete idea as spoken narration.
-   - Beat 1 (SETUP / MECHANISM): Starts smoothly ("Avvalo...", "Jarayon...", or concrete stop #1). Explains HOW it works or what the real stops/layers are — matching the on-screen stops/steps 1-to-1!
-   - Beat 2 (PROOF / IMPACT): Logical continuation ("Natijada...", "Shu tufayli..."). Every bento card has real meaningful metrics ("value", "label", "note") that prove Beat 1.
-   - Beat ${beatCount - 1} (RESOLUTION): Complete logical conclusion fitting the exact prompt (never a mismatched "Yuklab oling" app CTA on non-app prompts!).
-2. GRAMMAR & LOGICAL CLARITY:
-   - EVERY "narration" MUST be a COMPLETE grammatical sentence with a finite verb! NEVER drop the verb (bad: "Shundan so‘ng platforma yuqori aniqlik va tezlikni").
-   - Pure natural Uzbek Latin (use oʻ, gʻ; NEVER sci-fi translation noise like "yulduz tarmog‘i", NEVER Turkish "durak"/"tazelik", NEVER fake names "AIPlatform"/"Brand Studio"/"UzTrain"!).
+MANDATORY STORYTELLING, MEANING & COHERENCE RULES:
+1. CREATIVE NARRATIVE ARC (never write generic corporate filler or "Bugun ... ko'rib chiqamiz"):
+   - Beat 0 (HOOK): Open with a striking contrast, a relatable human question, or a vivid sensory image that stops the scroll. Screen headline & subline MUST express the EXACT SAME concrete idea as spoken narration.
+   - Beat 1 (CONFLICT / MECHANISM / JOURNEY): Reveal the hidden craft, the real problem being solved, or the concrete journey — matching on-screen stops/steps/comparison 1-to-1!
+   - Beat 2 (PROOF / EMOTIONAL SHIFT): Show why it genuinely matters in real life. Use concrete numbers, sensory details, or a memorable "kinetic_quote" insight — NEVER generic "99% / 3x / 24/7" placeholders!
+   - Beat ${beatCount - 1} (MEANINGFUL RESOLUTION): End with a resonant human takeaway or clear next step fitting the exact prompt (never "Xulosa qilib aytganda..." or a mismatched app CTA).
+2. GRAMMAR, VOICE & NATURAL LANGUAGE:
+   - EVERY "narration" MUST be a COMPLETE grammatical sentence with a finite verb! Speak like a thoughtful human storyteller, not a brochure.
+   - Pure natural Uzbek Latin (use oʻ, gʻ; NEVER sci-fi translation noise, NEVER Turkish "durak"/"tazelik", NEVER cliché filler like "yuqori sifat va aniqlik", "uch ustun", "AIPlatform", "Brand Studio").
    - EVERY visual "headline" + "subline" MUST directly reinforce that beat's narration so viewer eye and ear stay 100% synchronized!
 3. FACTUAL ACCURACY:
    - Geographic routes: ONLY real stops genuinely on the route (Tashkent -> Jizzax -> Samarkand, NEVER irrelevant Khiva!).
-   - Commercials (${intent.goalCategory === 'commercial_ad' ? 'CURRENT PROMPT IS A COMMERCIAL!' : 'ads'}): appetizing concrete details & hospitality, showcasing uploaded logo (${hasUserImage}).
-4. VISUAL ARCHETYPES & CINEMA CAMERA (vary across beats — never repeat identical card layout twice!):
-   - "hero_3d_title", "map_route_flow" ("stops":[3]), "isometric_stack" ("steps":[3]), "timeline_steps" ("steps":[3]), "bento_metrics" ("metrics":[3]), "countdown_hook" ("countdown"), "comparison_split" ("comparison"), "photo_story_card" ("photoPrompt"), "kinetic_quote" ("quoteHighlight"), "brand_logo_outro" ("showUserLogo").
+   - Commercials (${intent.goalCategory === 'commercial_ad' ? 'CURRENT PROMPT IS A COMMERCIAL!' : 'ads'}): appetizing concrete details, sensory warmth, and hospitality, showcasing uploaded logo (${hasUserImage}).
+4. VISUAL ARCHETYPES & CINEMA CAMERA (vary across beats — use "kinetic_quote", "comparison_split", "photo_story_card" when storytelling calls for emotion or contrast!):
+   - "hero_3d_title", "map_route_flow" ("stops":[3]), "isometric_stack" ("steps":[3]), "timeline_steps" ("steps":[3]), "bento_metrics" ("metrics":[3]), "countdown_hook" ("countdown"), "comparison_split" ("comparison"), "photo_story_card" ("photoPrompt"), "kinetic_quote" ("quoteHighlight" — 1-2 key words to highlight), "brand_logo_outro" ("showUserLogo").
    - Set "cinematicLook": "golden-hour-cinema" (travel/architecture/hero), "deep-space-telemetry" (AI/tech/space/3D), "warm-artisan-atelier" (bakery/food/craft), or "editorial-documentary" (explainer/facts).
    - Set each beat's "cameraMove": "push-in" | "orbit-right" | "pull-back" | "settle".
 
@@ -450,7 +453,11 @@ Return STRICT VALID JSON ONLY (no markdown, no comments, NEVER put unescaped dou
 User Prompt: "${prompt}"
 Brand / Subject: "${intent.brandName}"
 Category: ${intent.goalCategory} | Tone: ${intent.tone}
-Has Uploaded User Logo/Photo: ${hasUserImage} (role: ${intent.userImageRole})`;
+Has Uploaded User Logo/Photo: ${hasUserImage} (role: ${intent.userImageRole})${
+    webContext
+      ? `\n\n[REAL-TIME WEB SEARCH DATA — use these verified facts, numbers, dates, and names instead of guessing!]:\n${webContext}`
+      : ''
+  }`;
 
   const models = ['iportal-ai', 'iportal-ai-fast'];
   for (let attempt = 0; attempt < 2; attempt++) {
