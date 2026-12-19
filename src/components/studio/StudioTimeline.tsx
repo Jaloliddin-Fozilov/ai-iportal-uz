@@ -9,6 +9,7 @@ import {
   Layers,
   MapPin,
   Mic,
+  Monitor,
   Music,
   Plus,
   Quote,
@@ -75,6 +76,7 @@ const ADD_SCENE_OPTIONS: {
 }[] = [
   { archetype: 'hero_3d_title', label: '3D Sarlavha', desc: 'Katta kirish / bob sarlavhasi', icon: Type },
   { archetype: 'photo_story_card', label: 'Rasm sahnasi', desc: 'Katta kadr + matn qatlami', icon: ImageIcon },
+  { archetype: 'website_showcase', label: 'Sayt vitrinasi', desc: '3D telefon/brauzerda jonli scroll', icon: Monitor },
   { archetype: 'bento_metrics', label: 'Statistika', desc: '2–3 ta asosiy raqam kartasi', icon: BarChart3 },
   { archetype: 'timeline_steps', label: 'Bosqichlar', desc: 'Ketma-ket 1–2–3 qadamlar', icon: Layers },
   { archetype: 'map_route_flow', label: 'Xarita marshruti', desc: 'Yo‘nalish va bekatlar', icon: MapPin },
@@ -92,6 +94,8 @@ function archetypeBadgeLabel(arch: StudioBeatArchetype): string {
       return 'Rasm';
     case 'video_clip':
       return 'Video Klip';
+    case 'website_showcase':
+      return 'Sayt 3D';
     case 'map_route_flow':
       return 'Xarita';
     case 'isometric_stack':

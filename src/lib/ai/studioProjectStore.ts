@@ -10,6 +10,7 @@ import { fetchAIPhotoDataUri, resolveUserImageDataUri } from './codedVideoServic
 import { fetchIconifySvgDataUri, fetchRealMediaForBeat } from './realMediaFetcher';
 import { buildFallbackTopicSvgLayers, generateBespokeSvgSceneWithAI } from './aiSceneCoder';
 import { crawlUrlsInPrompt } from './siteCrawlerService';
+import { captureWebsiteShowcase } from './siteCaptureService';
 import { generateSpeech } from './audioService';
 import type { VideoAspectRatio } from './videoService';
 import { canAccessStudioProject } from './studioAuth';
@@ -330,17 +331,20 @@ export async function createStudioProjectFromPrompt(params: {
       );
   const activePalette = resolvedTemplate.palette || (STUDIO_THEME_PRESETS[intent.themeId] || STUDIO_THEME_PRESETS['ocean-deep']).palette;
 
-  const screenplay = await writeVideoScreenplayWithAI({
-    prompt: promptWithFile,
-    intent,
-    hasUserImage: hasBrandLogo,
-    targetSec,
-    width: dims.width,
-    height: dims.height,
-    palette: activePalette,
-    siteContext,
-    webContext: webBundle?.contextBlock,
-  });
+  const [screenplay, siteCapture] = await Promise.all([
+    writeVideoScreenplayWithAI({
+      prompt: promptWithFile,
+      intent,
+      hasUserImage: hasBrandLogo,
+      targetSec,
+      width: dims.width,
+      height: dims.height,
+      palette: activePalette,
+      siteContext,
+      webContext: webBundle?.contextBlock,
+    }),
+    primarySite ? captureWebsiteShowcase(primarySite.url).catch(() => null) : Promise.resolve(null),
+  ]);
 
   // Default Uzbek Reels to punchy male Gapiring voice unless screenplay explicitly asked otherwise
   const resolvedVoiceGender: 'male' | 'female' =
@@ -377,6 +381,9 @@ export async function createStudioProjectFromPrompt(params: {
       let svgLayers: string[] | undefined;
       let iconDataUrl: string | null = null;
       let mediaSource: string | undefined;
+      let siteUrl: string | undefined;
+      let siteScreenshotDataUrl: string | null | undefined;
+      let siteMobileScreenshotDataUrl: string | null | undefined;
 
       const englishMediaQuery = (
         sb.mediaQuery ||
@@ -402,6 +409,33 @@ export async function createStudioProjectFromPrompt(params: {
           photoDataUrl = customImage;
           mediaSource = 'user-upload';
           return;
+        }
+
+        const hasSiteCapture = Boolean(
+          siteCapture && (siteCapture.desktopFullDataUrl || siteCapture.mobileFullDataUrl)
+        );
+        if (hasSiteCapture && siteCapture) {
+          if (idx === 0 && !isOutro) {
+            beatArchetype = 'website_showcase';
+            siteUrl = siteCapture.url;
+            siteScreenshotDataUrl = siteCapture.desktopHeroDataUrl;
+            siteMobileScreenshotDataUrl = siteCapture.mobileFullDataUrl;
+            mediaSource = 'site-capture';
+            return;
+          }
+          if (
+            idx === 2 &&
+            screenplay.beats.length >= 4 &&
+            !isOutro &&
+            beatArchetype !== 'comparison_split'
+          ) {
+            beatArchetype = 'website_showcase';
+            siteUrl = siteCapture.url;
+            siteScreenshotDataUrl = siteCapture.desktopFullDataUrl;
+            siteMobileScreenshotDataUrl = siteCapture.mobileFullDataUrl;
+            mediaSource = 'site-capture';
+            return;
+          }
         }
 
         if (resolvedVisualMode === 'cinema-media') {
@@ -607,6 +641,9 @@ export async function createStudioProjectFromPrompt(params: {
         ...(svgLayers ? { svgLayers } : {}),
         ...(iconDataUrl ? { iconDataUrl } : {}),
         ...(mediaSource ? { mediaSource } : {}),
+        ...(siteUrl ? { siteUrl } : {}),
+        ...(siteScreenshotDataUrl !== undefined ? { siteScreenshotDataUrl } : {}),
+        ...(siteMobileScreenshotDataUrl !== undefined ? { siteMobileScreenshotDataUrl } : {}),
         showUserLogo: isOutro ? hasBrandLogo : hasBrandLogo ? sb.showUserLogo : false,
         stops: sb.stops,
         metrics: sb.metrics,
@@ -630,7 +667,9 @@ export async function createStudioProjectFromPrompt(params: {
           {
             id: `msg-${now}-init`,
             role: 'assistant',
-            content: `🌐 ${primarySite.domain} sayti o‘rganildi ("${primarySite.title.slice(0, 60)}").`,
+            content: `🌐 ${primarySite.domain} sayti o‘rganildi ("${primarySite.title.slice(0, 60)}").${
+              siteCapture ? ' 📸 Jonli desktop va mobil skrinshotlar olindi.' : ''
+            }`,
             createdAt: now,
           },
         ]

@@ -38,6 +38,7 @@ export type StudioBeatArchetype =
   | 'hero_3d_title'
   | 'photo_story_card'
   | 'video_clip'
+  | 'website_showcase'
   | 'map_route_flow'
   | 'isometric_stack'
   | 'timeline_steps'
@@ -99,8 +100,12 @@ export interface StudioBeat {
   svgLayers?: string[];
   /** Optional real designer Iconify SVG data URI */
   iconDataUrl?: string | null;
-  /** Source of visual media (wikimedia | pexels-video | pexels-photo | ai-photo | ai-svg | fallback-svg) */
+  /** Source of visual media (wikimedia | pexels-video | pexels-photo | ai-photo | ai-svg | fallback-svg | site-capture) */
   mediaSource?: string;
+  /** Live Playwright captured website URL & screenshots for Shotcraft 3D device showcase */
+  siteUrl?: string;
+  siteScreenshotDataUrl?: string | null;
+  siteMobileScreenshotDataUrl?: string | null;
   showUserLogo?: boolean;
   stops?: StudioRouteStop[];
   metrics?: StudioBentoMetric[];

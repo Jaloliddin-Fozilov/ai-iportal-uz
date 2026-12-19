@@ -1806,6 +1806,7 @@ export function renderReferenceTemplateFrame(rc: ReferenceRenderContext): boolea
   if (
     rc.beat.archetype === 'video_clip' ||
     rc.beat.archetype === 'map_route_flow' ||
+    rc.beat.archetype === 'website_showcase' ||
     Boolean(rc.beat.svgLayers && rc.beat.svgLayers.length > 0) ||
     Boolean(
       rc.beat.imageDataUrl &&

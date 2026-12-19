@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   BarChart3,
   Box,
   Film,
+  Globe,
   Image as ImageIcon,
   ImagePlus,
   Layers,
@@ -69,6 +70,7 @@ const ARCHETYPE_ITEMS: {
 }[] = [
   { value: 'hero_3d_title', label: '3D Sarlavha', icon: Type },
   { value: 'photo_story_card', label: 'Rasm', icon: ImageIcon },
+  { value: 'website_showcase', label: 'Sayt 3D', icon: Globe },
   { value: 'bento_metrics', label: 'Statistika', icon: BarChart3 },
   { value: 'timeline_steps', label: 'Bosqichlar', icon: Layers },
   { value: 'isometric_stack', label: '2.5D Qatlam', icon: Box },
@@ -139,6 +141,45 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
   const [mediaSearchQuery, setMediaSearchQuery] = useState('');
   const [mediaSearching, setMediaSearching] = useState<'photo' | 'icon' | null>(null);
   const [mediaSearchError, setMediaSearchError] = useState<string | null>(null);
+  const [siteUrlInput, setSiteUrlInput] = useState(selectedBeat.siteUrl || '');
+  const [siteCapturing, setSiteCapturing] = useState(false);
+  const [siteCaptureError, setSiteCaptureError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setSiteUrlInput(selectedBeat.siteUrl || '');
+    setSiteCaptureError(null);
+  }, [selectedBeat.id, selectedBeat.siteUrl]);
+
+  const handleCaptureSite = async () => {
+    const url = siteUrlInput.trim();
+    if (!url || siteCapturing) return;
+    setSiteCapturing(true);
+    setSiteCaptureError(null);
+    try {
+      const res = await fetch('/api/v1/videos/studio/capture-site', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url }),
+      });
+      const data = await res.json();
+      if (!data.success || !data.capture) {
+        setSiteCaptureError(data.error || 'Sayt skrinshotini olishda xatolik');
+        return;
+      }
+      const capture = data.capture;
+      onUpdateBeat({
+        archetype: 'website_showcase',
+        siteUrl: capture.url,
+        siteScreenshotDataUrl: capture.desktopFullDataUrl,
+        siteMobileScreenshotDataUrl: capture.mobileFullDataUrl,
+        mediaSource: 'site-capture',
+      });
+    } catch {
+      setSiteCaptureError('Server bilan aloqa xatosi');
+    } finally {
+      setSiteCapturing(false);
+    }
+  };
 
   const handleHybridMediaSearch = async (type: 'photo' | 'icon') => {
     const query = (mediaSearchQuery.trim() || selectedBeat.headline || project.title).trim();
@@ -481,6 +522,42 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                 </div>
                 {mediaSearchError && (
                   <p className="text-[10px] text-rose-400">{mediaSearchError}</p>
+                )}
+              </div>
+
+              <div className="pt-2 border-t border-[#222734] space-y-1.5">
+                <label className="block text-[10px] text-slate-400">
+                  Saytni jonli skrinshot qilish (Shotcraft)
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    value={siteUrlInput}
+                    onChange={(e) => setSiteUrlInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleCaptureSite();
+                      }
+                    }}
+                    placeholder="https://patirchi.uz"
+                    className="flex-1 min-w-0 bg-[#0d1016] border border-[#252a38] focus:border-emerald-500 rounded-lg px-2.5 py-1.5 text-[11px] text-white placeholder:text-slate-600 outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={siteCapturing || !siteUrlInput.trim()}
+                    onClick={handleCaptureSite}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#1e2330] hover:bg-[#272d3d] disabled:opacity-50 border border-[#2e3547] text-[11px] font-semibold text-emerald-300 shrink-0 cursor-pointer"
+                  >
+                    {siteCapturing ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400" />
+                    ) : (
+                      <Globe className="w-3.5 h-3.5 text-emerald-400" />
+                    )}
+                    <span>Skrinshot olish</span>
+                  </button>
+                </div>
+                {siteCaptureError && (
+                  <p className="text-[10px] text-rose-400">{siteCaptureError}</p>
                 )}
               </div>
             </section>

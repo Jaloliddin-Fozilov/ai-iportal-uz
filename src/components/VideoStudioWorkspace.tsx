@@ -68,9 +68,16 @@ function buildDefaultBeat(archetype: StudioBeatArchetype): StudioBeat {
     durationSec: 3.6,
     transition: 'whip',
     cameraMove: 'orbit-right',
-    kicker: archetype === 'brand_logo_outro' ? 'YAKUNIY CHAQIRUV' : 'YANGI SAHNA',
+    kicker:
+      archetype === 'brand_logo_outro'
+        ? 'YAKUNIY CHAQIRUV'
+        : archetype === 'website_showcase'
+        ? 'JONLI SAYT'
+        : 'YANGI SAHNA',
     headline:
-      archetype === 'bento_metrics'
+      archetype === 'website_showcase'
+        ? 'Saytingiz 3D vitrinada'
+        : archetype === 'bento_metrics'
         ? 'Asosiy ko‘rsatkichlar'
         : archetype === 'map_route_flow'
         ? 'Asosiy yo‘nalish'
@@ -84,6 +91,8 @@ function buildDefaultBeat(archetype: StudioBeatArchetype): StudioBeat {
     subline:
       archetype === 'brand_logo_outro'
         ? 'ai.iportal.uz'
+        : archetype === 'website_showcase'
+        ? 'Real interfeys va qulay navigatsiya'
         : 'Matnni o‘ng paneldan tahrirlang.',
     narration: 'Yangi sahna uchun diktor matni.',
     ...(archetype === 'bento_metrics'

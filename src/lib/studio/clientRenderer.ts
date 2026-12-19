@@ -187,6 +187,8 @@ export class StudioCanvasCompositor {
     if (project.userLogoDataUrl) imgUrls.add(project.userLogoDataUrl);
     for (const b of project.beats) {
       if (b.imageDataUrl) imgUrls.add(b.imageDataUrl);
+      if (b.siteScreenshotDataUrl) imgUrls.add(b.siteScreenshotDataUrl);
+      if (b.siteMobileScreenshotDataUrl) imgUrls.add(b.siteMobileScreenshotDataUrl);
       for (const uri of b.svgLayers || []) {
         if (uri) imgUrls.add(uri);
       }
@@ -1640,6 +1642,453 @@ export class StudioCanvasCompositor {
     const beatVid = beat.videoUrl ? this.videoCache.get(beat.videoUrl) : undefined;
     const iconImg = beat.iconDataUrl ? this.imageCache.get(beat.iconDataUrl) : undefined;
     const hasSvgLayers = Boolean(beat.svgLayers && beat.svgLayers.length > 0);
+
+    if (beat.archetype === 'website_showcase') {
+      const pickCached = (url?: string | null) => {
+        if (!url) return undefined;
+        const img = this.imageCache.get(url);
+        return img && img.naturalWidth > 0 ? img : undefined;
+      };
+      const siteImg = isVert
+        ? pickCached(beat.siteMobileScreenshotDataUrl) ||
+          pickCached(beat.siteScreenshotDataUrl) ||
+          pickCached(beat.imageDataUrl)
+        : pickCached(beat.siteScreenshotDataUrl) ||
+          pickCached(beat.siteMobileScreenshotDataUrl) ||
+          pickCached(beat.imageDataUrl);
+
+      let displayDomain = 'website.app';
+      if (beat.siteUrl) {
+        try {
+          const normalized = beat.siteUrl.startsWith('http') ? beat.siteUrl : `https://${beat.siteUrl}`;
+          displayDomain = new URL(normalized).hostname.replace(/^www\./, '') || beat.siteUrl;
+        } catch {
+          displayDomain = beat.siteUrl.replace(/^https?:\/\/(www\.)?/, '').split('/')[0] || 'website.app';
+        }
+      } else if (beat.kicker) {
+        displayDomain = beat.kicker;
+      }
+
+      // 1. Top header block: pill badge, staggered kinetic headline (max 2 lines), short subline
+      const badgeY = topSafe + 8 * vScale;
+      const badgeH = this.drawPillBadge(ctx, beat.kicker || displayDomain, cx, badgeY, project, vScale);
+
+      const headSize = Math.round((isVert ? 36 : 40) * vScale);
+      ctx.font = this.displayFont(headSize, 800);
+      const headLines = wrapTextLines(ctx, this.formatHeadline(beat.headline || displayDomain), contentW * 0.92, 2);
+      const headLineH = headSize * 1.14;
+      const headY = badgeY + badgeH + 10 * vScale;
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      headLines.forEach((ln, li) => {
+        const lineProg = easeOutExpo(clamp((localT - li * 0.09) / 0.44, 0, 1));
+        ctx.save();
+        ctx.globalAlpha *= lineProg;
+        ctx.fillStyle = palette.ink;
+        if (!isLight) {
+          ctx.shadowColor = 'rgba(0,0,0,0.45)';
+          ctx.shadowBlur = 12 * vScale;
+        }
+        ctx.fillText(ln, cx, headY + li * headLineH + (1 - lineProg) * 16 * vScale);
+        ctx.restore();
+      });
+
+      const subSize = Math.round((isVert ? 19 : 21) * vScale);
+      ctx.font = this.bodyFont(subSize, 500);
+      const subLines = beat.subline ? wrapTextLines(ctx, beat.subline, contentW * 0.88, isVert ? 2 : 1) : [];
+      const subLineH = subSize * 1.28;
+      const subY = headY + headLines.length * headLineH + 6 * vScale;
+
+      if (subLines.length) {
+        const subProg = easeOutCubic(clamp((localT - 0.16) / 0.42, 0, 1));
+        ctx.save();
+        ctx.globalAlpha *= subProg;
+        ctx.fillStyle = palette.muted;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+        subLines.forEach((ln, li) => {
+          ctx.fillText(ln, cx, subY + li * subLineH + (1 - subProg) * 10 * vScale);
+        });
+        ctx.restore();
+      }
+
+      // 2. Stage geometry for 3D Floating Device Showcase
+      const headerBottom = subLines.length
+        ? subY + subLines.length * subLineH
+        : headY + headLines.length * headLineH;
+      const availTop = headerBottom + (isVert ? 18 : 14) * vScale;
+      const availBottom = H - bottomSafe - 16 * vScale;
+      const availH = Math.max(190 * vScale, availBottom - availTop);
+
+      const devH = isVert ? Math.min(availH * 0.95, 720 * vScale) : availH * 0.95;
+      const devW = isVert
+        ? Math.min(contentW * 0.84, devH * 0.50)
+        : Math.min(contentW * 0.9, devH * 1.82);
+
+      const enterP = easeOutExpo(clamp(localT / 0.55, 0, 1));
+      const floatY = Math.sin(localT * 1.4) * 5 * vScale;
+      const scaleIn = 0.9 + 0.1 * enterP;
+      const tiltDecay = 1 - easeOutCubic(clamp(beatProg, 0, 1));
+      const skewY = (isVert ? -0.012 : -0.015) * tiltDecay;
+
+      const devCx = cx;
+      const devCy = availTop + availH / 2 + floatY;
+
+      // Ambient accent halo glow behind the device
+      const haloR = Math.max(devW, devH) * 0.72;
+      const haloGrad = ctx.createRadialGradient(devCx, devCy, haloR * 0.08, devCx, devCy, haloR);
+      haloGrad.addColorStop(0, palette.accentSoft);
+      haloGrad.addColorStop(0.55, palette.accentSoft);
+      haloGrad.addColorStop(1, 'transparent');
+      ctx.save();
+      ctx.globalAlpha *= 0.8 * enterP;
+      ctx.fillStyle = haloGrad;
+      ctx.fillRect(devCx - haloR, devCy - haloR, haloR * 2, haloR * 2);
+      ctx.restore();
+
+      // 3. Transformed 3D Device Container
+      ctx.save();
+      ctx.globalAlpha *= enterP;
+      ctx.translate(devCx, devCy);
+      ctx.scale(scaleIn, scaleIn);
+      ctx.transform(1, skewY, 0, 1, 0, 0);
+
+      const dx = -devW / 2;
+      const dy = -devH / 2;
+
+      let screenX = dx;
+      let screenY = dy;
+      let screenW = devW;
+      let screenH = devH;
+
+      if (isVert) {
+        // iPhone 16 Pro Titanium Bezel
+        const frameRadius = 40 * vScale;
+        const bezelPad = 10 * vScale;
+
+        // Side hardware buttons
+        ctx.fillStyle = '#52525b';
+        roundRectPath(ctx, dx - 2.5 * vScale, dy + devH * 0.22, 3 * vScale, 28 * vScale, 1.5 * vScale);
+        ctx.fill();
+        roundRectPath(ctx, dx - 2.5 * vScale, dy + devH * 0.31, 3 * vScale, 42 * vScale, 1.5 * vScale);
+        ctx.fill();
+        roundRectPath(ctx, dx + devW - 0.5 * vScale, dy + devH * 0.27, 3 * vScale, 54 * vScale, 1.5 * vScale);
+        ctx.fill();
+
+        // Outer drop shadow + dark glossy bezel
+        ctx.save();
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+        ctx.shadowBlur = 42 * vScale;
+        ctx.shadowOffsetY = 20 * vScale;
+        roundRectPath(ctx, dx, dy, devW, devH, frameRadius);
+        ctx.fillStyle = '#09090b';
+        ctx.fill();
+        ctx.restore();
+
+        // Titanium outer metallic edge
+        const tiGrad = ctx.createLinearGradient(dx, dy, dx + devW, dy + devH);
+        tiGrad.addColorStop(0, '#a1a1aa');
+        tiGrad.addColorStop(0.35, '#52525b');
+        tiGrad.addColorStop(0.7, '#d4d4d8');
+        tiGrad.addColorStop(1, '#3f3f46');
+        roundRectPath(ctx, dx, dy, devW, devH, frameRadius);
+        ctx.lineWidth = 2.6 * vScale;
+        ctx.strokeStyle = tiGrad;
+        ctx.stroke();
+
+        screenX = dx + bezelPad;
+        screenY = dy + bezelPad;
+        screenW = devW - bezelPad * 2;
+        screenH = devH - bezelPad * 2;
+        const screenRadius = Math.max(8 * vScale, frameRadius - bezelPad);
+
+        ctx.save();
+        roundRectPath(ctx, screenX, screenY, screenW, screenH, screenRadius);
+        ctx.clip();
+      } else {
+        // macOS Safari/Chrome Browser Window
+        const winRadius = 16 * vScale;
+        const headerH = 34 * vScale;
+
+        ctx.save();
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.5)';
+        ctx.shadowBlur = 44 * vScale;
+        ctx.shadowOffsetY = 22 * vScale;
+        roundRectPath(ctx, dx, dy, devW, devH, winRadius);
+        ctx.fillStyle = '#0f172a';
+        ctx.fill();
+        ctx.restore();
+
+        // Window chrome header
+        ctx.save();
+        roundRectPath(ctx, dx, dy, devW, devH, winRadius);
+        ctx.clip();
+
+        const barGrad = ctx.createLinearGradient(dx, dy, dx, dy + headerH);
+        barGrad.addColorStop(0, '#1e293b');
+        barGrad.addColorStop(1, '#0f172a');
+        ctx.fillStyle = barGrad;
+        ctx.fillRect(dx, dy, devW, headerH);
+
+        ctx.fillStyle = 'rgba(255,255,255,0.09)';
+        ctx.fillRect(dx, dy + headerH - 1, devW, 1);
+
+        // Traffic lights
+        const lights = ['#ff5f57', '#febc2e', '#28c840'];
+        lights.forEach((col, li) => {
+          ctx.beginPath();
+          ctx.arc(dx + (18 + li * 18) * vScale, dy + headerH / 2, 5.4 * vScale, 0, Math.PI * 2);
+          ctx.fillStyle = col;
+          ctx.fill();
+        });
+
+        // Frosted address pill
+        const addrW = Math.min(devW * 0.48, 340 * vScale);
+        const addrH = 22 * vScale;
+        const addrX = -addrW / 2;
+        const addrY = dy + (headerH - addrH) / 2;
+        roundRectPath(ctx, addrX, addrY, addrW, addrH, 6 * vScale);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+        ctx.fill();
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+        ctx.stroke();
+
+        ctx.font = this.bodyFont(11.5 * vScale, 500);
+        ctx.fillStyle = 'rgba(241, 245, 249, 0.9)';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(`🔒 ${displayDomain}`, 0, addrY + addrH / 2 + 0.5 * vScale, addrW - 18 * vScale);
+        ctx.restore();
+
+        // Outer metallic border around window
+        roundRectPath(ctx, dx, dy, devW, devH, winRadius);
+        ctx.lineWidth = 1.5 * vScale;
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
+        ctx.stroke();
+
+        screenX = dx + 1.5 * vScale;
+        screenY = dy + headerH;
+        screenW = devW - 3 * vScale;
+        screenH = devH - headerH - 1.5 * vScale;
+
+        // Clip screen strictly below header with rounded bottom corners
+        const botR = Math.max(4 * vScale, winRadius - 1.5 * vScale);
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(screenX, screenY);
+        ctx.lineTo(screenX + screenW, screenY);
+        ctx.lineTo(screenX + screenW, screenY + screenH - botR);
+        ctx.arcTo(screenX + screenW, screenY + screenH, screenX + screenW - botR, screenY + screenH, botR);
+        ctx.lineTo(screenX + botR, screenY + screenH);
+        ctx.arcTo(screenX, screenY + screenH, screenX, screenY + screenH - botR, botR);
+        ctx.closePath();
+        ctx.clip();
+      }
+
+      // 4. Inside clipped screen: Live Animated Website Scroll or Sleek Frosted Placeholder
+      ctx.fillStyle = '#0b1120';
+      ctx.fillRect(screenX, screenY, screenW, screenH);
+
+      if (siteImg) {
+        const imgScale = screenW / siteImg.naturalWidth;
+        const scaledH = siteImg.naturalHeight * imgScale;
+        const maxScroll = Math.max(0, scaledH - screenH);
+        const scrollProg = easeOutCubic(clamp((beatProg - 0.08) / 0.84, 0, 1));
+        const scrollY = maxScroll * scrollProg;
+        const zoom = 1.0 + beatProg * 0.04;
+        const focusX = screenX + screenW * 0.5;
+        const focusY = screenY + screenH * 0.45;
+
+        ctx.save();
+        ctx.translate(focusX, focusY);
+        ctx.scale(zoom, zoom);
+        ctx.translate(-focusX, -focusY);
+        ctx.drawImage(siteImg, screenX, screenY - scrollY, screenW, scaledH);
+        ctx.restore();
+      } else {
+        // Sleek frosted placeholder browser mockup with domain & animated skeleton bars
+        const phGrad = ctx.createLinearGradient(screenX, screenY, screenX, screenY + screenH);
+        phGrad.addColorStop(0, '#0f172a');
+        phGrad.addColorStop(1, '#1e293b');
+        ctx.fillStyle = phGrad;
+        ctx.fillRect(screenX, screenY, screenW, screenH);
+
+        const shimmerPhase = (localT * 0.85) % 1;
+        const shimmerAlpha = (offset: number) => 0.1 + 0.08 * Math.sin((shimmerPhase + offset) * Math.PI * 2);
+        const pad = Math.min(screenW * 0.08, 28 * vScale);
+        const innerW = screenW - pad * 2;
+        let sy = screenY + (isVert ? 48 * vScale : 24 * vScale);
+
+        // Top nav skeleton + domain badge
+        ctx.fillStyle = `rgba(255,255,255,${shimmerAlpha(0)})`;
+        roundRectPath(ctx, screenX + pad, sy, innerW * 0.34, 16 * vScale, 6 * vScale);
+        ctx.fill();
+        ctx.fillStyle = palette.accentSoft;
+        roundRectPath(ctx, screenX + screenW - pad - 74 * vScale, sy, 74 * vScale, 16 * vScale, 8 * vScale);
+        ctx.fill();
+        sy += 34 * vScale;
+
+        // Hero card skeleton
+        const heroCardH = Math.min(screenH * 0.38, 150 * vScale);
+        ctx.fillStyle = 'rgba(255,255,255,0.06)';
+        roundRectPath(ctx, screenX + pad, sy, innerW, heroCardH, 12 * vScale);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        ctx.font = this.bodyFont(Math.round(14 * vScale), 700);
+        ctx.fillStyle = palette.accent;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+        ctx.fillText(displayDomain, screenX + pad + 16 * vScale, sy + 16 * vScale, innerW - 32 * vScale);
+
+        ctx.fillStyle = `rgba(255,255,255,${shimmerAlpha(0.2)})`;
+        roundRectPath(ctx, screenX + pad + 16 * vScale, sy + 42 * vScale, innerW * 0.72, 16 * vScale, 5 * vScale);
+        ctx.fill();
+        ctx.fillStyle = `rgba(255,255,255,${shimmerAlpha(0.35)})`;
+        roundRectPath(ctx, screenX + pad + 16 * vScale, sy + 66 * vScale, innerW * 0.52, 12 * vScale, 4 * vScale);
+        ctx.fill();
+        ctx.fillStyle = palette.accent;
+        roundRectPath(ctx, screenX + pad + 16 * vScale, sy + heroCardH - 36 * vScale, 96 * vScale, 22 * vScale, 8 * vScale);
+        ctx.fill();
+        sy += heroCardH + 18 * vScale;
+
+        // Feature skeleton rows
+        const cols = isVert ? 1 : 2;
+        const gap = 12 * vScale;
+        const cardW = (innerW - gap * (cols - 1)) / cols;
+        const cardH = Math.max(46 * vScale, (screenY + screenH - sy - pad) * (isVert ? 0.44 : 0.85));
+        const count = isVert ? 2 : 2;
+        for (let ci = 0; ci < count; ci++) {
+          const cxCard = cols === 1 ? screenX + pad : screenX + pad + ci * (cardW + gap);
+          const cyCard = cols === 1 ? sy + ci * (cardH + gap) : sy;
+          if (cyCard + cardH > screenY + screenH - 8 * vScale) break;
+          ctx.fillStyle = `rgba(255,255,255,${shimmerAlpha(0.5 + ci * 0.15)})`;
+          roundRectPath(ctx, cxCard, cyCard, cardW, cardH, 10 * vScale);
+          ctx.fill();
+        }
+      }
+
+      // 5. Animated Glowing Interactive Cursor / Touch Ripple
+      if (localT > 0.5) {
+        const cursorFade = clamp((localT - 0.5) / 0.25, 0, 1);
+        const glideP = easeOutCubic(clamp((localT - 0.5) / 0.9, 0, 1));
+        const cursorX = screenX + screenW * (0.35 + 0.3 * glideP);
+        const cursorY = screenY + screenH * 0.48;
+
+        ctx.save();
+        ctx.globalAlpha *= cursorFade;
+
+        // Expanding accent ripple ring around localT = 1.4s
+        if (localT >= 1.28) {
+          const rippleP = clamp((localT - 1.28) / 0.72, 0, 1);
+          const rippleR = (10 + rippleP * 44) * vScale;
+          ctx.save();
+          ctx.globalAlpha *= (1 - rippleP) * 0.88;
+          ctx.strokeStyle = palette.accent;
+          ctx.lineWidth = (3 - 1.5 * rippleP) * vScale;
+          ctx.beginPath();
+          ctx.arc(cursorX, cursorY, rippleR, 0, Math.PI * 2);
+          ctx.stroke();
+
+          ctx.fillStyle = palette.accentSoft;
+          ctx.beginPath();
+          ctx.arc(cursorX, cursorY, rippleR * 0.75, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        // Cursor glow halo
+        const cGlow = ctx.createRadialGradient(cursorX, cursorY, 0, cursorX, cursorY, 22 * vScale);
+        cGlow.addColorStop(0, palette.accentSoft);
+        cGlow.addColorStop(1, 'transparent');
+        ctx.fillStyle = cGlow;
+        ctx.beginPath();
+        ctx.arc(cursorX, cursorY, 22 * vScale, 0, Math.PI * 2);
+        ctx.fill();
+
+        const clickSquish = 1 - 0.14 * clamp(1 - Math.abs(localT - 1.4) / 0.16, 0, 1);
+        if (isVert) {
+          // Crisp touch ring + glowing core dot
+          ctx.beginPath();
+          ctx.arc(cursorX, cursorY, 13 * vScale * clickSquish, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+          ctx.fill();
+          ctx.lineWidth = 2 * vScale;
+          ctx.strokeStyle = palette.accent;
+          ctx.stroke();
+
+          ctx.beginPath();
+          ctx.arc(cursorX, cursorY, 5 * vScale * clickSquish, 0, Math.PI * 2);
+          ctx.fillStyle = '#ffffff';
+          ctx.fill();
+        } else {
+          // Crisp macOS-style vector pointer arrow
+          ctx.save();
+          ctx.translate(cursorX, cursorY);
+          ctx.scale(clickSquish * vScale, clickSquish * vScale);
+          ctx.shadowColor = palette.accent;
+          ctx.shadowBlur = 10;
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(0, 22);
+          ctx.lineTo(6, 17);
+          ctx.lineTo(10.5, 26);
+          ctx.lineTo(14, 24.5);
+          ctx.lineTo(9.5, 15.5);
+          ctx.lineTo(16.5, 15.5);
+          ctx.closePath();
+          ctx.fillStyle = '#ffffff';
+          ctx.fill();
+          ctx.lineWidth = 1.6;
+          ctx.strokeStyle = '#0f172a';
+          ctx.stroke();
+          ctx.restore();
+        }
+        ctx.restore();
+      }
+
+      // 6. Subtle diagonal glass reflection streak across screen + iPhone Dynamic Island
+      const glassGrad = ctx.createLinearGradient(screenX, screenY, screenX + screenW * 0.85, screenY + screenH * 0.65);
+      glassGrad.addColorStop(0, 'rgba(255, 255, 255, 0.13)');
+      glassGrad.addColorStop(0.28, 'rgba(255, 255, 255, 0.04)');
+      glassGrad.addColorStop(0.46, 'rgba(255, 255, 255, 0)');
+      glassGrad.addColorStop(1, 'transparent');
+      ctx.fillStyle = glassGrad;
+      ctx.beginPath();
+      ctx.moveTo(screenX, screenY);
+      ctx.lineTo(screenX + screenW * 0.62, screenY);
+      ctx.lineTo(screenX + screenW * 0.14, screenY + screenH);
+      ctx.lineTo(screenX, screenY + screenH);
+      ctx.closePath();
+      ctx.fill();
+
+      if (isVert) {
+        // Dynamic Island pill at top center of screen
+        const islandW = Math.min(screenW * 0.34, 96 * vScale);
+        const islandH = 22 * vScale;
+        const islandX = -islandW / 2;
+        const islandY = screenY + 11 * vScale;
+        roundRectPath(ctx, islandX, islandY, islandW, islandH, islandH / 2);
+        ctx.fillStyle = '#050507';
+        ctx.fill();
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+        ctx.stroke();
+        // Subtle front camera lens dot
+        ctx.beginPath();
+        ctx.arc(islandX + islandW - 12 * vScale, islandY + islandH / 2, 3.2 * vScale, 0, Math.PI * 2);
+        ctx.fillStyle = '#1e293b';
+        ctx.fill();
+      }
+
+      ctx.restore(); // pop screen clip
+      ctx.restore(); // pop 3D device transform
+      return;
+    }
 
     if (beat.archetype === 'video_clip' && beatVid) {
       if (beatVid.duration && !Number.isNaN(beatVid.duration) && !beatVid.seeking) {

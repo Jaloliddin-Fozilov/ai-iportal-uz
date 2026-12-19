@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, Cpu, Download, Film, Loader2, Volume2, VolumeX, X } from 'lucide-react';
+import { CheckCircle2, Cpu, Download, ExternalLink, Film, Loader2, Sparkles, Volume2, VolumeX, X } from 'lucide-react';
 import type { StudioProject } from '@/lib/studio/types';
 import {
   exportStudioProjectToMp4,
@@ -37,14 +37,17 @@ export const StudioExportModal: React.FC<StudioExportModalProps> = ({
   const [saveToLibrary, setSaveToLibrary] = useState(true);
   const [autoSynthesizeMissing, setAutoSynthesizeMissing] = useState(true);
   const [isExporting, setIsExporting] = useState(false);
+  const [isProExporting, setIsProExporting] = useState(false);
   const [progress, setProgress] = useState(0);
   const [stage, setStage] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<ClientVideoExportResult | null>(null);
+  const [proResult, setProResult] = useState<{ blob: Blob; filename: string } | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
   const webCodecsOk = isWebCodecsMp4Supported();
+  const isBusy = isExporting || isProExporting;
 
   useEffect(() => {
     return () => {
@@ -70,10 +73,11 @@ export const StudioExportModal: React.FC<StudioExportModalProps> = ({
   const hasBgMusic = Boolean(project.bgMusicPreset && project.bgMusicPreset !== 'none');
 
   const handleStartExport = async () => {
-    if (isExporting) return;
+    if (isBusy) return;
     setIsExporting(true);
     setError(null);
     setResult(null);
+    setProResult(null);
     if (previewUrl) {
       URL.revokeObjectURL(previewUrl);
       setPreviewUrl(null);
@@ -178,8 +182,80 @@ export const StudioExportModal: React.FC<StudioExportModalProps> = ({
     }
   };
 
+  const handleStartProExport = async () => {
+    if (isBusy) return;
+    setIsProExporting(true);
+    setError(null);
+    setResult(null);
+    setProResult(null);
+    if (previewUrl) {
+      URL.revokeObjectURL(previewUrl);
+      setPreviewUrl(null);
+    }
+    setProgress(15);
+    setStage('HyperFrames Pro (Playwright + GSAP + FFmpeg) serverda render qilinmoqda...');
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    try {
+      const res = await fetch(`/api/v1/videos/studio/${project.id}/render-pro`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...getStudioAuthHeaders() },
+        body: JSON.stringify({ project }),
+        signal: controller.signal,
+      });
+
+      if (!res.ok) {
+        const errData = await res.json().catch(() => null);
+        throw new Error(errData?.error || `Server render xatosi (${res.status}).`);
+      }
+
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const slug =
+        project.title
+          .toLowerCase()
+          .replace(/[^a-z0-9_-]+/g, '-')
+          .replace(/^-+|-+$/g, '')
+          .slice(0, 48) || 'studio';
+      const filename = `${slug}-pro.mp4`;
+
+      setPreviewUrl(url);
+      setProResult({ blob, filename });
+      setProgress(100);
+
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.click();
+
+      if (saveToLibrary) {
+        const saved = await saveClientVideoBlob({
+          blob,
+          projectId: project.id,
+          title: project.title,
+        });
+        addVideoToGallery(
+          project.title,
+          saved.url,
+          'HyperFrames Pro',
+          project.aspectRatio,
+          true
+        );
+      }
+    } catch (err: unknown) {
+      if ((err as { name?: string })?.name !== 'AbortError') {
+        setError(err instanceof Error ? err.message : 'HyperFrames Pro eksportda xatolik yuz berdi.');
+      }
+    } finally {
+      setIsProExporting(false);
+      abortRef.current = null;
+    }
+  };
+
   const handleCancel = () => {
-    if (isExporting && abortRef.current) {
+    if (isBusy && abortRef.current) {
       abortRef.current.abort();
       return;
     }
@@ -187,7 +263,15 @@ export const StudioExportModal: React.FC<StudioExportModalProps> = ({
   };
 
   const handleDownload = () => {
-    if (!previewUrl || !result) return;
+    if (!previewUrl) return;
+    if (proResult) {
+      const a = document.createElement('a');
+      a.href = previewUrl;
+      a.download = proResult.filename;
+      a.click();
+      return;
+    }
+    if (!result) return;
     const safeName =
       project.title.replace(/[^\p{L}\p{N}_-]+/gu, '_').slice(0, 48) || 'iportal-studio';
     const a = document.createElement('a');
@@ -223,7 +307,7 @@ export const StudioExportModal: React.FC<StudioExportModalProps> = ({
 
         <div className="p-5 space-y-4">
           {/* Result Preview State */}
-          {result && previewUrl ? (
+          {(result || proResult) && previewUrl ? (
             <div className="space-y-4">
               <div className="rounded-xl overflow-hidden bg-black border border-[#282f40] max-h-64 flex items-center justify-center">
                 <video
@@ -238,13 +322,18 @@ export const StudioExportModal: React.FC<StudioExportModalProps> = ({
               <div className="flex items-center justify-between bg-emerald-500/10 border border-emerald-500/25 rounded-xl px-3.5 py-2.5">
                 <div className="flex items-center gap-2 text-xs text-emerald-300 font-semibold">
                   <CheckCircle2 className="w-4 h-4 shrink-0" />
-                  <span>Video muvaffaqiyatli tayyorlandi</span>
+                  <span>
+                    {proResult ? 'HyperFrames Pro 1080p MP4 tayyor' : 'Video muvaffaqiyatli tayyorlandi'}
+                  </span>
                 </div>
                 <span className="font-mono tabular-nums text-[11px] text-slate-300">
-                  {(result.blob.size / 1024 / 1024).toFixed(2)} MB ·{' '}
-                  {result.hasAudio
-                    ? `Audio (${result.audioCodec === 'opus' ? 'Opus' : result.audioCodec === 'aac' ? 'AAC' : 'Bor'})`
-                    : 'Ovozsiz'}
+                  {proResult
+                    ? `${(proResult.blob.size / 1024 / 1024).toFixed(2)} MB · HyperFrames Pro`
+                    : `${((result?.blob.size || 0) / 1024 / 1024).toFixed(2)} MB · ${
+                        result?.hasAudio
+                          ? `Audio (${result.audioCodec === 'opus' ? 'Opus' : result.audioCodec === 'aac' ? 'AAC' : 'Bor'})`
+                          : 'Ovozsiz'
+                      }`}
                 </span>
               </div>
 
@@ -253,6 +342,7 @@ export const StudioExportModal: React.FC<StudioExportModalProps> = ({
                   type="button"
                   onClick={() => {
                     setResult(null);
+                    setProResult(null);
                     if (previewUrl) URL.revokeObjectURL(previewUrl);
                     setPreviewUrl(null);
                   }}
@@ -266,7 +356,7 @@ export const StudioExportModal: React.FC<StudioExportModalProps> = ({
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs cursor-pointer"
                 >
                   <Download className="w-4 h-4" />
-                  <span>Yuklab olish (.{result.fileExt})</span>
+                  <span>Yuklab olish (.{proResult ? 'mp4' : result?.fileExt || 'mp4'})</span>
                 </button>
               </div>
             </div>
@@ -305,7 +395,7 @@ export const StudioExportModal: React.FC<StudioExportModalProps> = ({
                     <input
                       type="checkbox"
                       checked={autoSynthesizeMissing}
-                      disabled={isExporting}
+                      disabled={isBusy}
                       onChange={(e) => setAutoSynthesizeMissing(e.target.checked)}
                       className="accent-amber-400 rounded cursor-pointer"
                     />
@@ -340,7 +430,7 @@ export const StudioExportModal: React.FC<StudioExportModalProps> = ({
                     <button
                       key={q.id}
                       type="button"
-                      disabled={isExporting}
+                      disabled={isBusy}
                       onClick={() => setQuality(q.id)}
                       className={`text-left p-2.5 rounded-xl border transition-colors cursor-pointer ${
                         quality === q.id
@@ -371,7 +461,7 @@ export const StudioExportModal: React.FC<StudioExportModalProps> = ({
                     <button
                       key={f.v}
                       type="button"
-                      disabled={isExporting}
+                      disabled={isBusy}
                       onClick={() => setFps(f.v)}
                       className={`py-2 px-2 rounded-xl border text-center transition-colors cursor-pointer ${
                         fps === f.v
@@ -390,23 +480,31 @@ export const StudioExportModal: React.FC<StudioExportModalProps> = ({
                 <input
                   type="checkbox"
                   checked={saveToLibrary}
-                  disabled={isExporting}
+                  disabled={isBusy}
                   onChange={(e) => setSaveToLibrary(e.target.checked)}
                   className="accent-emerald-500 rounded cursor-pointer"
                 />
                 <span>Eksportdan keyin Kutubxonaga (Library) saqlash</span>
               </label>
 
-              {isExporting && (
+              {isBusy && (
                 <div className="space-y-2 bg-[#0d1016] border border-[#252b3b] rounded-xl p-3">
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="text-emerald-300 font-medium truncate">{stage}</span>
-                    <span className="font-mono tabular-nums font-bold text-white">{progress}%</span>
+                  <div className="flex items-center justify-between text-[11px] gap-2">
+                    <span className={`font-medium truncate ${isProExporting ? 'text-violet-300' : 'text-emerald-300'}`}>
+                      {stage}
+                    </span>
+                    {isProExporting ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-violet-400 shrink-0" />
+                    ) : (
+                      <span className="font-mono tabular-nums font-bold text-white">{progress}%</span>
+                    )}
                   </div>
                   <div className="h-1.5 w-full bg-[#1e2330] rounded-full overflow-hidden">
                     <div
-                      className="h-full bg-emerald-400 transition-all duration-150"
-                      style={{ width: `${progress}%` }}
+                      className={`h-full transition-all duration-300 ${
+                        isProExporting ? 'bg-violet-400 animate-pulse w-full' : 'bg-emerald-400'
+                      }`}
+                      style={isProExporting ? undefined : { width: `${progress}%` }}
                     />
                   </div>
                 </div>
@@ -418,17 +516,53 @@ export const StudioExportModal: React.FC<StudioExportModalProps> = ({
                 </div>
               )}
 
+              {/* HyperFrames Pro (HTML/CSS/GSAP Server MP4) & Live Preview */}
+              <div className="rounded-xl bg-violet-500/8 border border-violet-500/25 p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-[11px] font-bold text-violet-300">
+                    <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                    <span>HyperFrames Pro (Server Engine)</span>
+                  </div>
+                  <a
+                    href={`/api/v1/videos/studio/${project.id}/hyperframes-preview`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#1c2130] hover:bg-[#252c40] border border-[#323a52] text-[11px] font-semibold text-slate-200 transition-colors"
+                  >
+                    <ExternalLink className="w-3 h-3 text-violet-400" />
+                    <span>HTML/GSAP Jonli Ko‘rish</span>
+                  </a>
+                </div>
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={handleStartProExport}
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-violet-500 hover:bg-violet-400 disabled:opacity-50 text-white font-bold text-xs shadow-lg shadow-violet-500/15 cursor-pointer"
+                >
+                  {isProExporting ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Sparkles className="w-4 h-4" />
+                  )}
+                  <span>
+                    {isProExporting
+                      ? 'Serverda render qilinmoqda...'
+                      : 'HyperFrames Pro (HTML/CSS/GSAP 1080p MP4)'}
+                  </span>
+                </button>
+              </div>
+
               <div className="flex items-center justify-end gap-2 pt-1">
                 <button
                   type="button"
                   onClick={handleCancel}
                   className="px-4 py-2 rounded-xl bg-[#1c202c] hover:bg-[#252b3b] text-xs font-semibold text-slate-300 cursor-pointer"
                 >
-                  {isExporting ? 'Bekor qilish' : 'Yopish'}
+                  {isBusy ? 'Bekor qilish' : 'Yopish'}
                 </button>
                 <button
                   type="button"
-                  disabled={isExporting}
+                  disabled={isBusy}
                   onClick={handleStartExport}
                   className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-bold text-xs shadow-lg shadow-emerald-500/15 cursor-pointer"
                 >
