@@ -2594,7 +2594,7 @@ export async function renderStudioProjectWithHyperFrames(
       );
 
       const ffmpegBin = resolveFfmpegBin();
-      const ffmpegProc = spawn(ffmpegBin, ffmpegArgs, {
+      const ffmpegProc = spawn(/*turbopackIgnore: true*/ ffmpegBin, ffmpegArgs, {
         stdio: ['pipe', 'ignore', 'pipe'],
       });
 
