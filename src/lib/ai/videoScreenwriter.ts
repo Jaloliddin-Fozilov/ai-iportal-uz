@@ -45,6 +45,8 @@ export interface ScreenplayBeat {
   narration: string;
   cameraMove?: 'push-in' | 'orbit-right' | 'pull-back' | 'settle';
   photoPrompt?: string;
+  /** 2-4 crisp English stock-footage search keywords for Pixabay/Unsplash/Wikimedia/Iconify. */
+  mediaQuery?: string;
   showUserLogo?: boolean;
   stops?: RouteStopItem[];
   metrics?: BentoMetricItem[];
@@ -141,6 +143,34 @@ function inferDefaultSubjectTitle(prompt: string, intent: VideoConsumerIntent): 
   return words.join(' ') || 'Studio Hikoya';
 }
 
+function cleanAsciiKeywords(text: string, maxWords = 6): string {
+  const cleaned = text
+    .replace(/https?:\/\/\S+/gi, ' ')
+    .replace(/\b[a-z0-9-]+\.(?:uz|com|org|net|io|ai|ru|co)\b/gi, ' ')
+    .replace(/[^a-zA-Z0-9\s-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned) return '';
+  const words = cleaned
+    .split(' ')
+    .filter((w) => w.length >= 2)
+    .slice(0, maxWords);
+  return truncateWordsCleanly(words.join(' '), 60);
+}
+
+function sanitizeMediaQuery(raw: unknown, fallbackPhotoPrompt: unknown, visualDirection: string): string {
+  if (typeof raw === 'string' && raw.trim().length >= 3) {
+    const direct = cleanAsciiKeywords(raw, 6);
+    if (direct.length >= 3) return direct;
+  }
+  if (typeof fallbackPhotoPrompt === 'string' && fallbackPhotoPrompt.trim().length >= 3) {
+    const fromPhoto = cleanAsciiKeywords(fallbackPhotoPrompt, 4);
+    if (fromPhoto.length >= 3) return fromPhoto;
+  }
+  const fromDir = cleanAsciiKeywords(visualDirection, 4);
+  return fromDir.length >= 3 ? fromDir : 'cinematic brand story';
+}
+
 function buildCohesiveFallbackScreenplay(
   prompt: string,
   intent: VideoConsumerIntent,
@@ -185,6 +215,11 @@ function buildCohesiveFallbackScreenplay(
           headline: intent.keyMessage.slice(0, 44) || subject,
           subline: 'Why the smallest details change everything.',
           narration: `Most people overlook what makes ${subject} truly unforgettable — until they experience it firsthand.`,
+          mediaQuery: isMap
+            ? 'silk road train landscape'
+            : isIsoOrTech
+            ? 'futuristic technology abstract'
+            : cleanAsciiKeywords(intent.visualDirection, 4) || 'cinematic brand studio',
           showUserLogo: hasUserImage,
         },
         {
@@ -200,6 +235,11 @@ function buildCohesiveFallbackScreenplay(
             ? 'First, trace each key destination connecting the journey from start to finish.'
             : `At its core, ${subject} brings craft, clarity, and real value together.`,
           photoPrompt: isMap || isIsoOrTech ? undefined : `${intent.visualDirection}, natural cinematic lighting`,
+          mediaQuery: isMap
+            ? 'samarkand registan architecture'
+            : isIsoOrTech
+            ? 'modern software laptop code'
+            : cleanAsciiKeywords(intent.visualDirection, 4) || 'artisan craft workshop',
           stops: isMap
             ? [
                 { name: 'Origin', tag: '01 · Start', fact: 'Departure hub with modern infrastructure' },
@@ -225,6 +265,11 @@ function buildCohesiveFallbackScreenplay(
           headline: isCountdown ? 'Ready In Seconds' : 'What Actually Changes',
           subline: 'Real moments that stay with the audience.',
           narration: 'When craft meets real human purpose, every second carries weight and clarity.',
+          mediaQuery: isCountdown
+            ? 'fast timer launch clock'
+            : isMap
+            ? 'high speed train travel'
+            : 'minimalist modern workspace',
           countdown: isCountdown ? { number: '30', unit: 'SEC', label: 'Launch Speed' } : undefined,
           metrics: [
             { value: '01', label: 'Human Focus', note: 'Built around real everyday needs' },
@@ -242,6 +287,7 @@ function buildCohesiveFallbackScreenplay(
           headline: hasUserImage ? subject : 'Crafted With Meaning',
           subline: intent.keyMessage.slice(0, 64),
           narration: `And that is what makes ${subject} genuinely stand out.`,
+          mediaQuery: isMap ? 'uzbekistan sunset skyline' : 'warm studio light branding',
           showUserLogo: hasUserImage,
         },
       ],
@@ -277,6 +323,13 @@ function buildCohesiveFallbackScreenplay(
         narration: isMap
           ? `Siz ${subject} yo‘lida shunchaki manzilni emas, asrlar nafasini his qilasiz.`
           : `Ko‘pchilik ${subject} haqida eshitgan, lekin uning asl siri nimada ekanini bilmaydi.`,
+        mediaQuery: isMap
+          ? 'tashkent samarkand railway travel'
+          : isIsoOrTech
+          ? 'modern technology abstract'
+          : intent.tone === 'warm_artisan'
+          ? 'warm artisan bakery craft'
+          : cleanAsciiKeywords(intent.visualDirection, 4) || 'cinematic brand story',
         showUserLogo: hasUserImage,
       },
       {
@@ -291,6 +344,13 @@ function buildCohesiveFallbackScreenplay(
         narration: isMap
           ? 'Yo‘l davomida uchta muhim nuqta bir-birini to‘ldirib, safarga chuqur mazmun beradi.'
           : 'Bu yerda tasodif yo‘q — har bir qadam aniq fikr va tajriba asosida qurilgan.',
+        mediaQuery: isMap
+          ? 'samarkand registan mosque'
+          : isIsoOrTech
+          ? 'modern software laptop code'
+          : intent.tone === 'warm_artisan'
+          ? 'handmade craft workshop'
+          : cleanAsciiKeywords(intent.visualDirection, 4) || 'creative studio process',
         stops: isMap
           ? [
               { name: 'Toshkent', tag: '01 · Boshlanish', fact: 'Zamonaviy poytaxt va temiryo‘l markazi' },
@@ -318,6 +378,11 @@ function buildCohesiveFallbackScreenplay(
         narration: isMap
           ? 'Tezkor harakat tufayli yo‘l charchatmaydi, aksincha yangi kashfiyotlarga ilhom beradi.'
           : 'Haqiqiy sifat shoshqaloqlikda emas, balki har bir mayda detalga berilgan e’tiborda ko‘rinadi.',
+        mediaQuery: isCountdown
+          ? 'fast timer launch clock'
+          : isMap
+          ? 'high speed train uzbekistan'
+          : 'happy customer modern service',
         countdown: isCountdown ? { number: '30', unit: 'SONIYA', label: 'Tezkor ishga tushish' } : undefined,
         metrics: isMap
           ? [
@@ -343,6 +408,7 @@ function buildCohesiveFallbackScreenplay(
         narration: isMap
           ? 'Eng yaxshi sayohat — sizga yangi ma’no va iliq xotiralar qoldiradigan safardir.'
           : `Zero haqiqiy qiymat shunchaki ko‘rinishda emas, ${subject} beradigan tuyg‘udadir.`,
+        mediaQuery: isMap ? 'historic samarkand sunset' : 'clean brand showcase studio',
         showUserLogo: hasUserImage,
       },
     ],
@@ -389,8 +455,9 @@ export async function writeVideoScreenplayWithAI(params: {
   height: number;
   palette: VideoScreenplay['palette'];
   webContext?: string;
+  siteContext?: string;
 }): Promise<VideoScreenplay> {
-  const { prompt, intent, hasUserImage, targetSec, width, height, palette, webContext } = params;
+  const { prompt, intent, hasUserImage, targetSec, width, height, palette, webContext, siteContext } = params;
   const fallback = buildCohesiveFallbackScreenplay(prompt, intent, hasUserImage, targetSec, palette);
   const skills = selectVideoSkillsContext(intent);
   const beatCount = targetSec <= 16 ? 4 : targetSec <= 26 ? 5 : 6;
@@ -399,39 +466,36 @@ export async function writeVideoScreenplayWithAI(params: {
       ? 'natural idiomatic English'
       : intent.language === 'ru'
       ? 'natural idiomatic Russian'
-      : 'pure literary/conversational Uzbek Latin (use proper oʻ, gʻ; NEVER Turkish spellings like "tazelik", NEVER robot translations)';
+      : 'pure Uzbek Latin (use oʻ, gʻ; never Turkish spellings or robot translations)';
   const isVertical = height > width;
 
-  const systemPrompt = `You are a Principal Documentary & Commercial Screenwriter.
-Write ONE cohesive, deeply meaningful ${beatCount}-beat video script (~${targetSec}s total) directly serving the user prompt. NO HTML, NO CSS! Only genuine storytelling, human emotion, concrete details, and structured visual data.
+  const systemPrompt = `You are a Principal Commercial & Documentary Screenwriter.
+Write ONE cohesive ${beatCount}-beat video script (~${targetSec}s) serving the user prompt. NO HTML/CSS.
 
-MANDATORY STORYTELLING, MEANING & COHERENCE RULES:
-1. CREATIVE NARRATIVE ARC (never write generic corporate filler or "Bugun ... ko'rib chiqamiz"):
-   - Beat 0 (HOOK): Open with a striking contrast, a relatable human question, or a vivid sensory image that stops the scroll. Screen headline & subline MUST express the EXACT SAME concrete idea as spoken narration.
-   - Beat 1 (CONFLICT / MECHANISM / JOURNEY): Reveal the hidden craft, the real problem being solved, or the concrete journey — matching on-screen stops/steps/comparison 1-to-1!
-   - Beat 2 (PROOF / EMOTIONAL SHIFT): Show why it genuinely matters in real life. Use concrete numbers, sensory details, or a memorable "kinetic_quote" insight — NEVER generic "99% / 3x / 24/7" placeholders!
-   - Beat ${beatCount - 1} (MEANINGFUL RESOLUTION): End with a resonant human takeaway or clear next step fitting the exact prompt (never "Xulosa qilib aytganda..." or a mismatched app CTA).
-2. GRAMMAR, VOICE & NATURAL LANGUAGE:
-   - EVERY "narration" MUST be a COMPLETE grammatical sentence with a finite verb! Speak like a thoughtful human storyteller, not a brochure.
-   - Pure natural Uzbek Latin (use oʻ, gʻ; NEVER sci-fi translation noise, NEVER Turkish "durak"/"tazelik", NEVER cliché filler like "yuqori sifat va aniqlik", "uch ustun", "AIPlatform", "Brand Studio").
-   - EVERY visual "headline" + "subline" MUST directly reinforce that beat's narration so viewer eye and ear stay 100% synchronized!
-3. FACTUAL ACCURACY:
-   - Geographic routes: ONLY real stops genuinely on the route (Tashkent -> Jizzax -> Samarkand, NEVER irrelevant Khiva!).
-   - Commercials (${intent.goalCategory === 'commercial_ad' ? 'CURRENT PROMPT IS A COMMERCIAL!' : 'ads'}): appetizing concrete details, sensory warmth, and hospitality, showcasing uploaded logo (${hasUserImage}).
-4. VISUAL ARCHETYPES & CINEMA CAMERA (vary across beats — use "kinetic_quote", "comparison_split", "photo_story_card" when storytelling calls for emotion or contrast!):
-   - "hero_3d_title", "map_route_flow" ("stops":[3]), "isometric_stack" ("steps":[3]), "timeline_steps" ("steps":[3]), "bento_metrics" ("metrics":[3]), "countdown_hook" ("countdown"), "comparison_split" ("comparison"), "photo_story_card" ("photoPrompt"), "kinetic_quote" ("quoteHighlight" — 1-2 key words to highlight), "brand_logo_outro" ("showUserLogo").
-   - Set "cinematicLook": "golden-hour-cinema" (travel/architecture/hero), "deep-space-telemetry" (AI/tech/space/3D), "warm-artisan-atelier" (bakery/food/craft), or "editorial-documentary" (explainer/facts).
-   - Set each beat's "cameraMove": "push-in" | "orbit-right" | "pull-back" | "settle".
+MANDATORY RULES:
+1. STRICT SUBJECT FIDELITY: If [CRAWLED WEBSITE DATA] is provided, the ENTIRE screenplay MUST be 100% about THAT website's REAL business/product/service (e.g. if patirchi.uz is about Toshkent hot bread & patir, write ONLY about fresh bread, patir, bakeries, and patirchi.uz — NEVER hallucinate an AI video generator or unrelated service!).
+2. ENGLISH "mediaQuery" ON EVERY BEAT: Every beat MUST include "mediaQuery": "2-4 English visual keywords" describing the literal real-world scene/footage (e.g. "uzbek tandoor bread bakery", "modern software laptop code", "samarkand registan mosque"). NEVER put Uzbek words, domain names, or abstract slogans in mediaQuery.
+3. NARRATIVE & VOICE:
+   - Beat 0 (hook): striking contrast/sensory opener; screen = voice.
+   - Beat 1 (reveal): concrete mechanism/craft/journey matching stops/steps/comparison 1-to-1.
+   - Beat 2 (proof): real-life value or "kinetic_quote" — NEVER generic "99% / 3x / 24/7" placeholders.
+   - Beat ${beatCount - 1} (endcard): clear resonant resolution fitting the prompt.
+   - Complete grammatical sentences with finite verbs in "narration" (6-10 words), synced with "headline" + "subline".
+   - Uzbek Latin with proper oʻ, gʻ; zero cliché filler ("yuqori sifat va aniqlik", "uch ustun", "AIPlatform", "Brand Studio", Turkish "durak"/"tazelik").
+   - Real facts/routes only${intent.goalCategory === 'commercial_ad' ? '; sensory warmth for commercial' : ''}.
+4. VARIED ARCHETYPES & CAMERA:
+   - Mix: "hero_3d_title", "photo_story_card" ("photoPrompt"), "bento_metrics" ("metrics":[3]), "timeline_steps" ("steps":[3]), "isometric_stack" ("steps":[3]), "comparison_split" ("comparison"), "kinetic_quote" ("quoteHighlight"), "map_route_flow" ("stops":[3]), "countdown_hook" ("countdown"), "brand_logo_outro" ("showUserLogo").
+   - "cinematicLook": "golden-hour-cinema" | "deep-space-telemetry" | "warm-artisan-atelier" | "editorial-documentary".
+   - "cameraMove": "push-in" | "orbit-right" | "pull-back" | "settle".
+Skills: ${skills.appliedSkills.join(', ')}
 
-ACTIVE STUDIO CRAFT SKILLS: ${skills.appliedSkills.join(', ')}
-
-Return STRICT VALID JSON ONLY (no markdown, no comments, NEVER put unescaped double quotes inside string values — use «» or apostrophes):
+Return STRICT VALID JSON ONLY (no markdown, no unescaped double quotes):
 {
-  "title": "Short clean title (<=36 chars)",
+  "title": "Short title (<=36 chars)",
   "voiceGender": "female" | "male",
   "hero3dKind": "globe" | "prism" | "crystal" | "torus_knot" | "rings" | "none",
   "cinematicLook": "golden-hour-cinema" | "deep-space-telemetry" | "warm-artisan-atelier" | "editorial-documentary",
-  "narrativeSummary": "1 sentence explaining the causal story arc",
+  "narrativeSummary": "1 sentence causal arc",
   "beats": [
     {
       "id": "b0",
@@ -441,23 +505,27 @@ Return STRICT VALID JSON ONLY (no markdown, no comments, NEVER put unescaped dou
       "durationSec": 3.2,
       "transition": "colour-flood",
       "kicker": "1-3 WORDS",
-      "headline": "2-5 meaningful words in ${langName}",
-      "subline": "1 short line aligned with narration",
-      "narration": "Complete grammatical sentence with verb (6-10 words in ${langName})",
+      "headline": "2-5 words in ${langName}",
+      "subline": "1 short line matching narration",
+      "narration": "Complete sentence with verb (6-10 words in ${langName})",
+      "mediaQuery": "2-4 English visual keywords",
       "showUserLogo": ${hasUserImage}
     }
   ]
 }`;
 
-  const userMsg = `Write the ${beatCount}-beat screenplay (~${targetSec}s, ${isVertical ? '9:16 Reels' : '16:9 Landscape'}) in ${langName}:
+  const siteBlock = siteContext?.trim()
+    ? `[CRAWLED WEBSITE DATA — PRIMARY SOURCE OF TRUTH]\n${siteContext.trim().slice(0, 1200)}\n\n`
+    : '';
+  const webBlock = webContext?.trim()
+    ? `[WEB SEARCH DATA]\n${webContext.trim().slice(0, 900)}\n\n`
+    : '';
+
+  const userMsg = `${siteBlock}${webBlock}Write the ${beatCount}-beat screenplay (~${targetSec}s, ${isVertical ? '9:16 Reels' : '16:9 Landscape'}) in ${langName}:
 User Prompt: "${prompt}"
 Brand / Subject: "${intent.brandName}"
 Category: ${intent.goalCategory} | Tone: ${intent.tone}
-Has Uploaded User Logo/Photo: ${hasUserImage} (role: ${intent.userImageRole})${
-    webContext
-      ? `\n\n[REAL-TIME WEB SEARCH DATA — use these verified facts, numbers, dates, and names instead of guessing!]:\n${webContext}`
-      : ''
-  }`;
+Has Uploaded User Logo/Photo: ${hasUserImage} (role: ${intent.userImageRole})`;
 
   const models = ['iportal-ai', 'iportal-ai-fast'];
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -469,7 +537,7 @@ Has Uploaded User Logo/Photo: ${hasUserImage} (role: ${intent.userImageRole})${
           { role: 'user', content: userMsg },
         ],
         temperature: attempt === 0 ? 0.35 : 0.15,
-        max_tokens: 2600,
+        max_tokens: 1650,
         stream: false,
         reasoning_effort: 'low',
       });
@@ -593,6 +661,12 @@ Has Uploaded User Logo/Photo: ${hasUserImage} (role: ${intent.userImageRole})${
             ? `${intent.visualDirection}, ${headline}, crisp cinematic photography`
             : undefined;
 
+        const mediaQuery = sanitizeMediaQuery(
+          b?.mediaQuery,
+          photoPrompt || b?.photoPrompt,
+          intent.visualDirection
+        );
+
         const VALID_MOVES = new Set(['push-in', 'orbit-right', 'pull-back', 'settle']);
         const defaultMove =
           idx === 0 ? 'push-in' : idx === rawBeats.length - 1 ? 'settle' : idx % 2 === 1 ? 'orbit-right' : 'pull-back';
@@ -611,6 +685,7 @@ Has Uploaded User Logo/Photo: ${hasUserImage} (role: ${intent.userImageRole})${
           subline,
           narration,
           photoPrompt,
+          mediaQuery,
           showUserLogo: hasUserImage && (idx === 0 || idx === rawBeats.length - 1 || Boolean(b?.showUserLogo)),
           stops,
           metrics,

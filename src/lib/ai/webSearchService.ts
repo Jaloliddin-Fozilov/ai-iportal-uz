@@ -32,7 +32,7 @@ function cleanSearchQuery(raw: string): string {
   return (raw || '')
     .replace(/\[Attached (?:File|Document|Image)[^\]]*\][\s\S]*/i, '')
     .replace(
-      /\b(?:reels|shorts|16:9|9:16|1:1|video\s*(?:yasab|yasa|qilib|qil|tayyorla|tayyorlab)?\s*ber?|klip|shablon|template|ssenariy|senariy|haqida|to['ʻ‘’]?g['ʻ‘’]?risida|yasab\s*ber|tayyorlab\s*ber|tahlil\s*qilib\s*ber|yozib\s*ber|aytib\s*ber|chiqarib\s*ber|qidirib\s*ber|topib\s*ber|ma['ʻ‘’]?lumot\s*ber)\b/gi,
+      /\b(?:reklama|roligi|rolik|roliklar|uchun|promo|taqdimot|video|klip|reels|shorts|16:9|9:16|1:1|tayyorlab|tayyorla|yasab|yasa|qilib|qil|ber|haqida|to['ʻ‘’]?g['ʻ‘’]?risida|senariy|ssenariy|shablon|template|yozib|aytib|chiqarib|qidirib|topib|ma['ʻ‘’]?lumot|zo['ʻ‘’]?r|professional|chiroyli|kreativ)\b/gi,
       ' '
     )
     .replace(/\s+/g, ' ')
@@ -277,7 +277,7 @@ function formatBundle(query: string, answerSummary: string, results: WebSearchRe
     query,
     answerSummary: answerSummary || (top[0]?.snippet ?? ''),
     results: top,
-    contextBlock: lines.join('\n').slice(0, 2400),
+    contextBlock: lines.join('\n').slice(0, 1150),
     fetchedAt: Date.now(),
   };
 }

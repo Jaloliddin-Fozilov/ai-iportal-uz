@@ -8,7 +8,8 @@ import { searchWebForData } from './webSearchService';
 import { pickLottiePresetForBeat } from '../studio/lottiePresets';
 import { fetchAIPhotoDataUri, resolveUserImageDataUri } from './codedVideoService';
 import { fetchIconifySvgDataUri, fetchRealMediaForBeat } from './realMediaFetcher';
-import { generateBespokeSvgSceneWithAI } from './aiSceneCoder';
+import { buildFallbackTopicSvgLayers, generateBespokeSvgSceneWithAI } from './aiSceneCoder';
+import { crawlUrlsInPrompt } from './siteCrawlerService';
 import { generateSpeech } from './audioService';
 import type { VideoAspectRatio } from './videoService';
 import { canAccessStudioProject } from './studioAuth';
@@ -265,9 +266,27 @@ export async function createStudioProjectFromPrompt(params: {
     ? `${prompt}\n\n[Attached File Reference]:\n${fileTextContext.slice(0, 2200)}`
     : prompt;
 
+  const siteProfiles = await crawlUrlsInPrompt(prompt).catch(() => []);
+  const primarySite = siteProfiles[0] || null;
+  const siteContext =
+    siteProfiles
+      .map((s) => s.contextBlock)
+      .join('\n\n')
+      .slice(0, 1200) || undefined;
+
+  const promptForIntent = [
+    prompt,
+    siteContext ? `\n\n${siteContext}` : '',
+    fileTextContext ? `\n\n[Attached File Reference]:\n${fileTextContext.slice(0, 1800)}` : '',
+  ].join('');
+
+  const targetedSearchQuery = primarySite
+    ? `${primarySite.domain} ${primarySite.title.slice(0, 45)}`.trim()
+    : prompt;
+
   const [intent, webBundle] = await Promise.all([
     analyzeVideoIntentWithAI({
-      prompt: promptWithFile,
+      prompt: promptForIntent,
       requestedAspectRatio: aspectRatio,
       requestedDuration: durationSec,
       requestedWithAudio: withAudio,
@@ -275,7 +294,7 @@ export async function createStudioProjectFromPrompt(params: {
       hasUserImage: Boolean(uploadedDataUrl),
       messages: Array.isArray(messages) ? messages : [],
     }),
-    webSearch ? searchWebForData(prompt).catch(() => null) : Promise.resolve(null),
+    webSearch ? searchWebForData(targetedSearchQuery).catch(() => null) : Promise.resolve(null),
   ]);
 
   // Determine whether attached image is genuinely a Brand Logo OR a scene/sample/reference image
@@ -285,6 +304,13 @@ export async function createStudioProjectFromPrompt(params: {
         (imageRole === 'auto' &&
           (intent.userImageRole === 'brand_logo_hero' || intent.userImageRole === 'logo_cad_construction')))
   );
+  const effectiveLogoDataUrl = treatAsBrandLogo
+    ? uploadedDataUrl
+    : !uploadedDataUrl && primarySite?.logoDataUrl
+    ? primarySite.logoDataUrl
+    : null;
+  const hasBrandLogo = Boolean(effectiveLogoDataUrl);
+
   // Unless explicitly marked as brand_logo, ALWAYS include user-uploaded images as scene photos too!
   const userSceneImages: string[] = [
     ...(uploadedDataUrl && imageRole !== 'brand_logo' ? [uploadedDataUrl] : []),
@@ -298,17 +324,21 @@ export async function createStudioProjectFromPrompt(params: {
   const skillsSummary = selectVideoSkillsContext(intent);
   const resolvedTemplate = isValidStudioTemplateId(templateId)
     ? getStudioTemplate(templateId)
-    : pickTemplateForPrompt(prompt, resolvedAspect);
+    : pickTemplateForPrompt(
+        `${prompt} ${primarySite?.title || ''} ${primarySite?.description || ''}`.trim(),
+        resolvedAspect
+      );
   const activePalette = resolvedTemplate.palette || (STUDIO_THEME_PRESETS[intent.themeId] || STUDIO_THEME_PRESETS['ocean-deep']).palette;
 
   const screenplay = await writeVideoScreenplayWithAI({
     prompt: promptWithFile,
     intent,
-    hasUserImage: treatAsBrandLogo,
+    hasUserImage: hasBrandLogo,
     targetSec,
     width: dims.width,
     height: dims.height,
     palette: activePalette,
+    siteContext,
     webContext: webBundle?.contextBlock,
   });
 
@@ -348,9 +378,23 @@ export async function createStudioProjectFromPrompt(params: {
       let iconDataUrl: string | null = null;
       let mediaSource: string | undefined;
 
-      const mediaQuery = `${prompt} ${sb.headline}`.trim();
+      const englishMediaQuery = (
+        sb.mediaQuery ||
+        sb.photoPrompt ||
+        intent.visualDirection ||
+        sb.headline
+      ).trim();
       const fallbackPhotoPrompt =
         sb.photoPrompt || `${intent.visualDirection}, ${sb.headline}, cinematic photography`;
+
+      const isStructuredArchetype =
+        sb.archetype === 'bento_metrics' ||
+        sb.archetype === 'comparison_split' ||
+        sb.archetype === 'map_route_flow' ||
+        sb.archetype === 'timeline_steps' ||
+        sb.archetype === 'isometric_stack' ||
+        sb.archetype === 'countdown_hook' ||
+        sb.archetype === 'kinetic_quote';
 
       const visualPromise = (async () => {
         if (customImage) {
@@ -361,9 +405,15 @@ export async function createStudioProjectFromPrompt(params: {
         }
 
         if (resolvedVisualMode === 'cinema-media') {
-          if (beatArchetype === 'brand_logo_outro' && treatAsBrandLogo) return;
+          if (beatArchetype === 'brand_logo_outro' && hasBrandLogo) return;
+          if (idx === 0 && primarySite?.heroImageDataUrl) {
+            beatArchetype = 'photo_story_card';
+            photoDataUrl = primarySite.heroImageDataUrl;
+            mediaSource = 'website-og';
+            return;
+          }
           const mediaRes = await fetchRealMediaForBeat({
-            query: mediaQuery,
+            query: englishMediaQuery,
             fallbackPrompt: fallbackPhotoPrompt,
             width: dims.width,
             height: dims.height,
@@ -388,36 +438,93 @@ export async function createStudioProjectFromPrompt(params: {
 
         if (resolvedVisualMode === 'motion-svg') {
           if (!isOutro) {
-            const svgRes = await generateBespokeSvgSceneWithAI({
-              prompt,
-              beatTitle: sb.headline,
-              beatSubline: sb.subline,
-              beatRole: sb.role,
-              beatArchetype,
-              palette: activePalette,
-              webContext: webBundle?.contextBlock,
-            }).catch(() => null);
-            if (svgRes && svgRes.layers.length > 0) {
-              svgLayers = svgRes.layers;
-              mediaSource = svgRes.source;
+            if (idx <= 1) {
+              const svgRes = await generateBespokeSvgSceneWithAI({
+                prompt,
+                beatTitle: sb.headline,
+                beatSubline: sb.subline,
+                beatRole: sb.role,
+                beatArchetype,
+                palette: activePalette,
+                webContext: siteContext || webBundle?.contextBlock,
+              }).catch(() => null);
+              if (svgRes && svgRes.layers.length > 0) {
+                svgLayers = svgRes.layers;
+                mediaSource = svgRes.source;
+              }
+            } else {
+              svgLayers = buildFallbackTopicSvgLayers({
+                topic: `${prompt} ${englishMediaQuery}`,
+                accent: activePalette.accent,
+                accentSoft: activePalette.accentSoft,
+                ink: activePalette.ink,
+              });
+              mediaSource = 'fallback-svg';
             }
-          } else if (!treatAsBrandLogo) {
+          } else if (!hasBrandLogo) {
             iconDataUrl = await fetchIconifySvgDataUri(
-              intent.brandName || prompt,
+              englishMediaQuery || intent.brandName || prompt,
               activePalette.accent
             ).catch(() => null);
           }
           return;
         }
 
-        // Default 'hybrid' visual mode: real media on hook/even/photo beats + AI SVG & Iconify on explainer beats
-        if (
-          idx === 0 ||
-          beatArchetype === 'photo_story_card' ||
-          (idx % 2 === 0 && idx < screenplay.beats.length - 1)
+        // Default 'hybrid' visual mode: real media / OG hero on Beat 0, max 1 AI SVG call on Beat 1,
+        // real media on even/photo middle beats, fast Iconify + fallback SVG on odd middle beats (Groq TPM safe)
+        if (idx === 0 && !isOutro) {
+          if (primarySite?.heroImageDataUrl) {
+            beatArchetype = 'photo_story_card';
+            photoDataUrl = primarySite.heroImageDataUrl;
+            mediaSource = 'website-og';
+          } else {
+            const mediaRes = await fetchRealMediaForBeat({
+              query: englishMediaQuery,
+              fallbackPrompt: fallbackPhotoPrompt,
+              width: dims.width,
+              height: dims.height,
+              seed: 4100 + idx * 91,
+              preferRealPhoto: true,
+            }).catch(() => null);
+
+            if (mediaRes) {
+              if (mediaRes.source !== 'none') mediaSource = mediaRes.source;
+              if (mediaRes.videoUrl && !isStructuredArchetype) {
+                beatArchetype = 'video_clip';
+                videoUrl = mediaRes.videoUrl;
+              } else if (mediaRes.imageDataUrl) {
+                photoDataUrl = mediaRes.imageDataUrl;
+              }
+            }
+          }
+        } else if (idx === 1 && !isOutro && beatArchetype !== 'photo_story_card') {
+          const [svgRes, iconRes] = await Promise.all([
+            generateBespokeSvgSceneWithAI({
+              prompt,
+              beatTitle: sb.headline,
+              beatSubline: sb.subline,
+              beatRole: sb.role,
+              beatArchetype,
+              palette: activePalette,
+              webContext: siteContext || webBundle?.contextBlock,
+            }).catch(() => null),
+            fetchIconifySvgDataUri(englishMediaQuery, activePalette.accent).catch(() => null),
+          ]);
+          if (svgRes && svgRes.layers.length > 0) {
+            svgLayers = svgRes.layers;
+            mediaSource = svgRes.source;
+          }
+          if (iconRes) {
+            iconDataUrl = iconRes;
+          }
+        } else if (
+          idx > 0 &&
+          idx < screenplay.beats.length - 1 &&
+          !isOutro &&
+          (beatArchetype === 'photo_story_card' || idx % 2 === 0)
         ) {
           const mediaRes = await fetchRealMediaForBeat({
-            query: mediaQuery,
+            query: englishMediaQuery,
             fallbackPrompt: fallbackPhotoPrompt,
             width: dims.width,
             height: dims.height,
@@ -427,38 +534,34 @@ export async function createStudioProjectFromPrompt(params: {
 
           if (mediaRes) {
             if (mediaRes.source !== 'none') mediaSource = mediaRes.source;
-            if (mediaRes.videoUrl) {
+            const allowVideoClip =
+              !isStructuredArchetype &&
+              (idx === 2 || sb.archetype === 'photo_story_card');
+            if (mediaRes.videoUrl && allowVideoClip) {
               beatArchetype = 'video_clip';
               videoUrl = mediaRes.videoUrl;
-            } else if (mediaRes.imageDataUrl && (idx === 0 || sb.archetype === 'photo_story_card')) {
+            } else if (mediaRes.imageDataUrl) {
               photoDataUrl = mediaRes.imageDataUrl;
             }
           }
-        } else if (idx % 2 === 1 && !isOutro) {
-          const [svgRes, iconRes] = await Promise.all([
-            generateBespokeSvgSceneWithAI({
-              prompt,
-              beatTitle: sb.headline,
-              beatSubline: sb.subline,
-              beatRole: sb.role,
-              beatArchetype,
-              palette: activePalette,
-              webContext: webBundle?.contextBlock,
-            }).catch(() => null),
-            fetchIconifySvgDataUri(`${sb.kicker} ${sb.headline}`, activePalette.accent).catch(
-              () => null
-            ),
-          ]);
-          if (svgRes && svgRes.layers.length > 0) {
-            svgLayers = svgRes.layers;
-            mediaSource = svgRes.source;
-          }
+        } else if (idx > 1 && idx % 2 === 1 && !isOutro && beatArchetype !== 'photo_story_card') {
+          const iconRes = await fetchIconifySvgDataUri(
+            englishMediaQuery,
+            activePalette.accent
+          ).catch(() => null);
+          svgLayers = buildFallbackTopicSvgLayers({
+            topic: `${prompt} ${englishMediaQuery}`,
+            accent: activePalette.accent,
+            accentSoft: activePalette.accentSoft,
+            ink: activePalette.ink,
+          });
+          mediaSource = 'fallback-svg';
           if (iconRes) {
             iconDataUrl = iconRes;
           }
-        } else if (isOutro && !treatAsBrandLogo) {
+        } else if (isOutro && !hasBrandLogo) {
           iconDataUrl = await fetchIconifySvgDataUri(
-            intent.brandName || prompt,
+            englishMediaQuery || intent.brandName || prompt,
             activePalette.accent
           ).catch(() => null);
         }
@@ -497,13 +600,14 @@ export async function createStudioProjectFromPrompt(params: {
         headline: sb.headline,
         subline: sb.subline,
         narration: sb.narration,
+        mediaQuery: sb.mediaQuery,
         photoPrompt: sb.photoPrompt,
         imageDataUrl: photoDataUrl,
         videoUrl,
         ...(svgLayers ? { svgLayers } : {}),
         ...(iconDataUrl ? { iconDataUrl } : {}),
         ...(mediaSource ? { mediaSource } : {}),
-        showUserLogo: treatAsBrandLogo ? sb.showUserLogo : false,
+        showUserLogo: isOutro ? hasBrandLogo : hasBrandLogo ? sb.showUserLogo : false,
         stops: sb.stops,
         metrics: sb.metrics,
         steps: sb.steps,
@@ -519,6 +623,18 @@ export async function createStudioProjectFromPrompt(params: {
   const now = Date.now();
   const projectId = existingProjectId || `stu-${now}-${Math.random().toString(16).slice(2, 8)}`;
   const existing = existingProjectId ? getStoreMap().get(existingProjectId) : undefined;
+  const baseHistory = existingHistory || existing?.assistantHistory || [];
+  const initialAssistantHistory: StudioAssistantMessage[] =
+    baseHistory.length === 0 && primarySite
+      ? [
+          {
+            id: `msg-${now}-init`,
+            role: 'assistant',
+            content: `🌐 ${primarySite.domain} sayti o‘rganildi ("${primarySite.title.slice(0, 60)}").`,
+            createdAt: now,
+          },
+        ]
+      : baseHistory;
 
   const project: StudioProject = {
     id: projectId,
@@ -537,7 +653,7 @@ export async function createStudioProjectFromPrompt(params: {
     cinematicLook: resolvedTemplate.cinematicLook,
     themeId: resolvedTemplate.themeId,
     palette: resolvedTemplate.palette,
-    userLogoDataUrl: treatAsBrandLogo ? uploadedDataUrl : null,
+    userLogoDataUrl: effectiveLogoDataUrl,
     bgMusicPreset: existing?.bgMusicPreset || resolvedTemplate.bgMusicPreset,
     bgMusicVolume: existing?.bgMusicVolume ?? 0.16,
     captionsEnabled: existing?.captionsEnabled ?? true,
@@ -546,7 +662,7 @@ export async function createStudioProjectFromPrompt(params: {
     appliedSkills: skillsSummary.appliedSkills,
     narrativeSummary: screenplay.narrativeSummary,
     beats: beatsWithAssets,
-    assistantHistory: existingHistory || existing?.assistantHistory || [],
+    assistantHistory: initialAssistantHistory,
     createdAt: existing?.createdAt || now,
     updatedAt: now,
   };
@@ -692,7 +808,15 @@ Return STRICT JSON ONLY:
     useWebSearch === true ||
     (useWebSearch !== false &&
       /\b(qidir|izla|internet|web|fakt|statistika|ma['ʻ‘’]?lumot|narx|yangilik|real|search|data|raqam)\b/i.test(message));
-  const assistWebBundle = shouldSearchWeb ? await searchWebForData(message).catch(() => null) : null;
+  const [assistSiteProfiles, assistWebBundle] = await Promise.all([
+    crawlUrlsInPrompt(message).catch(() => []),
+    shouldSearchWeb ? searchWebForData(message).catch(() => null) : Promise.resolve(null),
+  ]);
+  const assistSiteContext =
+    assistSiteProfiles
+      .map((s) => s.contextBlock)
+      .join('\n\n')
+      .slice(0, 1200) || '';
 
   const res = await masterRouter.executeChat({
     model: 'iportal-ai',
@@ -701,6 +825,10 @@ Return STRICT JSON ONLY:
       {
         role: 'user',
         content: `${message}${attachmentText ? `\n\n[Attached File Text]:\n${attachmentText.slice(0, 1500)}` : ''}${
+          assistSiteContext
+            ? `\n\n[CRAWLED WEBSITE DATA — use these real facts from the URL]:\n${assistSiteContext}`
+            : ''
+        }${
           assistWebBundle?.contextBlock
             ? `\n\n[REAL-TIME WEB SEARCH DATA — use these real facts and numbers]:\n${assistWebBundle.contextBlock}`
             : ''

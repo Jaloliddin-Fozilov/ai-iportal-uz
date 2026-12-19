@@ -87,6 +87,8 @@ export interface StudioBeat {
   headline: string;
   subline: string;
   narration: string;
+  /** Short 2-4 word English stock query for Pixabay/Unsplash/Wikimedia/Iconify */
+  mediaQuery?: string;
   photoPrompt?: string;
   imageDataUrl?: string | null;
   videoUrl?: string | null;

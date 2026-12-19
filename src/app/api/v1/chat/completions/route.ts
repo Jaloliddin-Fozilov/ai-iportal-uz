@@ -7,6 +7,7 @@ import { SecurityGuard } from '@/lib/core/security';
 import { composeSystemMessages } from '@/lib/core/systemPrompt';
 import { ChatCompletionRequest, ChatMessage } from '@/lib/core/types';
 import { searchWebForData, shouldAutoSearchForQuery } from '@/lib/ai/webSearchService';
+import { crawlUrlsInPrompt } from '@/lib/ai/siteCrawlerService';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -180,14 +181,24 @@ export async function POST(req: NextRequest) {
       trimmedDialogue = [...kept, lastMsg];
     }
 
-    // Optional / Auto Real-Time Web Search Enrichment for AI Chat
+    // Optional / Auto Real-Time Web Search & URL Crawler Enrichment for AI Chat
     const webSearchPref = (body as unknown as { web_search?: boolean | 'auto' })?.web_search;
     const lastUserMsg = [...trimmedDialogue].reverse().find((m) => m.role === 'user')?.content || '';
-    if (
-      lastUserMsg &&
-      (webSearchPref === true || (webSearchPref !== false && shouldAutoSearchForQuery(lastUserMsg)))
-    ) {
-      const webBundle = await searchWebForData(lastUserMsg).catch(() => null);
+    if (lastUserMsg && webSearchPref !== false) {
+      const shouldRunWebSearch = webSearchPref === true || shouldAutoSearchForQuery(lastUserMsg);
+      const [siteProfiles, webBundle] = await Promise.all([
+        crawlUrlsInPrompt(lastUserMsg).catch(() => []),
+        shouldRunWebSearch ? searchWebForData(lastUserMsg).catch(() => null) : Promise.resolve(null),
+      ]);
+
+      const siteContext = siteProfiles
+        .map((s) => s.contextBlock)
+        .join('\n\n')
+        .slice(0, 2200);
+      if (siteContext) {
+        systemSafeguard.content += `\n\n[SAYTDAN OLINGAN REAL MA'LUMOT]\nQuyidagi veb-saytdan bevosita olingan haqiqiy ma'lumotlarga tayanib aniq javob bering:\n${siteContext}`;
+      }
+
       if (webBundle?.contextBlock) {
         systemSafeguard.content += `\n\n[REAL-TIME WEB SEARCH DATA — Query: "${webBundle.query}"]\nQuyidagi internetdan olingan real ma'lumotlar va manbalardan foydalanib aniq javob bering. Javob oxirida foydalanilgan asosiy manba havolalarini qisqacha keltirishingiz mumkin:\n${webBundle.contextBlock}`;
       }
