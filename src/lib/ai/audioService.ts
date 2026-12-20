@@ -356,7 +356,7 @@ export async function generateSpeech(params: {
       const clampedSpeed = typeof params.speed === 'number' && Number.isFinite(params.speed)
         ? Math.min(1.5, Math.max(0.6, params.speed))
         : 1.0;
-      const pctDelta = Math.round((clampedSpeed - 1.0) * 100) + 2;
+      const pctDelta = Math.round((clampedSpeed - 1.0) * 100);
       const rate = `${pctDelta >= 0 ? '+' : ''}${pctDelta}%`;
       const mttsRes = await synthesizeMultilingualSpeech({
         text: cleanText,

@@ -12,20 +12,7 @@ export interface LanguageSegment {
   text: string;
 }
 
-const VOICE_MAP: Record<'male' | 'female', Record<SpokenLang, string>> = {
-  male: {
-    uz: 'uz-UZ-SardorNeural',
-    ru: 'en-US-AndrewMultilingualNeural',
-    en: 'en-US-AndrewMultilingualNeural',
-  },
-  female: {
-    uz: 'uz-UZ-MadinaNeural',
-    ru: 'en-US-AvaMultilingualNeural',
-    en: 'en-US-AvaMultilingualNeural',
-  },
-};
-
-const VOICE_FALLBACKS: Record<'male' | 'female', Record<SpokenLang, string[]>> = {
+const VOICE_CANDIDATES: Record<'male' | 'female', Record<SpokenLang, string[]>> = {
   male: {
     uz: ['uz-UZ-SardorNeural', 'uz-UZ-SardorNeural'],
     ru: ['en-US-AndrewMultilingualNeural', 'ru-RU-DmitryNeural'],
@@ -38,73 +25,8 @@ const VOICE_FALLBACKS: Record<'male' | 'female', Record<SpokenLang, string[]>> =
   },
 };
 
-// Strictly English words (NOT everyday Uzbek loanwords) — always spoken in native English
-const ENGLISH_LEXICON = new Set<string>([
-  'ai', 'api', 'app', 'apple', 'backend', 'brand', 'browser', 'business',
-  'camera', 'chatgpt', 'claude', 'cloud', 'code', 'coding', 'content', 'course',
-  'crm', 'cyber', 'dashboard', 'data', 'deep', 'deploy', 'design',
-  'developer', 'digital', 'docker', 'edge', 'edit', 'editor', 'email', 'engine',
-  'english', 'facebook', 'fast', 'feature', 'figma', 'frame', 'framework',
-  'free', 'frontend', 'full', 'future', 'game', 'gemini', 'github', 'google',
-  'gpu', 'graphic', 'graphics', 'growth', 'hello', 'hero', 'high', 'hosting',
-  'html', 'hybrid', 'icon', 'image', 'impact', 'intelligence', 'interface',
-  'ios', 'ipad', 'iphone', 'iportal', 'javascript', 'keynote', 'landing',
-  'laptop', 'launch', 'layer', 'layout', 'learning', 'level', 'life', 'light',
-  'like', 'link', 'live', 'lottie', 'luxury', 'mac', 'macbook', 'machine',
-  'magic', 'mail', 'market', 'memory', 'meta', 'micro', 'mobile', 'mode',
-  'motion', 'movie', 'music', 'network', 'neural', 'news', 'next', 'nextjs',
-  'node', 'nodejs', 'nvidia', 'offline', 'online', 'open', 'openai', 'output',
-  'page', 'payment', 'pexels', 'photo', 'pixabay', 'platform', 'play', 'player',
-  'plugin', 'podcast', 'portfolio', 'power', 'preview', 'price', 'prompt',
-  'python', 'quality', 'quick', 'react', 'reels', 'review', 'rocket', 'route',
-  'saas', 'sale', 'scale', 'scan', 'scene', 'screen', 'script', 'search',
-  'service', 'setup', 'share', 'shop', 'short', 'shorts', 'show', 'showcase',
-  'simple', 'site', 'skill', 'slide', 'smart', 'smooth', 'social', 'software',
-  'sound', 'source', 'space', 'speed', 'split', 'startup', 'stats', 'step',
-  'stock', 'store', 'story', 'storytelling', 'stream', 'style', 'subscribe',
-  'support', 'svg', 'swift', 'sync', 'target', 'task', 'team', 'tech',
-  'technology', 'template', 'theme', 'tiktok', 'time', 'timeline', 'title',
-  'tool', 'touch', 'track', 'traffic', 'tutorial', 'typescript', 'ui', 'ultra',
-  'unsplash', 'update', 'upload', 'url', 'user', 'ux', 'vercel', 'vibe',
-  'view', 'viral', 'vision', 'visual', 'voice', 'voiceover', 'vox', 'web',
-  'website', 'whatsapp', 'whiteboard', 'wifi', 'window', 'windows', 'workflow',
-  'workspace', 'world', 'wow', 'youtube', 'zero', 'zoom',
-]);
-
-// International loanwords used naturally in Uzbek sentences (stay 'uz' when isolated,
-// upgrade to 'en' when adjacent to an unambiguous English word like "AI Video Studio")
-const SHARED_LOANWORDS = new Set<string>([
-  'audio', 'demo', 'export', 'film', 'focus', 'global', 'instagram', 'internet',
-  'logo', 'marketing', 'master', 'media', 'minimal', 'model', 'modern', 'pixel',
-  'premium', 'pro', 'process', 'product', 'profile', 'project', 'promo', 'radar',
-  'real', 'render', 'server', 'start', 'status', 'stop', 'studio', 'super',
-  'system', 'telegram', 'test', 'text', 'token', 'top', 'trend', 'turbo',
-  'vector', 'version', 'video',
-]);
-
-const UPPERCASE_ACRONYMS = new Set<string>([
-  'AI', 'API', 'IT', 'HR', 'PR', 'KPI', 'CEO', 'CTO', 'MVP', 'CRM', 'ERP',
-  'SAAS', 'GPU', 'CPU', 'MP4', 'HD', 'UI', 'UX', 'URL', 'SEO', 'SMM',
-  'B2B', 'B2C', 'VIP', 'USD', 'VR', 'AR', 'ML', 'LLM', 'TTS', 'STT',
-  '3D', '2D',
-]);
-
-const ENGLISH_CONTRACTIONS = new Set<string>([
-  "don't", "doesn't", "didn't", "can't", "won't", "isn't", "aren't",
-  "wasn't", "weren't", "haven't", "hasn't", "hadn't", "wouldn't", "couldn't",
-  "shouldn't", "it's", "that's", "what's", "there's", "here's", "let's",
-  "i'm", "you're", "we're", "they're", "i've", "you've", "we've", "they've",
-  "i'll", "you'll", "we'll", "they'll", "i'd", "you'd", "he's", "she's",
-]);
-
-const KNOWN_ENGLISH_DOMAIN_LABELS = new Set<string>([
-  'com', 'org', 'net', 'io', 'dev', 'tech', 'ai', 'app', 'cloud',
-  'google', 'youtube', 'apple', 'github', 'iportal', 'openai', 'anthropic',
-  'vercel', 'figma', 'meta', 'facebook', 'instagram', 'telegram', 'whatsapp',
-  'tiktok', 'microsoft', 'amazon', 'netflix', 'spotify', 'adobe', 'canva',
-  'notion', 'stripe', 'cloudflare', 'gmail', 'reddit', 'linkedin', 'discord',
-  'pexels', 'pixabay', 'unsplash', 'nextjs', 'nodejs', 'react',
-]);
+const CYRILLIC_RE = /[А-Яа-яЁёЎўҚқҒғҲҳ]/;
+const APOSTROPHE_NORM_RE = /[ʼʻ‘’‛′`]/g;
 
 const WEB_TLDS = new Set<string>([
   'uz', 'com', 'org', 'net', 'io', 'ai', 'dev', 'app', 'ru', 'co', 'me',
@@ -112,162 +34,490 @@ const WEB_TLDS = new Set<string>([
   'shop', 'site', 'xyz', 'cloud',
 ]);
 
-// Phonetic Uzbek spellings when English words take Uzbek agglutinative suffixes
-const PHONETIC_EN_TO_UZ: Record<string, string> = {
-  ai: 'ey ay',
+// Case-sensitive ambiguous uppercase acronyms (to avoid colliding with Uzbek words like "it", "ol", "or")
+const CASE_SENSITIVE_ACRONYMS: Record<string, string> = {
+  AI: 'ey ay',
+  IT: 'ay ti',
+  PR: 'pi ar',
+  AR: 'ey ar',
+  VR: 'vi ar',
+  HR: 'eych ar',
+  UI: 'yu ay',
+  UX: 'yu eks',
+  ML: 'em el',
+  OS: 'o es',
+  TV: 'ti vi',
+};
+
+// Case-insensitive acronyms & alphanumeric tech codes
+const CASE_INSENSITIVE_ACRONYMS: Record<string, string> = {
   api: 'ey pi ay',
-  app: 'ep',
-  apple: 'eppl',
-  backend: 'bekend',
-  brand: 'brend',
-  browser: 'brauzer',
-  business: 'biznes',
-  camera: 'kamera',
-  chatgpt: 'chat ji pi ti',
-  claude: 'klod',
-  cloud: 'klaud',
-  code: 'kod',
-  coding: 'koding',
-  content: 'kontent',
-  course: 'kurs',
-  crm: 'si ar em',
-  cpu: 'si pi yu',
+  kpi: 'key pi ay',
   ceo: 'si i o',
   cto: 'si ti o',
-  dashboard: 'dashbord',
-  data: 'data',
-  demo: 'demo',
-  deploy: 'deploy',
-  design: 'dizayn',
-  developer: 'developer',
-  docker: 'doker',
-  edge: 'edj',
-  editor: 'editor',
-  email: 'imeyl',
-  engine: 'enjin',
+  mvp: 'em vi pi',
+  crm: 'si ar em',
   erp: 'i ar pi',
-  facebook: 'feysbuk',
-  figma: 'figma',
-  frame: 'freym',
-  framework: 'freymvork',
-  frontend: 'frontend',
-  game: 'geym',
-  gemini: 'jemini',
-  github: 'gitxab',
-  google: 'gugl',
+  saas: 'saas',
   gpu: 'ji pi yu',
+  cpu: 'si pi yu',
+  mp4: "em pi to'rt",
   hd: 'eych di',
-  hosting: 'xosting',
-  hr: 'eych ar',
-  html: 'eych ti em el',
-  instagram: 'instagram',
-  interface: 'interfeys',
-  internet: 'internet',
-  ios: 'ay os',
-  ipad: 'ayped',
-  iphone: 'ayfon',
-  iportal: 'ayportal',
-  it: 'ay ti',
-  javascript: 'javaskript',
-  keynote: 'kinout',
-  kpi: 'key pi ay',
-  laptop: 'leptop',
-  layer: 'leyer',
-  layout: 'leyaut',
-  link: 'link',
-  live: 'layv',
+  url: 'yu ar el',
+  seo: 'se o',
+  smm: 'es em em',
+  b2b: 'bi tu bi',
+  b2c: 'bi tu si',
+  vip: 'vi ay pi',
+  usd: 'dollar',
   llm: 'el el em',
-  logo: 'logo',
-  lottie: 'lotti',
+  tts: 'ti ti es',
+  stt: 'es ti ti',
+  html: 'eych ti em el',
+  css: 'si es es',
+  sql: 'es kyu el',
+  sdk: 'es di key',
+  pdf: 'pi di ef',
+  svg: 'es vi ji',
+  fps: 'ef pi es',
+  '3d': 'uch di',
+  '2d': 'ikki di',
+};
+
+// Multi-word English phrases (ordered longest-first before single-word rules)
+const MULTI_WORD_EN_PHRASES: ReadonlyArray<[RegExp, string]> = [
+  [/\bai\s+video\s+studio\b/gi, 'ey ay video studio'],
+  [/\bartificial\s+intelligence\b/gi, 'artifishl intellijens'],
+  [/\bcall\s+to\s+action\b/gi, 'kol tu ekshn'],
+  [/\bmachine\s+learning\b/gi, 'mashin lyorning'],
+  [/\bdeep\s+learning\b/gi, 'dip lyorning'],
+  [/\bopen\s+source\b/gi, 'open sors'],
+  [/\bfull[\s-]+stack\b/gi, 'ful stek'],
+  [/\buser\s+experience\b/gi, 'yuzer ikspiriens'],
+  [/\buser\s+interface\b/gi, 'yuzer interfeys'],
+  [/\breal[\s-]+time\b/gi, 'rial taym'],
+  [/\bmotion\s+graphics\b/gi, 'moushn grafiks'],
+  [/\blanding\s+page\b/gi, 'lending peyj'],
+  [/\bsocial\s+media\b/gi, 'soushl media'],
+  [/\bcloud\s+hosting\b/gi, 'klaud xosting'],
+  [/\bvideo\s+studio\b/gi, 'video studio'],
+  [/\bweb\s+search\b/gi, 'veb syorch'],
+  [/\be-?commerce\b/gi, 'i kommers'],
+  [/\bcase\s+study\b/gi, 'keys stadi'],
+  [/\bbest\s+practice\b/gi, 'best praktis'],
+];
+
+// Everyday Uzbek international loanwords — kept natural without English mangling
+const UZBEK_NATURAL_LOANWORDS = new Set<string>([
+  'audio', 'biznes', 'demo', 'dizayn', 'eksport', 'export', 'film', 'fokus',
+  'format', 'global', 'instagram', 'internet', 'kamera', 'logo', 'marketing',
+  'media', 'minimal', 'model', 'modern', 'pixel', 'platforma', 'portal',
+  'premium', 'pro', 'promo', 'radar', 'real', 'render', 'server', 'sistema',
+  'start', 'status', 'stop', 'studio', 'super', 'telegram', 'test', 'token',
+  'trend', 'turbo', 'vector', 'video',
+]);
+
+// Comprehensive English-to-Uzbek phonetic dictionary (brands, tech, business, video, web)
+const PHONETIC_EN_TO_UZ: Record<string, string> = {
+  // Tech brands & tools
+  apple: 'eppl',
+  app: 'ep',
+  apps: 'eps',
+  google: 'gugl',
+  youtube: 'yutyub',
+  facebook: 'feysbuk',
+  whatsapp: 'vatsap',
+  tiktok: 'tiktok',
+  openai: 'open ey ay',
+  chatgpt: 'chat ji pi ti',
+  claude: 'klod',
+  gemini: 'jemini',
+  anthropic: 'ansropik',
+  github: 'gitxab',
+  iportal: 'ayportal',
+  iphone: 'ayfon',
+  ipad: 'ayped',
+  ios: 'ay os',
   mac: 'mek',
   macbook: 'mekbuk',
-  marketing: 'marketing',
-  media: 'media',
-  meta: 'meta',
-  mobile: 'mobayl',
-  model: 'model',
-  mp4: 'em pi to‘rt',
-  mvp: 'em vi pi',
+  windows: 'vindous',
+  nvidia: 'envidia',
+  vercel: 'versel',
+  figma: 'figma',
+  canva: 'kanva',
+  notion: 'noushn',
+  stripe: 'strayp',
+  cloudflare: 'klaudfler',
+  docker: 'doker',
+  python: 'payton',
+  javascript: 'javaskript',
+  typescript: 'taypskript',
+  react: 'riakt',
   nextjs: 'nekst jeyes',
   'next.js': 'nekst jeyes',
   nodejs: 'nod jeyes',
   'node.js': 'nod jeyes',
-  nvidia: 'envidia',
+  vuejs: 'vyu jeyes',
+  'vue.js': 'vyu jeyes',
+  swift: 'svift',
+  kubernetes: 'kubernetis',
+  pixabay: 'piksabey',
+  pexels: 'peksels',
+  unsplash: 'ansplesh',
+  lottie: 'lotti',
+  reels: 'rils',
+  shorts: 'shorts',
+  remotion: 'rimoushn',
+  ffmpeg: 'ef ef em peg',
+  whisper: 'visper',
+  elevenlabs: 'ilevenlabs',
+  groq: 'grok',
+  supabase: 'supabeys',
+  firebase: 'fayrbeys',
+  tailwind: 'teylvind',
+  cursor: 'kursor',
+  capcut: 'kepkat',
+  photoshop: 'fotoshop',
+  illustrator: 'illyustrator',
+  premiere: 'premyer',
+  blender: 'blender',
+  midjourney: 'midjorni',
+  runway: 'ranvey',
+  heygen: 'xeyjen',
+  chrome: 'xrom',
+  safari: 'safari',
+  android: 'android',
+  linux: 'linuks',
+  macos: 'mek os',
+  microsoft: 'maykrosoft',
+  amazon: 'amazon',
+  netflix: 'netfliks',
+  spotify: 'spotifay',
+  adobe: 'adobi',
+  linkedin: 'linked in',
+  discord: 'diskord',
+  reddit: 'reddit',
+  meta: 'meta',
+  gmail: 'ji meyl',
+
+  // General tech, business, marketing & video words
+  machine: 'mashin',
+  learning: 'lyorning',
+  deep: 'dip',
+  neural: 'nyural',
+  cloud: 'klaud',
+  hosting: 'xosting',
+  design: 'dizayn',
+  business: 'biznes',
+  camera: 'kamera',
+  code: 'kod',
+  coding: 'koding',
+  content: 'kontent',
+  course: 'kurs',
+  cyber: 'sayber',
+  cybersecurity: 'saybersekuriti',
+  dashboard: 'dashbord',
+  data: 'data',
+  deploy: 'deploy',
+  deployment: 'deployment',
+  developer: 'developer',
+  digital: 'dijital',
+  edge: 'edj',
+  edit: 'edit',
+  editor: 'editor',
+  email: 'imeyl',
+  engine: 'enjin',
+  english: 'inglish',
+  fast: 'fast',
+  feature: 'ficher',
+  features: 'fichers',
+  frame: 'freym',
+  frames: 'freyms',
+  framework: 'freymvork',
+  free: 'fri',
+  frontend: 'frontend',
+  backend: 'bekend',
+  full: 'ful',
+  future: 'fyucher',
+  game: 'geym',
+  games: 'geyms',
+  graphic: 'grafik',
+  graphics: 'grafiks',
+  growth: 'grout',
+  hello: 'xello',
+  welcome: 'velkam',
+  hero: 'xiro',
+  high: 'xay',
+  hybrid: 'xaybrid',
+  icon: 'aykon',
+  image: 'imeyj',
+  images: 'imeyjs',
+  impact: 'impakt',
+  insight: 'insayt',
+  insights: 'insayts',
+  intelligence: 'intellijens',
+  interface: 'interfeys',
+  keynote: 'kinout',
+  landing: 'lending',
+  laptop: 'leptop',
+  launch: 'lonch',
+  layer: 'leyer',
+  layers: 'leyers',
+  layout: 'leyaut',
+  level: 'level',
+  life: 'layf',
+  light: 'layt',
+  like: 'layk',
+  likes: 'layks',
+  link: 'link',
+  live: 'layv',
+  luxury: 'laksheri',
+  magic: 'mejik',
+  mail: 'meyl',
+  market: 'market',
+  marketplace: 'marketpleys',
+  memory: 'memori',
+  micro: 'maykro',
+  mobile: 'mobayl',
+  mode: 'moud',
+  motion: 'moushn',
+  movie: 'muvi',
+  music: 'myuzik',
+  network: 'netvork',
+  news: 'nyus',
+  newsletter: 'nyusletter',
   offline: 'oflayn',
   online: 'onlayn',
-  openai: 'open ey ay',
+  open: 'open',
+  output: 'autput',
   page: 'peyj',
-  pdf: 'pi di ef',
-  pexels: 'peksels',
-  pixabay: 'piksabey',
-  pixel: 'piksel',
-  platform: 'platforma',
+  pages: 'peyjs',
+  payment: 'peyment',
+  performance: 'performans',
+  photo: 'foto',
+  platform: 'platform',
+  play: 'pley',
+  player: 'pleyer',
   plugin: 'plagin',
   podcast: 'podkast',
   portfolio: 'portfolio',
-  pr: 'pi ar',
+  power: 'pauer',
+  powered: 'pauerd',
   preview: 'privyu',
-  pro: 'pro',
+  price: 'prays',
+  pricing: 'praysing',
+  privacy: 'prayvasi',
   product: 'produkt',
   profile: 'profil',
   project: 'proyekt',
   prompt: 'prompt',
-  python: 'payton',
-  react: 'riakt',
-  reels: 'rils',
-  render: 'render',
+  quality: 'kvoliti',
+  quick: 'kvik',
+  release: 'riliz',
   review: 'rivyu',
-  saas: 'saas',
-  scene: 'ssena',
+  roadmap: 'roudmap',
+  rocket: 'roket',
+  route: 'raut',
+  sale: 'seyl',
+  sales: 'seyls',
+  scale: 'skeyl',
+  scan: 'skan',
+  scene: 'sin',
   screen: 'skrin',
   script: 'skript',
-  seo: 'se o',
-  server: 'server',
+  search: 'syorch',
+  security: 'sekuriti',
   service: 'servis',
+  setup: 'setap',
+  share: 'sher',
   shop: 'shop',
-  shorts: 'shorts',
+  short: 'short',
+  show: 'shou',
+  showcase: 'shoukeys',
+  simple: 'simpl',
   site: 'sayt',
+  skill: 'skil',
+  skills: 'skils',
   slide: 'slayd',
-  smm: 'es em em',
+  slides: 'slayds',
+  smart: 'smart',
+  smooth: 'smuz',
+  social: 'soushl',
   software: 'softver',
+  solution: 'solyushn',
+  sound: 'saund',
+  source: 'sors',
+  space: 'speys',
+  speed: 'spid',
+  split: 'split',
   startup: 'startap',
+  stats: 'stats',
+  step: 'step',
+  stock: 'stok',
   store: 'stor',
   story: 'stori',
+  storytelling: 'storitelling',
+  strategy: 'strateji',
   stream: 'strim',
-  studio: 'studio',
-  stt: 'es ti ti',
   style: 'stayl',
-  svg: 'es vi ji',
-  swift: 'svift',
-  system: 'sistema',
-  tech: 'tex',
-  telegram: 'telegram',
-  template: 'shablon',
-  tiktok: 'tiktok',
+  subscribe: 'sabskrayb',
+  subscription: 'sabskripshn',
+  subtitle: 'sabtaytl',
+  success: 'sakses',
+  support: 'sapport',
+  sync: 'sink',
+  target: 'target',
+  task: 'task',
+  team: 'tim',
+  tech: 'tek',
+  technology: 'teknoloji',
+  template: 'templeyt',
+  templates: 'templeyts',
+  theme: 'tim',
+  thumbnail: 'sambneyl',
+  time: 'taym',
   timeline: 'taymlayn',
-  token: 'token',
+  title: 'taytl',
   tool: 'tul',
-  trend: 'trend',
-  tts: 'ti ti es',
-  typescript: 'taypskript',
-  ui: 'yu ay',
-  unsplash: 'ansplesh',
+  tools: 'tuls',
+  touch: 'tach',
+  track: 'trak',
+  traffic: 'trafik',
+  tutorial: 'tyutorial',
+  ultra: 'ultra',
   update: 'apdeyt',
-  url: 'yu ar el',
+  upgrade: 'apgreyd',
+  upload: 'apload',
   user: 'yuzer',
-  ux: 'yu eks',
-  vercel: 'versel',
-  video: 'video',
-  vip: 'vi ay pi',
+  users: 'yuzers',
+  value: 'velyu',
+  vibe: 'vayb',
+  view: 'vyu',
+  views: 'vyus',
+  viral: 'vayral',
+  vision: 'vijn',
+  visual: 'vijual',
+  voice: 'voys',
+  voiceover: 'voysouver',
+  vox: 'voks',
+  watch: 'voch',
   web: 'veb',
   website: 'vebsayt',
-  whatsapp: 'vatsap',
+  whiteboard: 'vaytbord',
   wifi: 'vay fay',
-  windows: 'vindous',
+  window: 'vindou',
   workflow: 'vorkflou',
   workspace: 'vorkspeys',
-  youtube: 'yutyub',
+  world: 'vorld',
+  wow: 'vau',
+  zero: 'ziro',
   zoom: 'zum',
+  agent: 'eyjent',
+  agents: 'eyjents',
+  analytics: 'analitiks',
+  animation: 'animeyshn',
+  animations: 'animeyshns',
+  audience: 'odiens',
+  automation: 'otomeyshn',
+  bot: 'bot',
+  brand: 'brend',
+  broadcast: 'brodkast',
+  browser: 'brauzer',
+  build: 'bild',
+  cache: 'kesh',
+  chatbot: 'chatbot',
+  cinematic: 'sinematik',
+  click: 'klik',
+  clicks: 'kliks',
+  client: 'klayent',
+  conversion: 'konverjn',
+  cookie: 'kuki',
+  cookies: 'kukis',
+  create: 'krieyt',
+  creator: 'krieytor',
+  creators: 'krieytors',
+  download: 'daunload',
+  engagement: 'engeyjment',
+  founder: 'faunder',
+  founders: 'faunders',
+  funnel: 'fannel',
+  hover: 'xover',
+  influencer: 'influyenser',
+  login: 'login',
+  markdown: 'markdaun',
+  monetization: 'monetizeyshn',
+  pitch: 'pich',
+  queue: 'kyu',
+  retention: 'ritenshn',
+  revenue: 'revenyu',
+  scroll: 'skrol',
+  session: 'seshn',
+  signup: 'sayn ap',
+  streaming: 'striming',
+  webhook: 'vebxuk',
+  webhooks: 'vebxuks',
+  worker: 'vorker',
+};
+
+// Domain label phonetic additions (TLD + subdomain labels)
+const DOMAIN_LABEL_PHONETIC: Record<string, string> = {
+  ...PHONETIC_EN_TO_UZ,
+  com: 'kom',
+  org: 'org',
+  net: 'net',
+  io: 'ay o',
+  dev: 'dev',
+  uz: 'uz',
+  ru: 'ru',
+  co: 'ko',
+  me: 'mi',
+  ai: 'ey ay',
+  tv: 'ti vi',
+  info: 'info',
+  biz: 'biz',
+  edu: 'edu',
+  gov: 'gov',
+  gg: 'ji ji',
+  xyz: 'eks vay zi',
+  vue: 'vyu',
+  next: 'nekst',
+  node: 'nod',
+};
+
+const ENGLISH_CONTRACTIONS_UZ: Record<string, string> = {
+  "don't": 'dont',
+  "doesn't": 'daznt',
+  "didn't": 'didnt',
+  "can't": 'kant',
+  "won't": 'vont',
+  "isn't": 'iznt',
+  "aren't": 'arnt',
+  "wasn't": 'voznt',
+  "weren't": 'vernt',
+  "haven't": 'xevnt',
+  "hasn't": 'xeznt',
+  "hadn't": 'xednt',
+  "wouldn't": 'vudnt',
+  "couldn't": 'kudnt',
+  "shouldn't": 'shudnt',
+  "it's": 'its',
+  "that's": 'zats',
+  "what's": 'vots',
+  "there's": 'zers',
+  "here's": 'xirs',
+  "let's": 'lets',
+  "i'm": 'aym',
+  "you're": 'yur',
+  "we're": 'vir',
+  "they're": 'zeyr',
+  "i've": 'ayv',
+  "you've": 'yuv',
+  "we've": 'viv',
+  "they've": 'zeyv',
+  "i'll": 'ayl',
+  "you'll": 'yul',
+  "we'll": 'vil',
+  "they'll": 'zeyl',
 };
 
 const UZBEK_APOSTROPHE_SUFFIX_RE =
@@ -277,22 +527,192 @@ const UZBEK_CONCAT_SUFFIX_RE =
   /^([a-zA-Z]+?)(larda|lardan|larga|larni|larning|larimiz|laringiz|lar|ning|dan|dagi|gacha|niki|imiz|ingiz|lik|siz|chi|cha|da|ga|ka|qa|ni)$/i;
 
 const UZBEK_WORD_SUFFIX_HINT_RE =
-  /(lar|lari|larda|lardan|larga|larni|larning|imiz|ingiz|dagi|gacha|niki|ning|moq|yotgan|yapti|lik|siz|cha|roq)$/i;
+  /(lar|lari|larda|lardan|larga|larni|larning|imiz|ingiz|dagi|gacha|niki|ning|moq|moqda|yotgan|yapti|lik|siz|cha|roq)$/i;
 
-const CYRILLIC_RE = /[А-Яа-яЁё]/;
-const APOSTROPHE_NORM_RE = /[ʼʻ‘’‛′`]/g;
+const UZBEK_SAFE_WORDS = new Set<string>([
+  'inshoot', 'inshooti', 'inshootlar', 'inshootlari', 'shuur', 'shuuri',
+  'matbuot', 'taassurot', 'fath', 'qiyos', 'ziyo', 'rioya',
+]);
+
+// Common English words for accurate dominant-language detection
+const COMMON_ENGLISH_WORDS = new Set<string>([
+  'a', 'about', 'above', 'across', 'after', 'again', 'against', 'all', 'almost',
+  'alone', 'along', 'already', 'also', 'although', 'always', 'am', 'among', 'an',
+  'and', 'another', 'any', 'anyone', 'anything', 'are', 'around', 'as', 'ask',
+  'at', 'away', 'back', 'be', 'because', 'become', 'been', 'before', 'begin',
+  'behind', 'being', 'below', 'best', 'better', 'between', 'beyond', 'big',
+  'both', 'bring', 'build', 'building', 'built', 'but', 'by', 'call', 'can',
+  'cannot', 'change', 'cinema', 'cinematic', 'come', 'could', 'create', 'day',
+  'days', 'did', 'do', 'does', 'done', 'down', 'during', 'each', 'early',
+  'easy', 'easily', 'either', 'else', 'end', 'enough', 'even', 'every',
+  'everyone', 'everything', 'example', 'experience', 'explain', 'fast', 'faster',
+  'feel', 'few', 'film', 'films', 'find', 'first', 'follow', 'for', 'from',
+  'full', 'get', 'give', 'go', 'good', 'great', 'grow', 'had', 'hand', 'has',
+  'have', 'he', 'help', 'her', 'here', 'high', 'him', 'his', 'hold', 'home',
+  'hour', 'hours', 'how', 'however', 'i', 'if', 'important', 'in', 'include',
+  'into', 'is', 'it', 'its', 'just', 'keep', 'know', 'large', 'last', 'later',
+  'lead', 'learn', 'leave', 'less', 'let', 'like', 'little', 'long', 'look',
+  'made', 'make', 'making', 'many', 'may', 'me', 'mean', 'meet', 'might',
+  'minute', 'minutes', 'more', 'most', 'move', 'much', 'must', 'my', 'name',
+  'near', 'need', 'never', 'new', 'next', 'no', 'not', 'nothing', 'now',
+  'number', 'of', 'off', 'offer', 'often', 'old', 'on', 'once', 'one', 'only',
+  'open', 'or', 'other', 'our', 'out', 'over', 'own', 'part', 'people',
+  'place', 'plan', 'point', 'possible', 'power', 'present', 'problem',
+  'provide', 'put', 'quick', 'quickly', 'quite', 'rather', 'read', 'ready',
+  'real', 'really', 'right', 'run', 'same', 'say', 'second', 'seconds', 'see',
+  'seem', 'send', 'set', 'several', 'she', 'should', 'show', 'since', 'small',
+  'so', 'some', 'someone', 'something', 'soon', 'speak', 'start', 'state',
+  'still', 'stop', 'study', 'such', 'take', 'tell', 'than', 'that', 'the',
+  'their', 'them', 'then', 'there', 'these', 'they', 'thing', 'things', 'think',
+  'this', 'those', 'though', 'through', 'time', 'to', 'today', 'together',
+  'too', 'top', 'try', 'turn', 'two', 'under', 'understand', 'until', 'up',
+  'upon', 'us', 'use', 'used', 'using', 'very', 'want', 'was', 'watch', 'way',
+  'we', 'week', 'weeks', 'welcome', 'well', 'were', 'what', 'when', 'where',
+  'which', 'while', 'who', 'why', 'will', 'with', 'within', 'without', 'word',
+  'words', 'work', 'working', 'world', 'would', 'write', 'year', 'years',
+  'yes', 'yet', 'you', 'your', 'yours',
+]);
+
+// Unambiguous Uzbek markers for dominant-language detection
+const UZBEK_FUNCTION_WORDS = new Set<string>([
+  'va', 'bilan', 'uchun', 'orqali', 'yangi', 'bu', 'biz', 'siz', 'qilish',
+  'etish', 'qiling', 'qilamiz', 'qiladi', 'etadi', 'kerak', 'yordamida',
+  'tayyorlaymiz', 'platforma', 'platformasida', 'tarixi', 'bugun', 'ertaga',
+  'ham', 'yoki', 'lekin', 'ammo', 'chunki', 'agar', 'mana', 'shu', 'ushbu',
+  'barcha', 'har', 'eng', 'juda', 'tez', 'tezroq', 'oson', 'qulay', 'sifatli',
+  'haqida', 'boshlab', 'olish', 'berish', 'ishlash', 'yaratish', 'ilovalarini',
+  'ilova', 'tizim', 'xizmat', 'yaxshi', 'boshqa', 'nima', 'qanday', 'qayerda',
+  'nega', 'kim', 'bir', 'ikki', 'uch', 'besh', 'olti', 'yetti', 'sakkiz',
+]);
+
+// Common Russian phonetic exceptions before algorithmic Cyrillic -> Uzbek Latin mapping
+const RUSSIAN_PHONETIC_EXCEPTIONS: Record<string, string> = {
+  что: 'shto',
+  чтобы: 'shtobi',
+  конечно: 'kaneshno',
+  сегодня: 'sevodnya',
+  его: 'yevo',
+  него: 'nevo',
+  кого: 'kavo',
+  того: 'tavo',
+  этого: 'etovo',
+  всего: 'vsevo',
+  ничего: 'nichevo',
+  пожалуйста: 'pajalusta',
+  здравствуйте: 'zdrastvuyte',
+  хорошо: 'xarasho',
+  спасибо: 'spasiba',
+  привет: 'privet',
+  добро: 'dabro',
+  пожаловать: 'pajalovat',
+  презентация: 'prezentatsiya',
+  компания: 'kampaniya',
+  программа: 'pragramma',
+  проект: 'prayekt',
+  работа: 'rabota',
+  результат: 'rezultat',
+  качество: 'kachestva',
+  быстро: 'bistra',
+  просто: 'prosta',
+  только: 'tolko',
+  очень: 'ochen',
+  можно: 'mojna',
+  нужно: 'nujna',
+  сейчас: 'seychas',
+  потому: 'patamu',
+  поэтому: 'paetamu',
+  больше: 'bolshe',
+  лучше: 'luchshe',
+  вместе: 'vmeste',
+  новый: 'noviy',
+  новая: 'novaya',
+  новое: 'novoye',
+  новые: 'noviye',
+  нового: 'novovo',
+  самый: 'samiy',
+  самая: 'samaya',
+  бесплатно: 'besplatna',
+  онлайн: 'onlayn',
+  реклама: 'reklama',
+  скидка: 'skidka',
+};
+
+const CYRILLIC_TO_UZ_CHAR: Record<string, string> = {
+  а: 'a',
+  б: 'b',
+  в: 'v',
+  г: 'g',
+  д: 'd',
+  ё: 'yo',
+  ж: 'j',
+  з: 'z',
+  и: 'i',
+  й: 'y',
+  к: 'k',
+  л: 'l',
+  м: 'm',
+  н: 'n',
+  о: 'o',
+  п: 'p',
+  р: 'r',
+  с: 's',
+  т: 't',
+  у: 'u',
+  ф: 'f',
+  х: 'x',
+  ц: 'ts',
+  ч: 'ch',
+  ш: 'sh',
+  щ: 'shch',
+  ъ: "'",
+  ы: 'i',
+  ь: '',
+  э: 'e',
+  ю: 'yu',
+  я: 'ya',
+  ў: "o'",
+  қ: 'q',
+  ғ: "g'",
+  ҳ: 'h',
+};
 
 function hasUzbekApostrophe(word: string): boolean {
   return /(?:o|g)['ʼʻ‘’‛′`]/i.test(word);
 }
 
+function isKnownEnglishWord(word: string): boolean {
+  const lower = word.toLowerCase();
+  if (
+    COMMON_ENGLISH_WORDS.has(lower) ||
+    PHONETIC_EN_TO_UZ[lower] ||
+    UZBEK_NATURAL_LOANWORDS.has(lower) ||
+    ENGLISH_CONTRACTIONS_UZ[lower]
+  ) {
+    return true;
+  }
+  if (word in CASE_SENSITIVE_ACRONYMS || lower in CASE_INSENSITIVE_ACRONYMS) {
+    return true;
+  }
+  if (lower.endsWith('s') && lower.length > 3) {
+    const stem = lower.slice(0, -1);
+    if (COMMON_ENGLISH_WORDS.has(stem) || PHONETIC_EN_TO_UZ[stem]) return true;
+  }
+  if (lower.endsWith('es') && lower.length > 4) {
+    const stem = lower.slice(0, -2);
+    if (COMMON_ENGLISH_WORDS.has(stem) || PHONETIC_EN_TO_UZ[stem]) return true;
+  }
+  return false;
+}
+
 function hasEnglishOrthographicSignal(word: string): boolean {
-  if (!word || hasUzbekApostrophe(word)) return false;
-  if (UZBEK_WORD_SUFFIX_HINT_RE.test(word) && !ENGLISH_LEXICON.has(word.toLowerCase())) {
+  if (!word || hasUzbekApostrophe(word) || UZBEK_SAFE_WORDS.has(word.toLowerCase())) {
     return false;
   }
   const lower = word.toLowerCase();
-  if (
+  if (UZBEK_WORD_SUFFIX_HINT_RE.test(lower) && !isKnownEnglishWord(word)) {
+    return false;
+  }
+  return (
     lower.includes('w') ||
     lower.includes('th') ||
     lower.includes('wh') ||
@@ -300,45 +720,137 @@ function hasEnglishOrthographicSignal(word: string): boolean {
     lower.includes('ght') ||
     lower.includes('tion') ||
     lower.includes('sion') ||
+    lower.includes('ph') ||
     lower.includes('ee') ||
     lower.includes('oo') ||
-    lower.includes('ph') ||
-    /qu[aeio]/i.test(lower) ||
+    /qu[aeio]?/i.test(lower) ||
     /c(?!h)/i.test(lower)
+  );
+}
+
+function hasUzbekLatinMarkers(normalizedAposText: string): boolean {
+  if (/(?:^|\b|[a-zA-Z])(?:o|g)'/i.test(normalizedAposText)) return true;
+
+  const words = normalizedAposText.match(/[a-zA-Z']+/g) || [];
+  for (const w of words) {
+    const lower = w.toLowerCase();
+    if (UZBEK_FUNCTION_WORDS.has(lower)) return true;
+    if (w.includes("'") && !ENGLISH_CONTRACTIONS_UZ[lower]) {
+      const idx = w.indexOf("'");
+      const suf = w.slice(idx + 1);
+      if (UZBEK_APOSTROPHE_SUFFIX_RE.test(suf)) return true;
+      // Intra-word Uzbek glottal apostrophe like ma'no, san'at
+      if (idx > 0 && idx < w.length - 1 && suf !== 's' && suf !== 't') return true;
+    }
+    // Check sh/ch in non-English words (e.g. yaxshi, uchun, o'sish, qiling, ishlaymiz)
+    if (/(sh|ch)/i.test(lower) && !isKnownEnglishWord(w) && !hasEnglishOrthographicSignal(w)) {
+      return true;
+    }
+    // Check Uzbek agglutinative suffixes on non-English words
+    if (UZBEK_WORD_SUFFIX_HINT_RE.test(lower) && !isKnownEnglishWord(w)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isEnglishTokenForDetection(token: string): boolean {
+  if (!token || CYRILLIC_RE.test(token)) return false;
+  if (isKnownEnglishWord(token)) return true;
+  if (hasEnglishOrthographicSignal(token)) return true;
+  const lower = token.toLowerCase();
+  if (
+    lower.length >= 5 &&
+    /(?:ing|ed|ly|ment|ness|ity|ous|ive|able|ible|ful|less|ical|ize|ise|ic)$/i.test(lower) &&
+    !UZBEK_FUNCTION_WORDS.has(lower)
   ) {
     return true;
   }
   return false;
 }
 
-function isEnglishDomainLabel(label: string): boolean {
-  const lower = label.toLowerCase();
-  if (KNOWN_ENGLISH_DOMAIN_LABELS.has(lower) || ENGLISH_LEXICON.has(lower)) return true;
-  if (UPPERCASE_ACRONYMS.has(label.toUpperCase()) && label.length >= 2) return true;
-  return hasEnglishOrthographicSignal(lower);
+/**
+ * Determines ONE single dominant speaker mode for the entire utterance so TTS
+ * never switches voices mid-sentence.
+ */
+function detectDominantLanguage(cleanInput: string, defaultLang: SpokenLang): SpokenLang {
+  if (defaultLang === 'ru') return 'ru';
+  if (defaultLang === 'en') return 'en';
+
+  const norm = cleanInput.replace(APOSTROPHE_NORM_RE, "'");
+  // Expand Next.js / domains only conceptually when counting tokens
+  const rawTokens = norm.split(/\s+/).filter(Boolean);
+
+  let totalLetterTokens = 0;
+  let cyrillicTokens = 0;
+  let englishTokens = 0;
+
+  for (const raw of rawTokens) {
+    const cleaned = raw.replace(/^[^a-zA-Z0-9А-Яа-яЁёЎўҚқҒғҲҳ']+|[^a-zA-Z0-9А-Яа-яЁёЎўҚқҒғҲҳ']+$/g, '');
+    if (!cleaned || !/[\p{L}]/u.test(cleaned)) continue;
+    totalLetterTokens++;
+
+    if (CYRILLIC_RE.test(cleaned)) {
+      cyrillicTokens++;
+    } else if (isEnglishTokenForDetection(cleaned)) {
+      englishTokens++;
+    }
+  }
+
+  if (totalLetterTokens === 0) return defaultLang;
+
+  const hasUzMarkers = hasUzbekLatinMarkers(norm);
+
+  // Rule 1: Predominantly Russian Cyrillic (>=70%) and no Uzbek Latin markers
+  if (cyrillicTokens / totalLetterTokens >= 0.7 && !hasUzMarkers) {
+    return 'ru';
+  }
+
+  // Rule 2: Predominantly English (>=75%), zero Cyrillic, and zero Uzbek markers/suffixes
+  if (
+    !CYRILLIC_RE.test(norm) &&
+    !hasUzMarkers &&
+    englishTokens / totalLetterTokens >= 0.75
+  ) {
+    return 'en';
+  }
+
+  // Rule 3: Main mode — Uzbek or Mixed Uzbek + English + Russian -> ONE native Uzbek voice
+  return 'uz';
 }
 
-function isKnownEnglishStem(stem: string): boolean {
-  const lower = stem.toLowerCase();
-  if (ENGLISH_LEXICON.has(lower) || lower in PHONETIC_EN_TO_UZ) return true;
-  if (UPPERCASE_ACRONYMS.has(stem.toUpperCase())) return true;
-  return false;
+function expandDomainsSimple(input: string, mode: 'ru' | 'en'): string {
+  const domainRe =
+    /(?:https?:\/\/)?(?:www\.)?([a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+)(\/[^\s,!?)]*)?/g;
+  return input.replace(domainRe, (full, host: string) => {
+    const labels = host.split('.');
+    const tld = labels[labels.length - 1].toLowerCase();
+    const hasLetterHost = labels.slice(0, -1).some((l) => /[a-zA-Z]/.test(l));
+    if (!WEB_TLDS.has(tld) || !hasLetterHost) {
+      return full;
+    }
+    const dotWord = mode === 'ru' && tld === 'ru' ? 'точка' : 'dot';
+    return labels.join(` ${dotWord} `);
+  });
 }
 
-function phoneticEnWord(stem: string): string {
-  const lower = stem.toLowerCase();
-  return PHONETIC_EN_TO_UZ[lower] || stem;
-}
-
-interface RawSpan {
+interface TextChunk {
   text: string;
-  forcedLang?: SpokenLang;
+  done?: boolean;
 }
 
-function expandDomainsInText(input: string): RawSpan[] {
+function phoneticDomainLabel(label: string): string {
+  const lower = label.toLowerCase();
+  if (lower in DOMAIN_LABEL_PHONETIC) return DOMAIN_LABEL_PHONETIC[lower];
+  if (label in CASE_SENSITIVE_ACRONYMS) return CASE_SENSITIVE_ACRONYMS[label];
+  if (lower in CASE_INSENSITIVE_ACRONYMS) return CASE_INSENSITIVE_ACRONYMS[lower];
+  return label;
+}
+
+function expandDomainsForUzbek(input: string): TextChunk[] {
   const domainRe =
     /(?:https?:\/\/)?(?:www\.)?([a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+)(?:['ʼʻ‘’‛′`]([a-zA-Z]+))?(\/[^\s,!?)]*)?/g;
-  const spans: RawSpan[] = [];
+  const chunks: TextChunk[] = [];
   let lastIndex = 0;
 
   for (const match of input.matchAll(domainRe)) {
@@ -349,281 +861,270 @@ function expandDomainsInText(input: string): RawSpan[] {
     const labels = host.split('.');
     const tld = labels[labels.length - 1].toLowerCase();
 
-    // Handle tech frameworks like Next.js / Node.js / Vue.js
+    const suffixText =
+      attachedSuffix && UZBEK_APOSTROPHE_SUFFIX_RE.test(attachedSuffix)
+        ? attachedSuffix.toLowerCase()
+        : '';
+
+    // Tech frameworks like Next.js / Node.js / Vue.js
     if ((tld === 'js' || tld === 'ts') && labels.length === 2 && /[a-zA-Z]/.test(labels[0])) {
-      if (idx > lastIndex) spans.push({ text: input.slice(lastIndex, idx) });
+      if (idx > lastIndex) chunks.push({ text: input.slice(lastIndex, idx) });
       const stemKey = host.toLowerCase();
-      if (attachedSuffix && UZBEK_APOSTROPHE_SUFFIX_RE.test(attachedSuffix)) {
-        const spokenStem = PHONETIC_EN_TO_UZ[stemKey] || `${labels[0]} ${tld === 'js' ? 'jeyes' : 'ties'}`;
-        spans.push({ forcedLang: 'uz', text: `${spokenStem}${attachedSuffix.toLowerCase()}` });
-      } else {
-        spans.push({ forcedLang: 'en', text: `${labels[0]} ${tld.toUpperCase()}` });
-      }
+      const base =
+        PHONETIC_EN_TO_UZ[stemKey] ||
+        `${phoneticDomainLabel(labels[0])} ${tld === 'js' ? 'jeyes' : 'ties'}`;
+      chunks.push({ text: `${base}${suffixText}`, done: true });
       lastIndex = idx + fullMatch.length;
       continue;
     }
 
-    // Must be a known web TLD and contain at least one letter in a non-TLD label
     const hasLetterHost = labels.slice(0, -1).some((l) => /[a-zA-Z]/.test(l));
     if (!WEB_TLDS.has(tld) || !hasLetterHost) {
       continue;
     }
 
     if (idx > lastIndex) {
-      spans.push({ text: input.slice(lastIndex, idx) });
+      chunks.push({ text: input.slice(lastIndex, idx) });
     }
 
-    const prefixLabels = labels.slice(0, -1);
-    const hasEnglishPrefix = prefixLabels.some((lbl) => isEnglishDomainLabel(lbl));
-    const suffixText =
-      attachedSuffix && UZBEK_APOSTROPHE_SUFFIX_RE.test(attachedSuffix)
-        ? attachedSuffix.toLowerCase()
-        : '';
-
-    if (tld === 'uz') {
-      if (hasEnglishPrefix) {
-        // e.g. tech.iportal.uz -> "tech dot iportal" [en] + "nuqta uz" [uz]
-        spans.push({ forcedLang: 'en', text: prefixLabels.join(' dot ') });
-        spans.push({ forcedLang: 'uz', text: `nuqta uz${suffixText}` });
-      } else {
-        // e.g. patirchi.uz -> "patirchi nuqta uz" [uz]
-        spans.push({ forcedLang: 'uz', text: `${labels.join(' nuqta ')}${suffixText}` });
-      }
-    } else if (tld === 'ru' && !hasEnglishPrefix) {
-      spans.push({ forcedLang: 'ru', text: labels.join(' точка ') });
-    } else {
-      // e.g. google.com, youtube.com, github.com, apple.com -> "google dot com" [en]
-      spans.push({ forcedLang: 'en', text: labels.join(' dot ') });
-      if (suffixText) {
-        spans.push({ forcedLang: 'uz', text: suffixText });
-      }
-    }
-
+    const spokenLabels = labels.map((lbl) => phoneticDomainLabel(lbl));
+    chunks.push({
+      text: `${spokenLabels.join(' nuqta ')}${suffixText}`,
+      done: true,
+    });
     lastIndex = idx + fullMatch.length;
   }
 
   if (lastIndex < input.length) {
-    spans.push({ text: input.slice(lastIndex) });
+    chunks.push({ text: input.slice(lastIndex) });
   }
 
-  return spans;
+  return chunks;
 }
 
-type TokenTag = SpokenLang | 'LOAN' | 'NUM' | 'PUNCT';
-
-interface TaggedToken {
-  tag: TokenTag;
-  text: string;
-}
-
-function classifyWordCore(core: string): { tag: TokenTag; normalizedCore: string } {
-  if (!core) return { tag: 'PUNCT', normalizedCore: core };
-
-  // 1. Russian: any Cyrillic letters
-  if (CYRILLIC_RE.test(core)) {
-    return { tag: 'ru', normalizedCore: core };
-  }
-
-  // 2. Pure numbers / numeric expressions (e.g., 2026, 50%, 1,500, $100, 10-20)
-  if (/^[$€₽£+]?\d+(?:[.,:/-]\d+)*[%+$€₽£]?$/.test(core)) {
-    return { tag: 'NUM', normalizedCore: core };
-  }
-
-  // 3. Apostrophe handling
-  const normApos = core.replace(APOSTROPHE_NORM_RE, "'");
-  if (normApos.includes("'")) {
-    if (ENGLISH_CONTRACTIONS.has(normApos.toLowerCase())) {
-      return { tag: 'en', normalizedCore: normApos };
+function replaceMultiWordPhrases(chunks: TextChunk[]): TextChunk[] {
+  let current = chunks;
+  for (const [pattern, replacement] of MULTI_WORD_EN_PHRASES) {
+    const nextChunks: TextChunk[] = [];
+    const suffixPattern = new RegExp(
+      `(?:${pattern.source})(?:['ʼʻ‘’‛′\`]([a-zA-Z]+))?`,
+      'gi'
+    );
+    for (const chunk of current) {
+      if (chunk.done) {
+        nextChunks.push(chunk);
+        continue;
+      }
+      let lastIdx = 0;
+      for (const m of chunk.text.matchAll(suffixPattern)) {
+        const idx = m.index ?? 0;
+        const attached = m[1] || '';
+        const suf =
+          attached && UZBEK_APOSTROPHE_SUFFIX_RE.test(attached)
+            ? attached.toLowerCase()
+            : '';
+        if (idx > lastIdx) {
+          nextChunks.push({ text: chunk.text.slice(lastIdx, idx) });
+        }
+        nextChunks.push({ text: `${replacement}${suf}`, done: true });
+        lastIdx = idx + m[0].length;
+      }
+      if (lastIdx < chunk.text.length) {
+        nextChunks.push({ text: chunk.text.slice(lastIdx) });
+      }
     }
+    current = nextChunks;
+  }
+  return current;
+}
+
+function lookupEnglishPhonetic(stem: string): string | null {
+  if (!stem) return null;
+  if (stem in CASE_SENSITIVE_ACRONYMS) {
+    return CASE_SENSITIVE_ACRONYMS[stem];
+  }
+  const lower = stem.toLowerCase();
+  if (lower in CASE_INSENSITIVE_ACRONYMS) {
+    return CASE_INSENSITIVE_ACRONYMS[lower];
+  }
+  if (lower in PHONETIC_EN_TO_UZ) {
+    return PHONETIC_EN_TO_UZ[lower];
+  }
+  if (lower in ENGLISH_CONTRACTIONS_UZ) {
+    return ENGLISH_CONTRACTIONS_UZ[lower];
+  }
+  return null;
+}
+
+function applyEnglishPhoneticFallback(word: string): string {
+  const lower = word.toLowerCase();
+  let out = lower;
+
+  // Function-word / initial voiced 'th' -> 'z'
+  if (/^(?:the|this|that|they|them|their|there|then|than|these|those|thus)/.test(out)) {
+    out = out.replace(/^th/, 'z');
+  }
+  out = out
+    .replace(/with/g, 'viz')
+    .replace(/tion/g, 'shn')
+    .replace(/sion/g, 'jn')
+    .replace(/ight/g, 'ayt')
+    .replace(/igh/g, 'ay')
+    .replace(/ph/g, 'f')
+    .replace(/ck/g, 'k')
+    .replace(/wh/g, 'v')
+    .replace(/th/g, 's')
+    .replace(/ee/g, 'i')
+    .replace(/oo/g, 'u')
+    .replace(/qu/g, 'kv')
+    .replace(/c(?!h)(?=[eiy])/g, 's')
+    .replace(/c(?!h)/g, 'k')
+    .replace(/w/g, 'v')
+    .replace(/x/g, 'ks');
+
+  // Trailing silent 'e' after vowel+consonant (when word remains >=3 chars)
+  out = out.replace(/([aeiou][bcdfghjklmnpqrstvz])e$/i, '$1');
+  // Collapse accidental double consonants except standard Uzbek geminates
+  out = out.replace(/([bdfgjkptvz])\1+/g, '$1');
+
+  return out;
+}
+
+function transliterateRussianCyrillicWord(word: string): string {
+  let lower = word.toLowerCase();
+  if (lower in RUSSIAN_PHONETIC_EXCEPTIONS) {
+    return RUSSIAN_PHONETIC_EXCEPTIONS[lower];
+  }
+
+  // Apply Russian pronunciation rules for endings before character mapping
+  lower = lower
+    .replace(/ого$/, 'ово')
+    .replace(/его$/, 'ево')
+    .replace(/ть?ся$/, 'ца');
+
+  const chars = Array.from(lower);
+  let out = '';
+  for (let i = 0; i < chars.length; i++) {
+    const ch = chars[i];
+    if (ch === 'е') {
+      const prev = i > 0 ? chars[i - 1] : '';
+      const isAfterConsonant = i > 0 && !'аеёиоуыэюяъьў'.includes(prev);
+      out += isAfterConsonant ? 'e' : 'ye';
+    } else if (ch in CYRILLIC_TO_UZ_CHAR) {
+      out += CYRILLIC_TO_UZ_CHAR[ch];
+    } else {
+      out += ch;
+    }
+  }
+  return out;
+}
+
+function adaptSingleCoreWord(core: string): string {
+  if (!core) return core;
+
+  // 1. Russian / Uzbek Cyrillic -> natural Uzbek phonetic Latin
+  if (CYRILLIC_RE.test(core)) {
+    return core.replace(/[\u0400-\u04FF]+/g, (cyr) => transliterateRussianCyrillicWord(cyr));
+  }
+
+  const normApos = core.replace(APOSTROPHE_NORM_RE, "'");
+
+  // 2. Skip pure numbers or numeric expressions (except 2D/3D/MP4 handled below)
+  if (/^[$€₽£+]?\d+(?:[.,:/-]\d+)*[%+$€₽£]?$/.test(normApos)) {
+    return normApos;
+  }
+
+  // 3. Direct dictionary / acronym / contraction lookup
+  const direct = lookupEnglishPhonetic(normApos);
+  if (direct !== null) return direct;
+
+  // 4. Natural Uzbek loanwords — keep untouched
+  const lower = normApos.toLowerCase();
+  if (UZBEK_NATURAL_LOANWORDS.has(lower) || UZBEK_SAFE_WORDS.has(lower)) {
+    return normApos;
+  }
+
+  // 5. Apostrophe-suffixed English stem + Uzbek suffix (e.g. YouTube'da, AI'ning, 3D'da)
+  if (normApos.includes("'")) {
     const aposIdx = normApos.indexOf("'");
     const stem = normApos.slice(0, aposIdx);
     const suffix = normApos.slice(aposIdx + 1);
-    if (
-      stem &&
-      suffix &&
-      UZBEK_APOSTROPHE_SUFFIX_RE.test(suffix) &&
-      (isKnownEnglishStem(stem) || hasEnglishOrthographicSignal(stem))
-    ) {
-      return {
-        tag: 'uz',
-        normalizedCore: `${phoneticEnWord(stem)}${suffix.toLowerCase()}`,
-      };
+    if (stem && suffix && UZBEK_APOSTROPHE_SUFFIX_RE.test(suffix)) {
+      const stemPhonetic = lookupEnglishPhonetic(stem);
+      if (stemPhonetic !== null) {
+        return `${stemPhonetic}${suffix.toLowerCase()}`;
+      }
+      if (/^[a-zA-Z]+$/.test(stem) && hasEnglishOrthographicSignal(stem)) {
+        return `${applyEnglishPhoneticFallback(stem)}${suffix.toLowerCase()}`;
+      }
     }
-    // Otherwise standard Uzbek apostrophe word (o'zbek, g'oya, ma'no, etc.)
-    return { tag: 'uz', normalizedCore: normApos };
+    // Preserve Uzbek apostrophe words (O'zbekiston, ma'no, san'at, o'sish)
+    return normApos;
   }
 
-  // 4. Concatenated English stem + Uzbek suffix (e.g. Instagramda, Reelslar, YouTubeda)
-  const concatMatch = UZBEK_CONCAT_SUFFIX_RE.exec(core);
+  // 6. Concatenated English stem + Uzbek suffix (e.g. Instagramda, Reelslar, YouTubeda)
+  const concatMatch = UZBEK_CONCAT_SUFFIX_RE.exec(normApos);
   if (concatMatch) {
     const [, stem, suffix] = concatMatch;
-    if (stem.length >= 2 && isKnownEnglishStem(stem)) {
-      return {
-        tag: 'uz',
-        normalizedCore: `${phoneticEnWord(stem)}${suffix.toLowerCase()}`,
-      };
+    if (stem.length >= 2) {
+      if (UZBEK_NATURAL_LOANWORDS.has(stem.toLowerCase())) {
+        return `${stem.toLowerCase()}${suffix.toLowerCase()}`;
+      }
+      const stemPhonetic = lookupEnglishPhonetic(stem);
+      if (stemPhonetic !== null) {
+        return `${stemPhonetic}${suffix.toLowerCase()}`;
+      }
     }
   }
 
-  // 5. English lexicon, shared international loanwords, uppercase acronyms, or plural of lexicon item
-  const lower = core.toLowerCase();
-  if (SHARED_LOANWORDS.has(lower)) {
-    return { tag: 'LOAN', normalizedCore: core };
-  }
-  if (ENGLISH_LEXICON.has(lower)) {
-    return { tag: 'en', normalizedCore: core };
-  }
-  if (lower.endsWith('s') && lower.length > 3 && ENGLISH_LEXICON.has(lower.slice(0, -1))) {
-    return { tag: 'en', normalizedCore: core };
-  }
-  if (UPPERCASE_ACRONYMS.has(core.toUpperCase()) && (core === core.toUpperCase() || /^(SaaS|NextJS|MP4|3D|2D)$/i.test(core))) {
-    return { tag: 'en', normalizedCore: core };
+  // 7. Hyphenated English compounds (e.g. AI-powered), skipping numeric or Uzbek apostrophe words
+  if (normApos.includes('-') && !/\d/.test(normApos) && !hasUzbekApostrophe(normApos)) {
+    const parts = normApos.split('-');
+    if (parts.length > 1 && parts.every((p) => lookupEnglishPhonetic(p) !== null || hasEnglishOrthographicSignal(p))) {
+      return parts.map((p) => adaptSingleCoreWord(p)).join(' ');
+    }
+    return normApos;
   }
 
-  // 6. Strong English orthographic signals on Latin words without Uzbek apostrophes
-  if (hasEnglishOrthographicSignal(core)) {
-    return { tag: 'en', normalizedCore: core };
+  // 8. Algorithmic English-to-Uzbek phonetic fallback for unseen pure-Latin English words
+  if (/^[a-zA-Z]+$/.test(normApos) && hasEnglishOrthographicSignal(normApos)) {
+    return applyEnglishPhoneticFallback(normApos);
   }
 
-  // 7. Default Uzbek
-  return { tag: 'uz', normalizedCore: core };
+  return normApos;
 }
 
-function tokenizeUnforcedSpan(text: string): TaggedToken[] {
-  const tokens: TaggedToken[] = [];
-  const rawParts = text.split(/\s+/).filter(Boolean);
+function adaptTextForUzbekVoice(cleanInput: string): string {
+  // a. Domain & URL expansion first
+  const afterDomains = expandDomainsForUzbek(cleanInput);
+  // b. Multi-word English phrases
+  const afterPhrases = replaceMultiWordPhrases(afterDomains);
 
-  for (const part of rawParts) {
-    // Separate leading/trailing punctuation while keeping currency/percent/inner apostrophes intact
-    const m = /^([("«„'‘[]*)(.*?)([)"»”'’\].,!?;:…]*)$/.exec(part);
-    if (!m) {
-      tokens.push({ tag: 'PUNCT', text: part });
-      continue;
-    }
-    const [, lead, core, trail] = m;
-    if (!core) {
-      tokens.push({ tag: 'PUNCT', text: part });
-      continue;
-    }
+  // c, d, e. Word-level English phoneticization, algorithmic fallback, and Cyrillic transliteration
+  const rebuilt = afterPhrases
+    .map((chunk) => {
+      if (chunk.done) return chunk.text;
+      return chunk.text
+        .split(/(\s+)/)
+        .map((part) => {
+          if (!part || /^\s+$/.test(part)) return part;
+          const m = /^([("«„'‘[]*)(.*?)([)"»”'’\].,!?;:…]*)$/.exec(part);
+          if (!m) return part;
+          const [, lead, core, trail] = m;
+          if (!core) return part;
+          return `${lead}${adaptSingleCoreWord(core)}${trail}`;
+        })
+        .join('');
+    })
+    .join('');
 
-    // Handle hyphenated compound like "AI-powered" or "2026-yil" or "o'z-o'zidan"
-    if (core.includes('-') && !/^\d+(?:-\d+)+$/.test(core)) {
-      const subParts = core.split('-');
-      const allDigitsOrUz = subParts.some((s) => /^\d+$/.test(s)) || hasUzbekApostrophe(core);
-      if (!allDigitsOrUz && subParts.every((s) => classifyWordCore(s).tag === 'en')) {
-        tokens.push({ tag: 'en', text: `${lead}${core}${trail}` });
-        continue;
-      }
-      if (subParts.every((s) => classifyWordCore(s).tag === 'ru')) {
-        tokens.push({ tag: 'ru', text: `${lead}${core}${trail}` });
-        continue;
-      }
-    }
-
-    const { tag, normalizedCore } = classifyWordCore(core);
-    tokens.push({ tag, text: `${lead}${normalizedCore}${trail}` });
-  }
-
-  return tokens;
-}
-
-function resolveTokenLanguages(tokens: TaggedToken[], defaultLang: SpokenLang): Array<{ lang: SpokenLang; text: string }> {
-  // Contextual pass: upgrade SHARED_LOANWORDS ('LOAN') to 'en' when adjacent to an English token
-  // (e.g. "AI Video Studio" -> all 'en', while standalone "Ushbu video..." stays smooth 'uz').
-  const tags: TokenTag[] = tokens.map((t) => t.tag);
-  let changed = true;
-  while (changed) {
-    changed = false;
-    for (let i = 0; i < tags.length; i++) {
-      if (tags[i] !== 'LOAN') continue;
-      const prev = i > 0 ? tags[i - 1] : null;
-      const next = i + 1 < tags.length ? tags[i + 1] : null;
-      if (prev === 'en' || next === 'en') {
-        tags[i] = 'en';
-        changed = true;
-      }
-    }
-  }
-  for (let i = 0; i < tags.length; i++) {
-    if (tags[i] === 'LOAN') {
-      tags[i] = defaultLang === 'en' ? 'en' : 'uz';
-    }
-  }
-
-  const resolved: Array<{ lang: SpokenLang; text: string }> = [];
-
-  for (let i = 0; i < tokens.length; i++) {
-    const tok = tokens[i];
-    const tag = tags[i];
-    if (tag === 'uz' || tag === 'ru' || tag === 'en') {
-      resolved.push({ lang: tag, text: tok.text });
-      continue;
-    }
-
-    // Find nearest explicit language neighbors
-    let prevLang: SpokenLang | null = null;
-    for (let j = i - 1; j >= 0; j--) {
-      const t = tags[j];
-      if (t === 'uz' || t === 'ru' || t === 'en') {
-        prevLang = t;
-        break;
-      }
-    }
-
-    let nextLang: SpokenLang | null = null;
-    for (let j = i + 1; j < tokens.length; j++) {
-      const t = tags[j];
-      if (t === 'uz' || t === 'ru' || t === 'en') {
-        nextLang = t;
-        break;
-      }
-    }
-
-    if (tag === 'NUM') {
-      if (prevLang === 'ru' && (nextLang === 'ru' || nextLang === null)) {
-        resolved.push({ lang: 'ru', text: tok.text });
-      } else if (prevLang === null && nextLang === 'ru') {
-        resolved.push({ lang: 'ru', text: tok.text });
-      } else if (prevLang === 'ru' && nextLang === 'ru') {
-        resolved.push({ lang: 'ru', text: tok.text });
-      } else if (prevLang === 'en' && nextLang === 'en') {
-        resolved.push({ lang: 'en', text: tok.text });
-      } else {
-        resolved.push({ lang: defaultLang, text: tok.text });
-      }
-      continue;
-    }
-
-    // PUNCT attaches to previous segment if available, else next, else defaultLang
-    resolved.push({
-      lang: prevLang || nextLang || defaultLang,
-      text: tok.text,
-    });
-  }
-
-  return resolved;
-}
-
-function normalizeSegmentText(lang: SpokenLang, text: string): string {
-  const cleaned = text
-    .replace(/[\u200B-\u200F\u202A-\u202E\u2060\uFEFF\u00AD]/g, '')
-    .replace(/\s+([,.!?;:])/g, '$1')
-    .replace(/\s+/g, ' ')
-    .trim();
-
-  if (!cleaned) return '';
-
-  if (lang === 'uz') {
-    // Use official Unicode oʻ / gʻ (\u02BB) and intra-word glottal stop ʼ (\u02BC) for Edge uz-UZ Neural voices
-    return normalizeUzbekTextForTts(cleaned, { forEdgeNeural: true });
-  }
-
-  return cleaned;
+  // f & g. Final broadcast Uzbek normalization (numbers, %, currencies, ordinals, Unicode oʻ/gʻ & ʼ)
+  return normalizeUzbekTextForTts(rebuilt, { forEdgeNeural: true });
 }
 
 /**
- * Splits mixed Uzbek + Russian + English text into consecutive language-tagged segments
- * for native multi-voice code-switching synthesis.
+ * Prepares the full input text for ONE single consistent voice.
+ * Always returns at most 1 unified LanguageSegment (never splits mid-sentence across speakers).
  */
 export function segmentMultilingualText(
   rawText: string,
@@ -632,49 +1133,33 @@ export function segmentMultilingualText(
   const cleanInput = rawText
     .replace(/[\u200B-\u200F\u202A-\u202E\u2060\uFEFF\u00AD]/g, '')
     .replace(/[\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\t\r\n]+/g, ' ')
+    .replace(/\s+/g, ' ')
     .trim();
 
   if (!cleanInput) return [];
 
-  const spans = expandDomainsInText(cleanInput);
-  const tokens: TaggedToken[] = [];
+  const dominantLang = detectDominantLanguage(cleanInput, defaultLang);
 
-  for (const span of spans) {
-    if (span.forcedLang) {
-      tokens.push({ tag: span.forcedLang, text: span.text });
-    } else {
-      tokens.push(...tokenizeUnforcedSpan(span.text));
-    }
+  let finalText: string;
+  if (dominantLang === 'ru') {
+    finalText = expandDomainsSimple(cleanInput, 'ru')
+      .replace(/\s+([,.!?;:])/g, '$1')
+      .replace(/\s+/g, ' ')
+      .trim();
+  } else if (dominantLang === 'en') {
+    finalText = expandDomainsSimple(cleanInput, 'en')
+      .replace(/\s+([,.!?;:])/g, '$1')
+      .replace(/\s+/g, ' ')
+      .trim();
+  } else {
+    finalText = adaptTextForUzbekVoice(cleanInput);
   }
 
-  const tagged = resolveTokenLanguages(tokens, defaultLang);
-
-  // Merge consecutive tokens with the same language
-  const merged: LanguageSegment[] = [];
-  for (const item of tagged) {
-    if (!item.text.trim()) continue;
-    const last = merged[merged.length - 1];
-    if (last && last.lang === item.lang) {
-      last.text = `${last.text} ${item.text}`;
-    } else {
-      merged.push({ lang: item.lang, text: item.text });
-    }
+  if (!finalText || !/[\p{L}\d]/u.test(finalText)) {
+    return [];
   }
 
-  // Normalize each merged segment and drop empty / punctuation-only segments
-  const finalSegments: LanguageSegment[] = [];
-  for (const seg of merged) {
-    const norm = normalizeSegmentText(seg.lang, seg.text);
-    if (!norm || !/[\p{L}\d]/u.test(norm)) continue;
-    const prev = finalSegments[finalSegments.length - 1];
-    if (prev && prev.lang === seg.lang) {
-      prev.text = `${prev.text} ${norm}`.replace(/\s+/g, ' ').trim();
-    } else {
-      finalSegments.push({ lang: seg.lang, text: norm });
-    }
-  }
-
-  return finalSegments;
+  return [{ lang: dominantLang, text: finalText }];
 }
 
 function escapeXmlForSsml(text: string): string {
@@ -684,7 +1169,7 @@ function escapeXmlForSsml(text: string): string {
     .replace(/>/g, '&gt;');
 }
 
-async function synthesizeEdgeSegmentOnce(
+async function synthesizeEdgeOnce(
   text: string,
   voice: string,
   rate: string
@@ -715,7 +1200,7 @@ async function synthesizeEdgeSegmentOnce(
   }
 }
 
-async function synthesizeEdgeSegmentWithRetry(
+async function synthesizeEdgeWithRetry(
   text: string,
   candidateVoices: string[],
   rate: string
@@ -724,7 +1209,7 @@ async function synthesizeEdgeSegmentWithRetry(
   for (let i = 0; i < candidateVoices.length; i++) {
     const voice = candidateVoices[i];
     try {
-      const buffer = await synthesizeEdgeSegmentOnce(text, voice, rate);
+      const buffer = await synthesizeEdgeOnce(text, voice, rate);
       return { buffer, voiceUsed: voice };
     } catch (err) {
       lastErr = err;
@@ -733,25 +1218,9 @@ async function synthesizeEdgeSegmentWithRetry(
       }
     }
   }
-  throw lastErr instanceof Error ? lastErr : new Error(String(lastErr || 'Edge TTS synthesis failed'));
-}
-
-async function mapWithConcurrency<T, R>(
-  items: T[],
-  limit: number,
-  worker: (item: T, index: number) => Promise<R>
-): Promise<R[]> {
-  const results = new Array<R>(items.length);
-  let nextIdx = 0;
-  const runWorker = async () => {
-    while (nextIdx < items.length) {
-      const idx = nextIdx++;
-      results[idx] = await worker(items[idx], idx);
-    }
-  };
-  const poolSize = Math.max(1, Math.min(limit, items.length));
-  await Promise.all(Array.from({ length: poolSize }, () => runWorker()));
-  return results;
+  throw lastErr instanceof Error
+    ? lastErr
+    : new Error(String(lastErr || 'Edge TTS synthesis failed'));
 }
 
 function resolveFfmpegBin(): string {
@@ -791,8 +1260,9 @@ function runFfmpeg(ffmpegBin: string, args: string[]): Promise<void> {
 }
 
 /**
- * Synthesizes multilingual code-switched speech (Uzbek + Russian + English inside one sentence)
- * using gender-matched Microsoft Edge Neural HD voices and FFmpeg seamless breath-padded stitching.
+ * Synthesizes speech in ONE single consistent human voice (never switching speakers mid-sentence),
+ * with broadcast-grade Uzbek phonetic adaptation for mixed Uzbek/English/Russian texts
+ * and single-track FFmpeg loudness mastering.
  */
 export async function synthesizeMultilingualSpeech(params: {
   text: string;
@@ -807,158 +1277,75 @@ export async function synthesizeMultilingualSpeech(params: {
   languagesUsed: SpokenLang[];
 }> {
   const defaultLang: SpokenLang = params.defaultLang || 'uz';
-  const rate = params.rate || '+4%';
+  const rate = params.rate || '+0%';
   const segments = segmentMultilingualText(params.text, defaultLang);
 
   if (segments.length === 0) {
     throw new Error("Matn bo'sh bo'lishi mumkin emas.");
   }
 
-  const voices = VOICE_MAP[params.gender];
-  const fallbackMap = VOICE_FALLBACKS[params.gender];
-  const languagesUsed = Array.from(new Set(segments.map((s) => s.lang)));
-
-  // Coalesce adjacent segments sharing the exact same primary voice (e.g. RU + EN on MultilingualNeural)
-  // so Russian+English phrases flow in one natural breath with fewer WebSocket calls.
-  const synthQueue: Array<{ text: string; candidates: string[] }> = [];
-  for (const seg of segments) {
-    const primary = voices[seg.lang];
-    const prev = synthQueue[synthQueue.length - 1];
-    if (prev && prev.candidates[0] === primary) {
-      prev.text = `${prev.text} ${seg.text}`.replace(/\s+/g, ' ').trim();
-    } else {
-      synthQueue.push({ text: seg.text, candidates: fallbackMap[seg.lang] });
-    }
-  }
-
-  // Synthesize segments with bounded concurrency (max 3 sockets) + per-segment retry/fallback
-  const synthResults = await mapWithConcurrency(synthQueue, 3, (job) =>
-    synthesizeEdgeSegmentWithRetry(job.text, job.candidates, rate)
+  const singleSegment = segments[0];
+  const candidateVoices = VOICE_CANDIDATES[params.gender][singleSegment.lang];
+  const { buffer: rawBuffer, voiceUsed } = await synthesizeEdgeWithRetry(
+    singleSegment.text,
+    candidateVoices,
+    rate
   );
-  const segmentBuffers = synthResults.map((r) => r.buffer);
-  const voicesActuallyUsed = Array.from(new Set(synthResults.map((r) => r.voiceUsed)));
-  const primaryVoice =
-    voicesActuallyUsed.length > 0
-      ? voicesActuallyUsed.join('+')
-      : languagesUsed.map((l) => voices[l]).join('+');
 
   const tmpBaseDir = fs.existsSync(/*turbopackIgnore: true*/ '/tmp') ? '/tmp' : os.tmpdir();
   const jobTag = `iportal-mtts-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-  const tempFiles: string[] = [];
+  const inPath = path.join(/*turbopackIgnore: true*/ tmpBaseDir, `${jobTag}-in.mp3`);
+  const outPath = path.join(/*turbopackIgnore: true*/ tmpBaseDir, `${jobTag}-out.mp3`);
   const ffmpegBin = resolveFfmpegBin();
 
   try {
-    if (segmentBuffers.length === 1) {
-      const inPath = path.join(/*turbopackIgnore: true*/ tmpBaseDir, `${jobTag}-seg-0.mp3`);
-      const outPath = path.join(/*turbopackIgnore: true*/ tmpBaseDir, `${jobTag}-out.mp3`);
-      tempFiles.push(inPath, outPath);
-      fs.writeFileSync(/*turbopackIgnore: true*/ inPath, segmentBuffers[0]);
+    fs.writeFileSync(/*turbopackIgnore: true*/ inPath, rawBuffer);
 
-      try {
-        await runFfmpeg(ffmpegBin, [
-          '-y',
-          '-v',
-          'error',
-          '-i',
-          inPath,
-          '-af',
-          'silenceremove=start_periods=1:start_silence=0.02:start_threshold=-45dB:detection=peak,areverse,silenceremove=start_periods=1:start_silence=0.03:start_threshold=-45dB:detection=peak,areverse,aformat=sample_rates=24000:channel_layouts=mono,loudnorm=I=-16:TP=-1.5:LRA=11',
-          '-ar',
-          '24000',
-          '-ac',
-          '1',
-          '-c:a',
-          'libmp3lame',
-          '-b:a',
-          '128k',
-          outPath,
-        ]);
+    try {
+      await runFfmpeg(ffmpegBin, [
+        '-y',
+        '-v',
+        'error',
+        '-i',
+        inPath,
+        '-af',
+        'silenceremove=start_periods=1:start_silence=0.02:start_threshold=-45dB:detection=peak,areverse,silenceremove=start_periods=1:start_silence=0.03:start_threshold=-45dB:detection=peak,areverse,aformat=sample_rates=24000:channel_layouts=mono,loudnorm=I=-16:TP=-1.5:LRA=11',
+        '-ar',
+        '24000',
+        '-ac',
+        '1',
+        '-c:a',
+        'libmp3lame',
+        '-b:a',
+        '128k',
+        outPath,
+      ]);
 
-        if (fs.existsSync(/*turbopackIgnore: true*/ outPath)) {
-          const mastered = fs.readFileSync(/*turbopackIgnore: true*/ outPath);
-          if (mastered.length > 128) {
-            return {
-              audioBuffer: mastered,
-              contentType: 'audio/mpeg',
-              voice: primaryVoice,
-              segmentsCount: 1,
-              languagesUsed,
-            };
-          }
+      if (fs.existsSync(/*turbopackIgnore: true*/ outPath)) {
+        const mastered = fs.readFileSync(/*turbopackIgnore: true*/ outPath);
+        if (mastered.length > 128) {
+          return {
+            audioBuffer: mastered,
+            contentType: 'audio/mpeg',
+            voice: voiceUsed,
+            segmentsCount: 1,
+            languagesUsed: [singleSegment.lang],
+          };
         }
-      } catch {
-        // Return raw Edge MP3 if FFmpeg is unavailable or fails on tiny clip
       }
-
-      return {
-        audioBuffer: segmentBuffers[0],
-        contentType: 'audio/mpeg',
-        voice: primaryVoice,
-        segmentsCount: 1,
-        languagesUsed,
-      };
-    }
-
-    // 2+ segments: write temp MP3s and stitch seamlessly with FFmpeg
-    const inputArgs: string[] = ['-y', '-v', 'error'];
-    const filterChains: string[] = [];
-    const concatInputs: string[] = [];
-
-    for (let i = 0; i < segmentBuffers.length; i++) {
-      const segPath = path.join(/*turbopackIgnore: true*/ tmpBaseDir, `${jobTag}-seg-${i}.mp3`);
-      tempFiles.push(segPath);
-      fs.writeFileSync(/*turbopackIgnore: true*/ segPath, segmentBuffers[i]);
-      inputArgs.push('-i', segPath);
-
-      const trimAndNorm =
-        'silenceremove=start_periods=1:start_silence=0.02:start_threshold=-45dB:detection=peak,' +
-        'areverse,' +
-        'silenceremove=start_periods=1:start_silence=0.03:start_threshold=-45dB:detection=peak,' +
-        'areverse,' +
-        'aformat=sample_rates=24000:channel_layouts=mono,' +
-        'loudnorm=I=-16:TP=-1.5:LRA=11';
-
-      const padSuffix = i < segmentBuffers.length - 1 ? ',apad=pad_dur=0.035' : '';
-      filterChains.push(`[${i}:a]${trimAndNorm}${padSuffix}[a${i}]`);
-      concatInputs.push(`[a${i}]`);
-    }
-
-    const outPath = path.join(/*turbopackIgnore: true*/ tmpBaseDir, `${jobTag}-stitched.mp3`);
-    tempFiles.push(outPath);
-
-    const filterComplex = `${filterChains.join(';')};${concatInputs.join('')}concat=n=${segmentBuffers.length}:v=0:a=1[outa]`;
-
-    await runFfmpeg(ffmpegBin, [
-      ...inputArgs,
-      '-filter_complex',
-      filterComplex,
-      '-map',
-      '[outa]',
-      '-ar',
-      '24000',
-      '-ac',
-      '1',
-      '-c:a',
-      'libmp3lame',
-      '-b:a',
-      '128k',
-      outPath,
-    ]);
-
-    const stitchedBuffer = fs.readFileSync(/*turbopackIgnore: true*/ outPath);
-    if (!stitchedBuffer || stitchedBuffer.length < 128) {
-      throw new Error('FFmpeg stitched audio output was empty');
+    } catch {
+      // Return raw Edge MP3 if FFmpeg is unavailable or fails
     }
 
     return {
-      audioBuffer: stitchedBuffer,
+      audioBuffer: rawBuffer,
       contentType: 'audio/mpeg',
-      voice: primaryVoice,
-      segmentsCount: segments.length,
-      languagesUsed,
+      voice: voiceUsed,
+      segmentsCount: 1,
+      languagesUsed: [singleSegment.lang],
     };
   } finally {
-    for (const fp of tempFiles) {
+    for (const fp of [inPath, outPath]) {
       try {
         if (fs.existsSync(/*turbopackIgnore: true*/ fp)) {
           fs.unlinkSync(/*turbopackIgnore: true*/ fp);
