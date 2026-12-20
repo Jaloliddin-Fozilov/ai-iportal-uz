@@ -449,19 +449,22 @@ export async function fetchPixabayStockMedia(
       const vidData = (await vidRes.json()) as {
         hits?: Array<{
           videos?: {
-            large?: { url?: string; width?: number; height?: number };
-            medium?: { url?: string; width?: number; height?: number };
-            small?: { url?: string; width?: number; height?: number };
+            large?: { url?: string; thumbnail?: string; width?: number; height?: number };
+            medium?: { url?: string; thumbnail?: string; width?: number; height?: number };
+            small?: { url?: string; thumbnail?: string; width?: number; height?: number };
           };
         }>;
       };
       for (const hit of vidData.hits || []) {
-        const candidate = hit.videos?.medium?.url || hit.videos?.large?.url || hit.videos?.small?.url;
-        if (candidate && candidate.endsWith('.mp4')) {
-          return { videoUrl: candidate };
-        }
-        if (candidate) {
-          return { videoUrl: candidate };
+        const chosen = hit.videos?.medium?.url
+          ? hit.videos.medium
+          : hit.videos?.large?.url
+          ? hit.videos.large
+          : hit.videos?.small;
+        if (chosen?.url) {
+          const thumbUrl = chosen.thumbnail || hit.videos?.large?.thumbnail || hit.videos?.small?.thumbnail;
+          const posterDataUrl = thumbUrl ? await downloadImageAsDataUri(thumbUrl) : null;
+          return { videoUrl: chosen.url, ...(posterDataUrl ? { photoDataUrl: posterDataUrl } : {}) };
         }
       }
     }
@@ -551,7 +554,7 @@ export async function fetchRealMediaForBeat(params: {
 
   const pixabay = await fetchPixabayStockMedia(params.query, orientation);
   if (pixabay?.videoUrl) {
-    return { imageDataUrl: null, videoUrl: pixabay.videoUrl, source: 'pixabay-video' };
+    return { imageDataUrl: pixabay.photoDataUrl || null, videoUrl: pixabay.videoUrl, source: 'pixabay-video' };
   }
 
   const pexels = await fetchPexelsStockMedia(params.query, orientation);

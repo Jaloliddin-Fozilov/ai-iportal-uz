@@ -692,11 +692,23 @@ function renderBeatMarkup(
   `;
 }
 
-export function buildStudioHyperframesHtml(project: StudioProject): string {
+export function buildStudioHyperframesHtml(
+  project: StudioProject,
+  options?: { disableRemoteVideos?: boolean }
+): string {
+  const effectiveProject: StudioProject = options?.disableRemoteVideos
+    ? {
+        ...project,
+        beats: (project.beats || []).map((b) =>
+          b.videoUrl ? { ...b, videoUrl: null } : b
+        ),
+      }
+    : project;
   const dims =
-    project.width && project.height
-      ? { width: project.width, height: project.height }
-      : getDimensionsForAspect(project.aspectRatio || '9:16');
+    effectiveProject.width && effectiveProject.height
+      ? { width: effectiveProject.width, height: effectiveProject.height }
+      : getDimensionsForAspect(effectiveProject.aspectRatio || '9:16');
+  project = effectiveProject;
   const W = Math.max(360, Math.round(dims.width));
   const H = Math.max(360, Math.round(dims.height));
   const isPortrait = H > W;
@@ -2671,7 +2683,7 @@ export async function renderStudioProjectWithHyperFrames(
     const totalDurStr = totalDuration.toFixed(3);
     const fps = RENDER_FPS;
     const totalFrames = Math.max(1, Math.round(durationSec * fps));
-    const html = buildStudioHyperframesHtml(project);
+    const html = buildStudioHyperframesHtml(project, { disableRemoteVideos: true });
 
     const preset =
       project.bgMusicPreset && project.bgMusicPreset !== 'none'
@@ -2686,9 +2698,7 @@ export async function renderStudioProjectWithHyperFrames(
     );
     const hasLocalMusic = fs.existsSync(/*turbopackIgnore: true*/ musicPath);
     const hasVo = tempAudioClips.length > 0;
-    const hasVideoClips = beats.some(
-      (b) => b.archetype === 'video_clip' && Boolean(sanitizeVideoSrc(b.videoUrl))
-    );
+    const hasVideoClips = false;
 
     const rand = Math.random().toString(36).slice(2, 8);
     const outFilePath = path.join(
@@ -2761,7 +2771,7 @@ export async function renderStudioProjectWithHyperFrames(
       let musicInputIdx = -1;
       if (hasLocalMusic) {
         musicInputIdx = nextInputIdx++;
-        ffmpegArgs.push('-stream_loop', '-1', '-i', musicPath);
+        ffmpegArgs.push('-stream_loop', '-1', '-t', totalDurStr, '-i', musicPath);
       }
 
       const usedSfxKinds = Array.from(new Set(scheduledBeatSfx.map((ev) => ev.kind)));

@@ -474,6 +474,7 @@ export async function createStudioProjectFromPrompt(params: {
             if (mediaRes.videoUrl) {
               beatArchetype = 'video_clip';
               videoUrl = mediaRes.videoUrl;
+              if (mediaRes.imageDataUrl) photoDataUrl = mediaRes.imageDataUrl;
               return;
             }
             if (mediaRes.imageDataUrl) {
@@ -528,6 +529,7 @@ export async function createStudioProjectFromPrompt(params: {
               if (mediaRes.videoUrl) {
                 beatArchetype = 'video_clip';
                 videoUrl = mediaRes.videoUrl;
+                if (mediaRes.imageDataUrl) photoDataUrl = mediaRes.imageDataUrl;
                 return;
               }
               if (mediaRes.imageDataUrl) {
@@ -581,6 +583,7 @@ export async function createStudioProjectFromPrompt(params: {
             if (mediaRes.videoUrl) {
               beatArchetype = 'video_clip';
               videoUrl = mediaRes.videoUrl;
+              if (mediaRes.imageDataUrl) photoDataUrl = mediaRes.imageDataUrl;
               return;
             }
             if (mediaRes.imageDataUrl) {
