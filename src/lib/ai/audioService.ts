@@ -400,8 +400,8 @@ export async function generateSpeech(params: {
   }
 
   let edgeVoice = isMale && !isFemale ? 'uz-UZ-SardorNeural' : 'uz-UZ-MadinaNeural';
-  if (isRussian) edgeVoice = isMale && !isFemale ? 'ru-RU-DmitryNeural' : 'ru-RU-SvetlanaNeural';
-  if (isEnglish) edgeVoice = isMale && !isFemale ? 'en-US-AndrewNeural' : 'en-US-JennyNeural';
+  if (isRussian) edgeVoice = isMale && !isFemale ? 'en-US-AndrewMultilingualNeural' : 'en-US-AvaMultilingualNeural';
+  if (isEnglish) edgeVoice = isMale && !isFemale ? 'en-US-AndrewMultilingualNeural' : 'en-US-AvaMultilingualNeural';
 
   try {
     const tts = new MsEdgeTTS();

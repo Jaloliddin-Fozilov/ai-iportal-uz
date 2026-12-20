@@ -15,13 +15,26 @@ export interface LanguageSegment {
 const VOICE_MAP: Record<'male' | 'female', Record<SpokenLang, string>> = {
   male: {
     uz: 'uz-UZ-SardorNeural',
-    ru: 'ru-RU-DmitryNeural',
+    ru: 'en-US-AndrewMultilingualNeural',
     en: 'en-US-AndrewMultilingualNeural',
   },
   female: {
     uz: 'uz-UZ-MadinaNeural',
-    ru: 'ru-RU-SvetlanaNeural',
+    ru: 'en-US-AvaMultilingualNeural',
     en: 'en-US-AvaMultilingualNeural',
+  },
+};
+
+const VOICE_FALLBACKS: Record<'male' | 'female', Record<SpokenLang, string[]>> = {
+  male: {
+    uz: ['uz-UZ-SardorNeural', 'uz-UZ-SardorNeural'],
+    ru: ['en-US-AndrewMultilingualNeural', 'ru-RU-DmitryNeural'],
+    en: ['en-US-AndrewMultilingualNeural', 'en-US-AndrewNeural'],
+  },
+  female: {
+    uz: ['uz-UZ-MadinaNeural', 'uz-UZ-MadinaNeural'],
+    ru: ['en-US-AvaMultilingualNeural', 'ru-RU-SvetlanaNeural'],
+    en: ['en-US-AvaMultilingualNeural', 'en-US-JennyNeural'],
   },
 };
 
@@ -671,14 +684,14 @@ function escapeXmlForSsml(text: string): string {
     .replace(/>/g, '&gt;');
 }
 
-async function synthesizeEdgeSegment(
+async function synthesizeEdgeSegmentOnce(
   text: string,
   voice: string,
   rate: string
 ): Promise<Buffer> {
   const tts = new MsEdgeTTS({
     connectionTimeoutMs: 10000,
-    synthesisTimeoutMs: 30000,
+    synthesisTimeoutMs: 25000,
   });
   try {
     await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3);
@@ -687,15 +700,58 @@ async function synthesizeEdgeSegment(
     const chunks: Buffer[] = [];
     audioStream.on('data', (chunk: Buffer) => chunks.push(chunk));
 
-    return await new Promise<Buffer>((resolve, reject) => {
+    const buf = await new Promise<Buffer>((resolve, reject) => {
       audioStream.on('end', () => resolve(Buffer.concat(chunks)));
       audioStream.on('error', (err: unknown) => reject(err));
     });
+    if (!buf || buf.length < 128) {
+      throw new Error(`Empty audio returned for voice ${voice}`);
+    }
+    return buf;
   } finally {
     try {
       tts.close();
     } catch {}
   }
+}
+
+async function synthesizeEdgeSegmentWithRetry(
+  text: string,
+  candidateVoices: string[],
+  rate: string
+): Promise<{ buffer: Buffer; voiceUsed: string }> {
+  let lastErr: unknown = null;
+  for (let i = 0; i < candidateVoices.length; i++) {
+    const voice = candidateVoices[i];
+    try {
+      const buffer = await synthesizeEdgeSegmentOnce(text, voice, rate);
+      return { buffer, voiceUsed: voice };
+    } catch (err) {
+      lastErr = err;
+      if (i < candidateVoices.length - 1) {
+        await new Promise((r) => setTimeout(r, 220));
+      }
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error(String(lastErr || 'Edge TTS synthesis failed'));
+}
+
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  limit: number,
+  worker: (item: T, index: number) => Promise<R>
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let nextIdx = 0;
+  const runWorker = async () => {
+    while (nextIdx < items.length) {
+      const idx = nextIdx++;
+      results[idx] = await worker(items[idx], idx);
+    }
+  };
+  const poolSize = Math.max(1, Math.min(limit, items.length));
+  await Promise.all(Array.from({ length: poolSize }, () => runWorker()));
+  return results;
 }
 
 function resolveFfmpegBin(): string {
@@ -759,16 +815,32 @@ export async function synthesizeMultilingualSpeech(params: {
   }
 
   const voices = VOICE_MAP[params.gender];
+  const fallbackMap = VOICE_FALLBACKS[params.gender];
   const languagesUsed = Array.from(new Set(segments.map((s) => s.lang)));
-  const primaryVoice =
-    languagesUsed.length === 1
-      ? voices[languagesUsed[0]]
-      : languagesUsed.map((l) => voices[l]).join('+');
 
-  // Synthesize all segments in parallel
-  const segmentBuffers = await Promise.all(
-    segments.map((seg) => synthesizeEdgeSegment(seg.text, voices[seg.lang], rate))
+  // Coalesce adjacent segments sharing the exact same primary voice (e.g. RU + EN on MultilingualNeural)
+  // so Russian+English phrases flow in one natural breath with fewer WebSocket calls.
+  const synthQueue: Array<{ text: string; candidates: string[] }> = [];
+  for (const seg of segments) {
+    const primary = voices[seg.lang];
+    const prev = synthQueue[synthQueue.length - 1];
+    if (prev && prev.candidates[0] === primary) {
+      prev.text = `${prev.text} ${seg.text}`.replace(/\s+/g, ' ').trim();
+    } else {
+      synthQueue.push({ text: seg.text, candidates: fallbackMap[seg.lang] });
+    }
+  }
+
+  // Synthesize segments with bounded concurrency (max 3 sockets) + per-segment retry/fallback
+  const synthResults = await mapWithConcurrency(synthQueue, 3, (job) =>
+    synthesizeEdgeSegmentWithRetry(job.text, job.candidates, rate)
   );
+  const segmentBuffers = synthResults.map((r) => r.buffer);
+  const voicesActuallyUsed = Array.from(new Set(synthResults.map((r) => r.voiceUsed)));
+  const primaryVoice =
+    voicesActuallyUsed.length > 0
+      ? voicesActuallyUsed.join('+')
+      : languagesUsed.map((l) => voices[l]).join('+');
 
   const tmpBaseDir = fs.existsSync(/*turbopackIgnore: true*/ '/tmp') ? '/tmp' : os.tmpdir();
   const jobTag = `iportal-mtts-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
