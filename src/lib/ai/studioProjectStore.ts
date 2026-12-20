@@ -5,11 +5,9 @@ import { analyzeVideoIntentWithAI } from './videoIntentArchitect';
 import { selectVideoSkillsContext } from './videoSkillsLoader';
 import { writeVideoScreenplayWithAI } from './videoScreenwriter';
 import { searchWebForData } from './webSearchService';
-import { pickLottiePresetForBeat } from '../studio/lottiePresets';
 import { fetchAIPhotoDataUri, resolveUserImageDataUri } from './codedVideoService';
 import { fetchIconifySvgDataUri, fetchRealMediaForBeat } from './realMediaFetcher';
-import { buildFallbackTopicSvgLayers, generateBespokeSvgSceneWithAI } from './aiSceneCoder';
-import { crawlUrlsInPrompt } from './siteCrawlerService';
+import { crawlUrlsInPrompt, type CrawledSiteProfile } from './siteCrawlerService';
 import { captureWebsiteShowcase } from './siteCaptureService';
 import { generateSpeech } from './audioService';
 import type { VideoAspectRatio } from './videoService';
@@ -21,6 +19,7 @@ import {
   type StudioAssistantMessage,
   type StudioBeat,
   type StudioBeatArchetype,
+  type StudioBgMusicPreset,
   type StudioCameraMove,
   type StudioImageRole,
   type StudioProject,
@@ -32,7 +31,6 @@ import {
 import {
   getStudioTemplate,
   isValidStudioTemplateId,
-  pickTemplateForPrompt,
   STUDIO_TEMPLATES,
 } from '../studio/templates';
 import {
@@ -173,47 +171,97 @@ export async function synthesizeStudioBeatSpeech(
   }
 }
 
-function pickBeatTemplateOverride(
-  archetype: StudioBeat['archetype'],
-  idx: number,
-  totalBeats: number,
-  projectTemplateId: StudioTemplateId,
-  prompt: string
-): StudioTemplateId | undefined {
-  // Keep Beat 0 (hook) and final Beat (endcard) in the project's primary hero template
-  if (idx === 0 || idx >= totalBeats - 1) return undefined;
-  const lower = (prompt || '').toLowerCase();
-  const isTech = /\b(ai|kod|dastur|app|saas|texnolog|kiber|server|api)\b/i.test(lower);
-  const isHistoryOrTravel = /\b(tarix|yodgorlik|samarqand|buxoro|xiva|sayohat|meros|madaniyat|registon)\b/i.test(lower);
+export type CohesiveVideoFormat = 'cinema-commercial' | 'saas-launch' | 'editorial-reels';
 
-  let chosen: StudioTemplateId | undefined;
-  switch (archetype) {
-    case 'photo_story_card':
-      chosen = isHistoryOrTravel ? 'cinema-3d' : isTech ? 'emerald-tech-explainer' : 'luxury-gold';
-      break;
-    case 'map_route_flow':
-      chosen = 'vox-editorial';
-      break;
-    case 'bento_metrics':
-      chosen = isHistoryOrTravel ? 'vox-editorial' : idx % 2 === 0 ? 'tower-stats-3d' : 'corporate-bento';
-      break;
-    case 'comparison_split':
-      chosen = 'top-ranking-board';
-      break;
-    case 'countdown_hook':
-      chosen = 'crimson-editorial-reels';
-      break;
-    case 'kinetic_quote':
-      chosen = isHistoryOrTravel ? 'luxury-gold' : 'swiss-brutalist';
-      break;
-    case 'isometric_stack':
-    case 'timeline_steps':
-      chosen = isTech ? 'emerald-tech-explainer' : 'anthropic-saas-motion';
-      break;
-    default:
-      chosen = undefined;
+export function resolveCohesiveFormat(
+  prompt: string,
+  primarySite: CrawledSiteProfile | null
+): CohesiveVideoFormat {
+  const combined = `${prompt || ''} ${primarySite?.title || ''} ${primarySite?.description || ''}`;
+  const isFoodTravelHistoryClothing =
+    /\b(non|patir|patirchi|tandir|osh|oshxona|choyxona|taom|restoran|kafe|cafe|bakery|bread|pishiriq|ovqat|shirinlik|tort|samarqand|buxoro|xiva|sayohat|turizm|travel|tarix|yodgorlik|kiyim|moda|fashion|clothing|libos|mehmonxona|hotel)\b/i.test(
+      combined
+    );
+  const isSaasOrTech =
+    /\b(saas|app|ilova|dastur|software|code|kod|api|ai\b|sun['ʻ‘’]?iy|texnolog|tech|startup|crm|erp|dashboard|platforma|server|cloud|mobil\s*qurilma|dasturlash|cyber|kiber)\b/i.test(
+      combined
+    );
+
+  if (isSaasOrTech && !isFoodTravelHistoryClothing) {
+    return 'saas-launch';
   }
-  return chosen && chosen !== projectTemplateId ? chosen : undefined;
+
+  const isEditorial =
+    /\b(top\s*\d|reyting|fakt|statistika|taqqos|vs\b|nega|qanday|yangilik|xabar|maslahat|qoida|sirlar)\b/i.test(
+      combined
+    );
+  const asksCommercial = /\breklama\b/i.test(combined);
+  if (isEditorial && !asksCommercial) {
+    return 'editorial-reels';
+  }
+
+  return 'cinema-commercial';
+}
+
+function resolveCohesiveTemplateForFormat(
+  format: CohesiveVideoFormat,
+  combinedText: string,
+  aspect: VideoAspectRatio
+) {
+  if (format === 'saas-launch') {
+    if (/\b(ai\b|sun['ʻ‘’]?iy|code|kod|api|terminal|cloud|server|dasturlash|cyber|kiber)\b/i.test(combinedText)) {
+      return getStudioTemplate('emerald-tech-explainer');
+    }
+    return getStudioTemplate('apple-keynote');
+  }
+  if (format === 'editorial-reels') {
+    if (
+      aspect === '9:16' ||
+      /\b(top\s*\d|reyting|yangilik|xabar|sirlar|reels|tiktok|shorts)\b/i.test(combinedText)
+    ) {
+      return getStudioTemplate('crimson-editorial-reels');
+    }
+    return getStudioTemplate('vox-editorial');
+  }
+  // 'cinema-commercial'
+  if (
+    /\b(luxury|hasamat|premium|oltin|gold|watch|soat|restoran|restaurant|hotel|mehmonxona|jewelry|zargar)\b/i.test(
+      combinedText
+    )
+  ) {
+    return getStudioTemplate('luxury-gold');
+  }
+  if (
+    /\b(nature|tabiat|eco|eko|organic|organik|sayohat|travel|tour|turizm|tog['ʻ‘’]?|mountain|garden|bog['ʻ‘’]?)\b/i.test(
+      combinedText
+    )
+  ) {
+    return getStudioTemplate('nature-organic');
+  }
+  return getStudioTemplate('cinema-3d');
+}
+
+function resolveBgMusicPresetForFormat(
+  format: CohesiveVideoFormat,
+  combinedText: string
+): StudioBgMusicPreset {
+  if (format === 'saas-launch') return 'corporate-tech';
+  if (format === 'editorial-reels') return 'energetic-beat';
+  if (
+    /\b(tarix|yodgorlik|samarqand|buxoro|xiva|epic|buyuk|meros|registon|kino|film)\b/i.test(
+      combinedText
+    )
+  ) {
+    return 'epic-cinema';
+  }
+  if (
+    /\b(non|patir|patirchi|tandir|osh|taom|restoran|kafe|bakery|bread|sayohat|travel|tabiat|nature|qahva|coffee|oilaviy|dasturxon|issiq|mehr)\b/i.test(
+      combinedText
+    )
+  ) {
+    return 'warm-acoustic';
+  }
+  return 'ambient-modern';
 }
 
 export async function createStudioProjectFromPrompt(params: {
@@ -323,12 +371,12 @@ export async function createStudioProjectFromPrompt(params: {
   const dims = getDimensionsForAspect(resolvedAspect);
   const targetSec = Math.min(Math.max(durationSec || intent.durationSec || 16, 10), 45);
   const skillsSummary = selectVideoSkillsContext(intent);
+  const combinedFormatText = `${prompt} ${primarySite?.title || ''} ${primarySite?.description || ''}`.trim();
+  const cohesiveFormat = resolveCohesiveFormat(prompt, primarySite);
   const resolvedTemplate = isValidStudioTemplateId(templateId)
     ? getStudioTemplate(templateId)
-    : pickTemplateForPrompt(
-        `${prompt} ${primarySite?.title || ''} ${primarySite?.description || ''}`.trim(),
-        resolvedAspect
-      );
+    : resolveCohesiveTemplateForFormat(cohesiveFormat, combinedFormatText, resolvedAspect);
+  const resolvedBgMusicPreset = resolveBgMusicPresetForFormat(cohesiveFormat, combinedFormatText);
   const activePalette = resolvedTemplate.palette || (STUDIO_THEME_PRESETS[intent.themeId] || STUDIO_THEME_PRESETS['ocean-deep']).palette;
 
   const [screenplay, siteCapture] = await Promise.all([
@@ -343,7 +391,9 @@ export async function createStudioProjectFromPrompt(params: {
       siteContext,
       webContext: webBundle?.contextBlock,
     }),
-    primarySite ? captureWebsiteShowcase(primarySite.url).catch(() => null) : Promise.resolve(null),
+    primarySite && cohesiveFormat === 'saas-launch'
+      ? captureWebsiteShowcase(primarySite.url).catch(() => null)
+      : Promise.resolve(null),
   ]);
 
   // Default Uzbek Reels to punchy male Gapiring voice unless screenplay explicitly asked otherwise
@@ -374,11 +424,13 @@ export async function createStudioProjectFromPrompt(params: {
     screenplay.beats.map(async (sb, idx): Promise<StudioBeat> => {
       let beatArchetype: StudioBeatArchetype = sb.archetype;
       const customImage: string | null = userImageSlotMap.get(idx) || null;
-      const isOutro = beatArchetype === 'brand_logo_outro' || sb.role === 'endcard';
+      const isOutro =
+        idx === screenplay.beats.length - 1 ||
+        beatArchetype === 'brand_logo_outro' ||
+        sb.role === 'endcard';
 
       let photoDataUrl: string | null = null;
       let videoUrl: string | null = null;
-      let svgLayers: string[] | undefined;
       let iconDataUrl: string | null = null;
       let mediaSource: string | undefined;
       let siteUrl: string | undefined;
@@ -394,15 +446,6 @@ export async function createStudioProjectFromPrompt(params: {
       const fallbackPhotoPrompt =
         sb.photoPrompt || `${intent.visualDirection}, ${sb.headline}, cinematic photography`;
 
-      const isStructuredArchetype =
-        sb.archetype === 'bento_metrics' ||
-        sb.archetype === 'comparison_split' ||
-        sb.archetype === 'map_route_flow' ||
-        sb.archetype === 'timeline_steps' ||
-        sb.archetype === 'isometric_stack' ||
-        sb.archetype === 'countdown_hook' ||
-        sb.archetype === 'kinetic_quote';
-
       const visualPromise = (async () => {
         if (customImage) {
           beatArchetype = 'photo_story_card';
@@ -411,41 +454,12 @@ export async function createStudioProjectFromPrompt(params: {
           return;
         }
 
-        const hasSiteCapture = Boolean(
-          siteCapture && (siteCapture.desktopFullDataUrl || siteCapture.mobileFullDataUrl)
-        );
-        if (hasSiteCapture && siteCapture) {
-          if (idx === 0 && !isOutro) {
-            beatArchetype = 'website_showcase';
-            siteUrl = siteCapture.url;
-            siteScreenshotDataUrl = siteCapture.desktopHeroDataUrl;
-            siteMobileScreenshotDataUrl = siteCapture.mobileFullDataUrl;
-            mediaSource = 'site-capture';
-            return;
-          }
-          if (
-            idx === 2 &&
-            screenplay.beats.length >= 4 &&
-            !isOutro &&
-            beatArchetype !== 'comparison_split'
-          ) {
-            beatArchetype = 'website_showcase';
-            siteUrl = siteCapture.url;
-            siteScreenshotDataUrl = siteCapture.desktopFullDataUrl;
-            siteMobileScreenshotDataUrl = siteCapture.mobileFullDataUrl;
-            mediaSource = 'site-capture';
-            return;
-          }
+        if (isOutro) {
+          beatArchetype = 'brand_logo_outro';
+          return;
         }
 
-        if (resolvedVisualMode === 'cinema-media') {
-          if (beatArchetype === 'brand_logo_outro' && hasBrandLogo) return;
-          if (idx === 0 && primarySite?.heroImageDataUrl) {
-            beatArchetype = 'photo_story_card';
-            photoDataUrl = primarySite.heroImageDataUrl;
-            mediaSource = 'website-og';
-            return;
-          }
+        if (cohesiveFormat === 'cinema-commercial') {
           const mediaRes = await fetchRealMediaForBeat({
             query: englishMediaQuery,
             fallbackPrompt: fallbackPhotoPrompt,
@@ -460,58 +474,47 @@ export async function createStudioProjectFromPrompt(params: {
             if (mediaRes.videoUrl) {
               beatArchetype = 'video_clip';
               videoUrl = mediaRes.videoUrl;
-            } else if (mediaRes.imageDataUrl) {
+              return;
+            }
+            if (mediaRes.imageDataUrl) {
+              beatArchetype = 'photo_story_card';
               photoDataUrl = mediaRes.imageDataUrl;
-              if (sb.archetype === 'hero_3d_title' || sb.archetype === 'photo_story_card') {
-                beatArchetype = 'photo_story_card';
-              }
+              return;
             }
           }
-          return;
-        }
 
-        if (resolvedVisualMode === 'motion-svg') {
-          if (!isOutro) {
-            if (idx <= 1) {
-              const svgRes = await generateBespokeSvgSceneWithAI({
-                prompt,
-                beatTitle: sb.headline,
-                beatSubline: sb.subline,
-                beatRole: sb.role,
-                beatArchetype,
-                palette: activePalette,
-                webContext: siteContext || webBundle?.contextBlock,
-              }).catch(() => null);
-              if (svgRes && svgRes.layers.length > 0) {
-                svgLayers = svgRes.layers;
-                mediaSource = svgRes.source;
-              }
-            } else {
-              svgLayers = buildFallbackTopicSvgLayers({
-                topic: `${prompt} ${englishMediaQuery}`,
-                accent: activePalette.accent,
-                accentSoft: activePalette.accentSoft,
-                ink: activePalette.ink,
-              });
-              mediaSource = 'fallback-svg';
-            }
-          } else if (!hasBrandLogo) {
-            iconDataUrl = await fetchIconifySvgDataUri(
-              englishMediaQuery || intent.brandName || prompt,
-              activePalette.accent
-            ).catch(() => null);
-          }
-          return;
-        }
-
-        // Default 'hybrid' visual mode: real media / OG hero on Beat 0, max 1 AI SVG call on Beat 1,
-        // real media on even/photo middle beats, fast Iconify + fallback SVG on odd middle beats (Groq TPM safe)
-        if (idx === 0 && !isOutro) {
-          if (primarySite?.heroImageDataUrl) {
+          if (idx === 0 && primarySite?.heroImageDataUrl) {
             beatArchetype = 'photo_story_card';
             photoDataUrl = primarySite.heroImageDataUrl;
             mediaSource = 'website-og';
-          } else {
+            return;
+          }
+
+          beatArchetype = 'photo_story_card';
+          return;
+        }
+
+        if (cohesiveFormat === 'saas-launch') {
+          const hasSiteCapture = Boolean(
+            siteCapture && (siteCapture.desktopFullDataUrl || siteCapture.mobileFullDataUrl)
+          );
+          if (hasSiteCapture && siteCapture && (idx === 0 || (idx === 2 && screenplay.beats.length >= 4))) {
+            beatArchetype = 'website_showcase';
+            siteUrl = siteCapture.url;
+            siteScreenshotDataUrl =
+              idx === 0 ? siteCapture.desktopHeroDataUrl : siteCapture.desktopFullDataUrl;
+            siteMobileScreenshotDataUrl = siteCapture.mobileFullDataUrl;
+            mediaSource = 'site-capture';
+            return;
+          }
+
+          if (idx === 0 || (idx === 2 && screenplay.beats.length >= 4)) {
+            if (idx === 0 && primarySite?.heroImageDataUrl) {
+              beatArchetype = 'photo_story_card';
+              photoDataUrl = primarySite.heroImageDataUrl;
+              mediaSource = 'website-og';
+              return;
+            }
             const mediaRes = await fetchRealMediaForBeat({
               query: englishMediaQuery,
               fallbackPrompt: fallbackPhotoPrompt,
@@ -520,43 +523,50 @@ export async function createStudioProjectFromPrompt(params: {
               seed: 4100 + idx * 91,
               preferRealPhoto: true,
             }).catch(() => null);
-
             if (mediaRes) {
               if (mediaRes.source !== 'none') mediaSource = mediaRes.source;
-              if (mediaRes.videoUrl && !isStructuredArchetype) {
+              if (mediaRes.videoUrl) {
                 beatArchetype = 'video_clip';
                 videoUrl = mediaRes.videoUrl;
-              } else if (mediaRes.imageDataUrl) {
+                return;
+              }
+              if (mediaRes.imageDataUrl) {
+                beatArchetype = 'photo_story_card';
                 photoDataUrl = mediaRes.imageDataUrl;
+                return;
               }
             }
+            beatArchetype = 'photo_story_card';
+            return;
           }
-        } else if (idx === 1 && !isOutro && beatArchetype !== 'photo_story_card') {
-          const [svgRes, iconRes] = await Promise.all([
-            generateBespokeSvgSceneWithAI({
-              prompt,
-              beatTitle: sb.headline,
-              beatSubline: sb.subline,
-              beatRole: sb.role,
-              beatArchetype,
-              palette: activePalette,
-              webContext: siteContext || webBundle?.contextBlock,
-            }).catch(() => null),
-            fetchIconifySvgDataUri(englishMediaQuery, activePalette.accent).catch(() => null),
-          ]);
-          if (svgRes && svgRes.layers.length > 0) {
-            svgLayers = svgRes.layers;
-            mediaSource = svgRes.source;
+
+          // Middle story beats (Beat 1, Beat 3, etc.): clean minimal bento_metrics / timeline_steps / comparison_split + crisp Iconify icon
+          if (
+            beatArchetype !== 'bento_metrics' &&
+            beatArchetype !== 'timeline_steps' &&
+            beatArchetype !== 'comparison_split'
+          ) {
+            if (sb.comparison) {
+              beatArchetype = 'comparison_split';
+            } else if (sb.steps && sb.steps.length > 0) {
+              beatArchetype = 'timeline_steps';
+            } else if (sb.metrics && sb.metrics.length > 0) {
+              beatArchetype = 'bento_metrics';
+            } else {
+              beatArchetype = 'kinetic_quote';
+            }
           }
-          if (iconRes) {
-            iconDataUrl = iconRes;
-          }
-        } else if (
-          idx > 0 &&
-          idx < screenplay.beats.length - 1 &&
-          !isOutro &&
-          (beatArchetype === 'photo_story_card' || idx % 2 === 0)
-        ) {
+
+          iconDataUrl = await fetchIconifySvgDataUri(
+            englishMediaQuery,
+            activePalette.accent
+          ).catch(() => null);
+          return;
+        }
+
+        // 'editorial-reels' format: Beat 0 & even story beats -> full-bleed real photo/video;
+        // odd story beats -> clean editorial structured beat with soft high-res photo backdrop
+        if (idx === 0 || idx % 2 === 0) {
           const mediaRes = await fetchRealMediaForBeat({
             query: englishMediaQuery,
             fallbackPrompt: fallbackPhotoPrompt,
@@ -568,36 +578,60 @@ export async function createStudioProjectFromPrompt(params: {
 
           if (mediaRes) {
             if (mediaRes.source !== 'none') mediaSource = mediaRes.source;
-            const allowVideoClip =
-              !isStructuredArchetype &&
-              (idx === 2 || sb.archetype === 'photo_story_card');
-            if (mediaRes.videoUrl && allowVideoClip) {
+            if (mediaRes.videoUrl) {
               beatArchetype = 'video_clip';
               videoUrl = mediaRes.videoUrl;
-            } else if (mediaRes.imageDataUrl) {
+              return;
+            }
+            if (mediaRes.imageDataUrl) {
+              beatArchetype = 'photo_story_card';
               photoDataUrl = mediaRes.imageDataUrl;
+              return;
             }
           }
-        } else if (idx > 1 && idx % 2 === 1 && !isOutro && beatArchetype !== 'photo_story_card') {
-          const iconRes = await fetchIconifySvgDataUri(
-            englishMediaQuery,
-            activePalette.accent
-          ).catch(() => null);
-          svgLayers = buildFallbackTopicSvgLayers({
-            topic: `${prompt} ${englishMediaQuery}`,
-            accent: activePalette.accent,
-            accentSoft: activePalette.accentSoft,
-            ink: activePalette.ink,
-          });
-          mediaSource = 'fallback-svg';
-          if (iconRes) {
-            iconDataUrl = iconRes;
+
+          if (idx === 0 && primarySite?.heroImageDataUrl) {
+            beatArchetype = 'photo_story_card';
+            photoDataUrl = primarySite.heroImageDataUrl;
+            mediaSource = 'website-og';
+            return;
           }
-        } else if (isOutro && !hasBrandLogo) {
-          iconDataUrl = await fetchIconifySvgDataUri(
-            englishMediaQuery || intent.brandName || prompt,
-            activePalette.accent
-          ).catch(() => null);
+
+          beatArchetype = 'photo_story_card';
+          return;
+        }
+
+        // Odd story beats in 'editorial-reels'
+        if (
+          beatArchetype !== 'bento_metrics' &&
+          beatArchetype !== 'comparison_split' &&
+          beatArchetype !== 'map_route_flow' &&
+          beatArchetype !== 'kinetic_quote'
+        ) {
+          if (sb.metrics && sb.metrics.length > 0) {
+            beatArchetype = 'bento_metrics';
+          } else if (sb.comparison) {
+            beatArchetype = 'comparison_split';
+          } else if (sb.stops && sb.stops.length > 0) {
+            beatArchetype = 'map_route_flow';
+          } else {
+            beatArchetype = 'kinetic_quote';
+          }
+        }
+
+        const mediaRes = await fetchRealMediaForBeat({
+          query: englishMediaQuery,
+          fallbackPrompt: fallbackPhotoPrompt,
+          width: dims.width,
+          height: dims.height,
+          seed: 4100 + idx * 91,
+          preferRealPhoto: true,
+        }).catch(() => null);
+        if (mediaRes) {
+          if (mediaRes.source !== 'none') mediaSource = mediaRes.source;
+          if (mediaRes.imageDataUrl) {
+            photoDataUrl = mediaRes.imageDataUrl;
+          }
         }
       })();
 
@@ -608,25 +642,10 @@ export async function createStudioProjectFromPrompt(params: {
           : Promise.resolve(null),
       ]);
 
-      const beatTemplateOverride = pickBeatTemplateOverride(
-        beatArchetype,
-        idx,
-        screenplay.beats.length,
-        resolvedTemplate.id,
-        prompt
-      );
-      const lottiePreset =
-        beatArchetype !== 'photo_story_card'
-          ? pickLottiePresetForBeat(prompt, `${sb.kicker} ${sb.headline}`, idx)
-          : undefined;
-      const lottieUrl = lottiePreset ? `/lottie/${lottiePreset}.json` : undefined;
-
       return {
         id: sb.id || `beat-${idx}`,
         role: sb.role,
         archetype: beatArchetype,
-        ...(beatTemplateOverride ? { templateId: beatTemplateOverride } : {}),
-        ...(lottiePreset ? { lottiePreset, lottieUrl } : {}),
         cameraMove: sb.cameraMove || 'push-in',
         durationSec: ttsRes ? Math.max(sb.durationSec, ttsRes.audioDurationSec) : sb.durationSec,
         transition: sb.transition,
@@ -638,7 +657,6 @@ export async function createStudioProjectFromPrompt(params: {
         photoPrompt: sb.photoPrompt,
         imageDataUrl: photoDataUrl,
         videoUrl,
-        ...(svgLayers ? { svgLayers } : {}),
         ...(iconDataUrl ? { iconDataUrl } : {}),
         ...(mediaSource ? { mediaSource } : {}),
         ...(siteUrl ? { siteUrl } : {}),
@@ -693,7 +711,7 @@ export async function createStudioProjectFromPrompt(params: {
     themeId: resolvedTemplate.themeId,
     palette: resolvedTemplate.palette,
     userLogoDataUrl: effectiveLogoDataUrl,
-    bgMusicPreset: existing?.bgMusicPreset || resolvedTemplate.bgMusicPreset,
+    bgMusicPreset: existing?.bgMusicPreset || resolvedBgMusicPreset,
     bgMusicVolume: existing?.bgMusicVolume ?? 0.16,
     captionsEnabled: existing?.captionsEnabled ?? true,
     captionStyle: existing?.captionStyle || resolvedTemplate.captionStyle,

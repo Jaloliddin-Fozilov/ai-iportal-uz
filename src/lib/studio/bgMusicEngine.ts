@@ -2,6 +2,50 @@
 
 import type { StudioBgMusicPreset } from './types';
 
+const decodedMusicCache = new Map<string, AudioBuffer>();
+const pendingMusicLoads = new Map<string, Promise<AudioBuffer | null>>();
+
+export function getStudioMusicFileUrl(preset: StudioBgMusicPreset): string | null {
+  return preset === 'none' ? null : `/audio/music/${preset}.mp3`;
+}
+
+async function tryFetchStudioMusicBuffer(
+  preset: Exclude<StudioBgMusicPreset, 'none'>,
+  sampleRate: number
+): Promise<AudioBuffer | null> {
+  const cacheKey = `${preset}:${sampleRate}`;
+  const cached = decodedMusicCache.get(cacheKey);
+  if (cached) return cached;
+
+  const existing = pendingMusicLoads.get(cacheKey);
+  if (existing) return existing;
+
+  const url = getStudioMusicFileUrl(preset);
+  if (!url || typeof fetch === 'undefined' || typeof OfflineAudioContext === 'undefined') {
+    return null;
+  }
+
+  const loadPromise = (async (): Promise<AudioBuffer | null> => {
+    try {
+      const resp = await fetch(url);
+      if (!resp.ok) return null;
+      const arr = await resp.arrayBuffer();
+      const decodeCtx = new OfflineAudioContext(2, sampleRate, sampleRate);
+      const decoded = await decodeCtx.decodeAudioData(arr);
+      if (!decoded || decoded.duration <= 0.5) return null;
+      decodedMusicCache.set(cacheKey, decoded);
+      return decoded;
+    } catch {
+      return null;
+    } finally {
+      pendingMusicLoads.delete(cacheKey);
+    }
+  })();
+
+  pendingMusicLoads.set(cacheKey, loadPromise);
+  return loadPromise;
+}
+
 interface GrooveSpec {
   bpm: number;
   chords: number[][];
@@ -181,6 +225,9 @@ export async function renderStudioMusicLoopBuffer(
   preset: Exclude<StudioBgMusicPreset, 'none'>,
   sampleRate = 48000
 ): Promise<AudioBuffer> {
+  const realBuffer = await tryFetchStudioMusicBuffer(preset, sampleRate);
+  if (realBuffer) return realBuffer;
+
   const spec = PRESET_SPECS[preset] || PRESET_SPECS['ambient-modern'];
   const beatDur = 60 / spec.bpm;
   const barDur = beatDur * 4;

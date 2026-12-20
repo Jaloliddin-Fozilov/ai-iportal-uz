@@ -2,7 +2,7 @@
 
 import type { StudioBgMusicPreset, StudioProject } from './types';
 import { renderStudioMusicLoopBuffer } from './bgMusicEngine';
-import { scheduleBeatTransitionSfx, scheduleHookImpactSfx } from './sfxEngine';
+import { preloadStudioSfx, scheduleBeatTransitionSfx, scheduleHookImpactSfx } from './sfxEngine';
 
 /**
  * Live Web Audio preview engine for Video Studio:
@@ -35,6 +35,7 @@ export class StudioAudioPreviewEngine {
     if (this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
     }
+    void preloadStudioSfx(this.ctx);
     return this.ctx;
   }
 

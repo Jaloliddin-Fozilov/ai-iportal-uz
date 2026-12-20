@@ -1,6 +1,91 @@
 import type { StudioTransition } from './types';
 
+type StudioSfxName = 'whoosh' | 'impact' | 'chime' | 'pop' | 'riser';
+const SFX_NAMES: readonly StudioSfxName[] = ['whoosh', 'impact', 'chime', 'pop', 'riser'];
+
 const noiseBufferCache = new Map<number, AudioBuffer>();
+const sfxBufferCache = new Map<string, AudioBuffer>();
+const sfxRawCache = new Map<StudioSfxName, ArrayBuffer>();
+const sfxPreloadInFlight = new Map<number, Promise<void>>();
+
+function transitionToSfxName(transition: StudioTransition): StudioSfxName {
+  if (transition === 'whip') return 'whoosh';
+  if (transition === 'iris') return 'chime';
+  if (transition === 'blur-swap') return 'pop';
+  return 'impact';
+}
+
+async function fetchSfxBytes(name: StudioSfxName): Promise<ArrayBuffer | null> {
+  const cached = sfxRawCache.get(name);
+  if (cached) return cached;
+  if (typeof fetch === 'undefined') return null;
+  try {
+    const resp = await fetch(`/audio/sfx/${name}.mp3`);
+    if (!resp.ok) return null;
+    const arr = await resp.arrayBuffer();
+    if (arr.byteLength < 100) return null;
+    sfxRawCache.set(name, arr);
+    return arr;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Fetches and decodes all Studio MP3 sound effects in parallel, caching them per sampleRate.
+ */
+export async function preloadStudioSfx(ctx: BaseAudioContext): Promise<void> {
+  const rate = ctx.sampleRate || 44100;
+  if (SFX_NAMES.every((name) => sfxBufferCache.has(`${rate}:${name}`))) return;
+
+  const existing = sfxPreloadInFlight.get(rate);
+  if (existing) return existing;
+
+  const task = Promise.all(
+    SFX_NAMES.map(async (name) => {
+      const cacheKey = `${rate}:${name}`;
+      if (sfxBufferCache.has(cacheKey)) return;
+      try {
+        const bytes = await fetchSfxBytes(name);
+        if (!bytes) return;
+        const decoded = await ctx.decodeAudioData(bytes.slice(0));
+        if (decoded && decoded.duration > 0) {
+          sfxBufferCache.set(cacheKey, decoded);
+        }
+      } catch {
+        // Fall back silently to subtle Web Audio synth SFX
+      }
+    })
+  )
+    .then(() => undefined)
+    .finally(() => {
+      sfxPreloadInFlight.delete(rate);
+    });
+
+  sfxPreloadInFlight.set(rate, task);
+  return task;
+}
+
+function playCachedSfx(
+  ctx: BaseAudioContext,
+  destination: AudioNode,
+  name: StudioSfxName,
+  atTime: number,
+  volume: number
+): boolean {
+  const rate = ctx.sampleRate || 44100;
+  const buf = sfxBufferCache.get(`${rate}:${name}`);
+  if (!buf) return false;
+
+  const src = ctx.createBufferSource();
+  src.buffer = buf;
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(volume, atTime);
+  src.connect(gain);
+  gain.connect(destination);
+  src.start(atTime);
+  return true;
+}
 
 function getNoiseBuffer(ctx: BaseAudioContext): AudioBuffer {
   const rate = ctx.sampleRate || 44100;
@@ -33,6 +118,10 @@ export function scheduleBeatTransitionSfx(
 ): void {
   const t0 = Math.max(0, atTime);
   const vol = Math.max(0.02, Math.min(0.45, volume));
+
+  if (playCachedSfx(ctx, destination, transitionToSfxName(transition), t0, vol)) {
+    return;
+  }
 
   if (transition === 'whip') {
     const src = ctx.createBufferSource();
@@ -124,6 +213,10 @@ export function scheduleHookImpactSfx(
 ): void {
   const t0 = Math.max(0, atTime);
   const vol = Math.max(0.02, Math.min(0.4, volume));
+
+  if (playCachedSfx(ctx, destination, 'impact', t0, vol)) {
+    return;
+  }
 
   const sub = ctx.createOscillator();
   sub.type = 'sine';

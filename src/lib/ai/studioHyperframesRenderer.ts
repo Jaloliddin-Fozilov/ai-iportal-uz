@@ -127,6 +127,18 @@ function sanitizeImageSrc(src: string | null | undefined): string {
   return '';
 }
 
+function sanitizeVideoSrc(src: string | null | undefined): string {
+  const s = String(src || '').trim();
+  if (!s) return '';
+  if (
+    /^https?:\/\//i.test(s) ||
+    /^data:video\/(?:mp4|webm|ogg);base64,/i.test(s)
+  ) {
+    return s;
+  }
+  return '';
+}
+
 function splitWordsMarkup(text: string): string {
   const words = String(text || '')
     .trim()
@@ -266,15 +278,23 @@ function renderBeatMarkup(
   }
 
   if (arch === 'photo_story_card' || arch === 'video_clip') {
+    const videoSrc = arch === 'video_clip' ? sanitizeVideoSrc(beat.videoUrl) : '';
     const bgSrc = sanitizeImageSrc(beat.imageDataUrl);
     const svgLayers = renderSvgLayersMarkup(beat);
+    const hideSublineForCaptions = project.captionsEnabled !== false;
     return `
       <div class="hf-beat-inner hf-arch-photo">
         <div class="hf-photo-wrap">
+          <div class="hf-video-only-mesh"></div>
           ${
             bgSrc
               ? `<img class="hf-bg-photo" src="${escHtml(bgSrc)}" alt="" decoding="sync" />`
-              : `<div class="hf-video-only-mesh"></div>`
+              : ''
+          }
+          ${
+            videoSrc
+              ? `<video class="hf-bg-video" src="${escHtml(videoSrc)}" data-beat-idx="${idx}" playsinline preload="auto" muted onerror="this.style.display='none'"></video>`
+              : ''
           }
           ${svgLayers ? `<div class="hf-svg-layers-wrap">${svgLayers}</div>` : ''}
           <div class="hf-photo-scrim"></div>
@@ -282,7 +302,7 @@ function renderBeatMarkup(
         <div class="hf-photo-content">
           ${kickerHtml}
           ${headlineHtml}
-          ${sublineHtml}
+          ${hideSublineForCaptions ? '' : sublineHtml}
         </div>
       </div>
     `;
@@ -598,6 +618,30 @@ function renderBeatMarkup(
   const hasSvgLayers = Array.isArray(beat.svgLayers) && beat.svgLayers.length > 0;
   const isOutro = arch === 'brand_logo_outro';
 
+  if (isOutro && !userLogo) {
+    const ctaText = beat.subline || beat.kicker || project.title || 'Batafsil';
+    const kickerText =
+      beat.kicker && beat.kicker.trim() && beat.kicker.trim() !== ctaText.trim()
+        ? beat.kicker.trim()
+        : '';
+    const wordmarkText = beat.headline || project.title || 'Iportal Studio';
+    return `
+      <div class="hf-beat-inner hf-arch-hero hf-is-outro hf-outro-typographic">
+        ${beat.imageDataUrl ? renderStructuredBackdrop(beat) : ''}
+        <div class="hf-center-stack hf-outro-lockup">
+          <div class="hf-outro-hairline"></div>
+          ${kickerText ? `<div class="hf-outro-kicker">${escHtml(kickerText)}</div>` : ''}
+          <h2 class="hf-headline hf-outro-wordmark">${splitWordsMarkup(wordmarkText)}</h2>
+          ${
+            ctaText
+              ? `<div class="hf-cta-pill hf-outro-cta"><span>${escHtml(ctaText)}</span><span class="hf-cta-arrow">→</span></div>`
+              : ''
+          }
+        </div>
+      </div>
+    `;
+  }
+
   let heroVisualHtml = '';
   if (userLogo) {
     heroVisualHtml = `
@@ -627,7 +671,7 @@ function renderBeatMarkup(
   }
 
   const ctaText = isOutro
-    ? beat.kicker || project.title || 'Batafsil'
+    ? beat.subline || beat.kicker || project.title || 'Batafsil'
     : beat.kicker || '';
 
   return `
@@ -1353,7 +1397,10 @@ export function buildStudioHyperframesHtml(project: StudioProject): string {
       overflow: hidden;
       z-index: 1;
     }
-    .hf-bg-photo {
+    .hf-bg-photo,
+    .hf-bg-video {
+      position: absolute;
+      inset: 0;
       width: 100%;
       height: 100%;
       object-fit: cover;
@@ -1361,6 +1408,8 @@ export function buildStudioHyperframesHtml(project: StudioProject): string {
       transform: scale(1.06);
     }
     .hf-video-only-mesh {
+      position: absolute;
+      inset: 0;
       width: 100%;
       height: 100%;
       background:
@@ -1371,12 +1420,14 @@ export function buildStudioHyperframesHtml(project: StudioProject): string {
     .hf-photo-scrim {
       position: absolute;
       inset: 0;
-      background: linear-gradient(
-        180deg,
-        rgba(4, 7, 15, 0.25) 0%,
-        rgba(4, 7, 15, 0.35) 45%,
-        rgba(4, 7, 15, 0.88) 100%
-      );
+      background:
+        radial-gradient(circle at 50% 45%, transparent 38%, rgba(4, 7, 15, 0.42) 100%),
+        linear-gradient(
+          180deg,
+          rgba(4, 7, 15, 0.14) 0%,
+          rgba(4, 7, 15, 0.40) 48%,
+          rgba(4, 7, 15, 0.90) 100%
+        );
       z-index: 2;
     }
     .hf-photo-content {
@@ -1392,6 +1443,18 @@ export function buildStudioHyperframesHtml(project: StudioProject): string {
     }
     .hf-portrait .hf-photo-content {
       padding-bottom: calc(var(--u) * 20);
+    }
+    .hf-captions-on .hf-arch-photo .hf-subline {
+      display: none;
+    }
+    .hf-captions-on.hf-portrait .hf-photo-content {
+      padding-bottom: 240px;
+    }
+    .hf-captions-on.hf-landscape .hf-photo-content {
+      padding-bottom: 140px;
+    }
+    .hf-captions-on.hf-square .hf-photo-content {
+      padding-bottom: 190px;
     }
     .hf-photo-content .hf-subline {
       max-width: 92%;
@@ -1915,6 +1978,56 @@ export function buildStudioHyperframesHtml(project: StudioProject): string {
       margin-top: calc(var(--u) * 1.0);
     }
 
+    /* Apple-Style Luxury Typographic Outro Lockup */
+    .hf-outro-lockup {
+      gap: calc(var(--u) * 2.8);
+    }
+    .hf-outro-hairline {
+      width: calc(var(--u) * 10.5);
+      height: 3px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, var(--accent), #ffffff);
+      box-shadow: 0 0 18px var(--accent), 0 0 32px var(--accent-soft);
+      transform-origin: center center;
+      will-change: transform, opacity;
+    }
+    .hf-outro-kicker {
+      font-size: calc(var(--u) * 1.95);
+      font-weight: 700;
+      letter-spacing: 0.24em;
+      text-transform: uppercase;
+      color: var(--accent);
+      text-shadow: 0 0 16px var(--accent-soft);
+    }
+    .hf-portrait .hf-outro-wordmark {
+      font-size: calc(var(--u) * 8.2);
+      line-height: 1.02;
+      letter-spacing: -0.04em;
+    }
+    .hf-landscape .hf-outro-wordmark,
+    .hf-square .hf-outro-wordmark {
+      font-size: calc(var(--u) * 7.6);
+      line-height: 1.02;
+      letter-spacing: -0.04em;
+    }
+    .hf-outro-wordmark .hf-word {
+      background: linear-gradient(135deg, #ffffff 15%, var(--ink) 55%, var(--accent) 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      text-shadow: none;
+      filter: drop-shadow(0 8px 28px rgba(0, 0, 0, 0.35));
+    }
+    .hf-outro-cta {
+      background: #ffffff;
+      color: #050811;
+      box-shadow:
+        0 14px 40px var(--accent-soft),
+        0 0 24px rgba(255, 255, 255, 0.28),
+        0 0 0 1px rgba(255, 255, 255, 0.85);
+      margin-top: calc(var(--u) * 1.4);
+    }
+
     /* SYNCHRONIZED VIRAL CAPTIONS */
     #hf-caption-layer {
       position: absolute;
@@ -2007,7 +2120,7 @@ export function buildStudioHyperframesHtml(project: StudioProject): string {
 </head>
 <body>
   <div id="hf-viewport-wrap">
-    <main id="hf-stage" class="${aspectClass}">
+    <main id="hf-stage" class="${aspectClass}${captionsConfig.enabled ? ' hf-captions-on' : ''}">
       <div class="hf-orb hf-orb-1"></div>
       <div class="hf-orb hf-orb-2"></div>
       <div class="hf-orb hf-orb-3"></div>
@@ -2278,10 +2391,10 @@ export function buildStudioHyperframesHtml(project: StudioProject): string {
             );
           }
         } else if (meta.archetype === 'photo_story_card' || meta.archetype === 'video_clip') {
-          var bgPhoto = el.querySelector('.hf-bg-photo');
-          if (bgPhoto) {
+          var bgMedia = el.querySelector('.hf-bg-photo, .hf-bg-video');
+          if (bgMedia) {
             master.fromTo(
-              bgPhoto,
+              bgMedia,
               { scale: 1.05, x: -10 },
               { scale: 1.16, x: 12, duration: dur, ease: 'none' },
               start
@@ -2374,7 +2487,15 @@ export function buildStudioHyperframesHtml(project: StudioProject): string {
           // hero_3d_title & brand_logo_outro
           var logoSq = el.querySelector('.hf-logo-squircle');
           var prism = el.querySelector('.hf-hero-prism-badge');
+          var hairline = el.querySelector('.hf-outro-hairline');
+          var outroKicker = el.querySelector('.hf-outro-kicker');
           var ctaPill = el.querySelector('.hf-cta-pill');
+          if (hairline) {
+            master.fromTo(hairline, { scaleX: 0, opacity: 0 }, { scaleX: 1, opacity: 1, duration: 0.48, ease: 'power3.out' }, bodyStart);
+          }
+          if (outroKicker) {
+            master.fromTo(outroKicker, { y: 12, opacity: 0 }, { y: 0, opacity: 1, duration: 0.42, ease: 'power2.out' }, bodyStart + 0.06);
+          }
           if (logoSq) {
             master.fromTo(logoSq, { scale: 0.72, y: 24, opacity: 0 }, { scale: 1, y: 0, opacity: 1, duration: 0.58, ease: 'back.out(1.6)' }, bodyStart);
           }
@@ -2388,10 +2509,33 @@ export function buildStudioHyperframesHtml(project: StudioProject): string {
         }
       }
 
+      var beatVideos = Array.prototype.slice.call(document.querySelectorAll('.hf-bg-video'));
+      function syncVideosForTime(tSec) {
+        for (var vi = 0; vi < beatVideos.length; vi++) {
+          var vid = beatVideos[vi];
+          if (!vid || vid.style.display === 'none') continue;
+          var bIdx = Number(vid.getAttribute('data-beat-idx'));
+          var meta = BEATS_META[bIdx];
+          if (!meta) continue;
+          if (tSec >= meta.startSec - 0.1 && tSec <= meta.startSec + meta.durationSec + 0.1) {
+            var localT = Math.max(0, tSec - meta.startSec);
+            if (vid.readyState >= 1 && vid.duration && isFinite(vid.duration) && vid.duration > 0) {
+              var targetT = localT % vid.duration;
+              if (Math.abs(vid.currentTime - targetT) > 0.015) {
+                try {
+                  vid.currentTime = targetT;
+                } catch (_) {}
+              }
+            }
+          }
+        }
+      }
+
       window.__hfSeek = function (tSec) {
         var clamped = Math.max(0, Math.min(TOTAL_DURATION, Number(tSec) || 0));
         master.time(clamped, false);
         updateCaptionForTime(clamped);
+        syncVideosForTime(clamped);
       };
       window.__hfDuration = TOTAL_DURATION;
       window.__hfReady = true;
@@ -2413,7 +2557,9 @@ export function buildStudioHyperframesHtml(project: StudioProject): string {
         window.addEventListener('resize', fitViewport);
 
         master.eventCallback('onUpdate', function () {
-          updateCaptionForTime(master.time());
+          var tNow = master.time();
+          updateCaptionForTime(tNow);
+          syncVideosForTime(tNow);
         });
         master.eventCallback('onComplete', function () {
           master.restart();
@@ -2459,6 +2605,15 @@ function decodeAudioDataUrlToTempFile(dataUrl: string, idx: number): string | nu
   return tmpPath;
 }
 
+type SfxKind = 'impact' | 'whoosh' | 'chime' | 'pop';
+
+function resolveSfxForTransition(transition: StudioBeat['transition'] | undefined): SfxKind {
+  if (transition === 'whip') return 'whoosh';
+  if (transition === 'iris') return 'chime';
+  if (transition === 'blur-swap') return 'pop';
+  return 'impact';
+}
+
 export async function renderStudioProjectWithHyperFrames(
   project: StudioProject
 ): Promise<{ filePath: string; durationSec: number; fps: number }> {
@@ -2473,11 +2628,34 @@ export async function renderStudioProjectWithHyperFrames(
     const beats = Array.isArray(project.beats) ? project.beats : [];
     let rawDuration = 0;
     const tempAudioClips: TempAudioClip[] = [];
+    const scheduledBeatSfx: Array<{ kind: SfxKind; delayMs: number }> = [];
+
+    const cwdKey = 'cwd' as const;
+    const sfxDir = path.join(/*turbopackIgnore: true*/ process[cwdKey](), 'public', 'audio', 'sfx');
+    const sfxCandidates: Record<SfxKind, string> = {
+      impact: path.join(/*turbopackIgnore: true*/ sfxDir, 'impact.mp3'),
+      whoosh: path.join(/*turbopackIgnore: true*/ sfxDir, 'whoosh.mp3'),
+      chime: path.join(/*turbopackIgnore: true*/ sfxDir, 'chime.mp3'),
+      pop: path.join(/*turbopackIgnore: true*/ sfxDir, 'pop.mp3'),
+    };
+    const availableSfx: Partial<Record<SfxKind, string>> = {};
+    for (const kind of ['impact', 'whoosh', 'chime', 'pop'] as const) {
+      if (fs.existsSync(/*turbopackIgnore: true*/ sfxCandidates[kind])) {
+        availableSfx[kind] = sfxCandidates[kind];
+      }
+    }
 
     for (let i = 0; i < beats.length; i++) {
       const b = beats[i];
       const dur = Math.max(1.2, Math.min(20, Number(b.durationSec) || 4));
       if (rawDuration >= MAX_RENDER_DURATION_SEC) break;
+
+      const beatStartMs = Math.round(rawDuration * 1000);
+      const sfxKind: SfxKind = i === 0 ? 'impact' : resolveSfxForTransition(b.transition);
+      if (availableSfx[sfxKind]) {
+        const delayMs = i === 0 ? 20 : Math.max(0, beatStartMs - 50);
+        scheduledBeatSfx.push({ kind: sfxKind, delayMs });
+      }
 
       if (b.audioDataUrl) {
         const audioFile = decodeAudioDataUrlToTempFile(b.audioDataUrl, i);
@@ -2489,9 +2667,28 @@ export async function renderStudioProjectWithHyperFrames(
     }
 
     const durationSec = Math.max(1.5, Math.min(MAX_RENDER_DURATION_SEC, rawDuration || 4));
+    const totalDuration = durationSec;
+    const totalDurStr = totalDuration.toFixed(3);
     const fps = RENDER_FPS;
     const totalFrames = Math.max(1, Math.round(durationSec * fps));
     const html = buildStudioHyperframesHtml(project);
+
+    const preset =
+      project.bgMusicPreset && project.bgMusicPreset !== 'none'
+        ? project.bgMusicPreset
+        : 'ambient-modern';
+    const musicPath = path.join(
+      /*turbopackIgnore: true*/ process[cwdKey](),
+      'public',
+      'audio',
+      'music',
+      `${preset}.mp3`
+    );
+    const hasLocalMusic = fs.existsSync(/*turbopackIgnore: true*/ musicPath);
+    const hasVo = tempAudioClips.length > 0;
+    const hasVideoClips = beats.some(
+      (b) => b.archetype === 'video_clip' && Boolean(sanitizeVideoSrc(b.videoUrl))
+    );
 
     const rand = Math.random().toString(36).slice(2, 8);
     const outFilePath = path.join(
@@ -2521,6 +2718,19 @@ export async function renderStudioProjectWithHyperFrames(
         () => (window as unknown as { __hfReady?: boolean }).__hfReady === true,
         { timeout: 15_000 }
       );
+      if (hasVideoClips) {
+        await page
+          .waitForFunction(
+            () => {
+              const vids = Array.from(document.querySelectorAll('.hf-bg-video')) as HTMLVideoElement[];
+              return vids.every(
+                (v) => v.style.display === 'none' || v.readyState >= 1 || v.error !== null
+              );
+            },
+            { timeout: 3_000 }
+          )
+          .catch(() => {});
+      }
       await page.waitForTimeout(250);
 
       if (pageErrors.length > 0) {
@@ -2541,31 +2751,118 @@ export async function renderStudioProjectWithHyperFrames(
         'pipe:0',
       ];
 
+      let nextInputIdx = 1;
+      const voInputIndices: number[] = [];
       for (const clip of tempAudioClips) {
+        voInputIndices.push(nextInputIdx++);
         ffmpegArgs.push('-i', clip.filePath);
       }
 
-      if (tempAudioClips.length > 0) {
-        const filterParts: string[] = [];
-        const mixInputs: string[] = [];
-        for (let i = 0; i < tempAudioClips.length; i++) {
-          const inputIdx = i + 1;
-          const delayMs = Math.max(0, Math.round(tempAudioClips[i].startSec * 1000));
-          const label = `a${i}`;
-          filterParts.push(
-            `[${inputIdx}:a]aformat=sample_rates=44100:channel_layouts=stereo,adelay=${delayMs}|${delayMs},apad=whole_dur=${durationSec.toFixed(3)}[${label}]`
-          );
-          mixInputs.push(`[${label}]`);
+      let musicInputIdx = -1;
+      if (hasLocalMusic) {
+        musicInputIdx = nextInputIdx++;
+        ffmpegArgs.push('-stream_loop', '-1', '-i', musicPath);
+      }
+
+      const usedSfxKinds = Array.from(new Set(scheduledBeatSfx.map((ev) => ev.kind)));
+      const sfxInputIdxMap = new Map<SfxKind, number>();
+      for (const kind of usedSfxKinds) {
+        const sfxPath = availableSfx[kind];
+        if (sfxPath) {
+          sfxInputIdxMap.set(kind, nextInputIdx++);
+          ffmpegArgs.push('-i', sfxPath);
         }
+      }
+
+      const filterParts: string[] = [];
+      const finalMixStreams: string[] = [];
+
+      // 1. Beat TTS Voiceover clips -> [vo]
+      if (hasVo) {
         if (tempAudioClips.length === 1) {
+          const startMs = Math.max(0, Math.round(tempAudioClips[0].startSec * 1000));
           filterParts.push(
-            `${mixInputs[0]}atrim=0:${durationSec.toFixed(3)}[aout]`
+            `[${voInputIndices[0]}:a]aformat=sample_rates=44100:channel_layouts=stereo,adelay=${startMs}|${startMs},volume=1.0[vo]`
           );
         } else {
+          const voLabels: string[] = [];
+          for (let i = 0; i < tempAudioClips.length; i++) {
+            const startMs = Math.max(0, Math.round(tempAudioClips[i].startSec * 1000));
+            const lbl = `[vo${i}]`;
+            filterParts.push(
+              `[${voInputIndices[i]}:a]aformat=sample_rates=44100:channel_layouts=stereo,adelay=${startMs}|${startMs},volume=1.0${lbl}`
+            );
+            voLabels.push(lbl);
+          }
           filterParts.push(
-            `${mixInputs.join('')}amix=inputs=${tempAudioClips.length}:duration=first:dropout_transition=0,volume=${tempAudioClips.length},atrim=0:${durationSec.toFixed(3)}[aout]`
+            `${voLabels.join('')}amix=inputs=${voLabels.length}:duration=longest:dropout_transition=0:normalize=0[vo]`
           );
         }
+        finalMixStreams.push('[vo]');
+      }
+
+      // 2. Local BG Music -> [bgm]
+      if (hasLocalMusic && musicInputIdx >= 0) {
+        const bgmVol = hasVo
+          ? Math.min(0.18, project.bgMusicVolume ?? 0.14)
+          : (project.bgMusicVolume ?? 0.24);
+        const fadeOutStart = Math.max(0, totalDuration - 0.7).toFixed(3);
+        filterParts.push(
+          `[${musicInputIdx}:a]aformat=sample_rates=44100:channel_layouts=stereo,atrim=0:${totalDurStr},asetpts=PTS-STARTPTS,volume=${bgmVol.toFixed(3)},afade=t=in:st=0:d=0.4,afade=t=out:st=${fadeOutStart}:d=0.7[bgm]`
+        );
+        finalMixStreams.push('[bgm]');
+      }
+
+      // 3. Local Transition SFX -> [sfx]
+      const activeSfxEvents = scheduledBeatSfx.filter((ev) => sfxInputIdxMap.has(ev.kind));
+      if (activeSfxEvents.length > 0) {
+        const eventsByKind = new Map<SfxKind, Array<{ kind: SfxKind; delayMs: number }>>();
+        for (const ev of activeSfxEvents) {
+          const list = eventsByKind.get(ev.kind) || [];
+          list.push(ev);
+          eventsByKind.set(ev.kind, list);
+        }
+
+        const sfxInstanceLabels: string[] = [];
+        let sfxCounter = 0;
+
+        for (const [kind, events] of eventsByKind.entries()) {
+          const sfxInIdx = sfxInputIdxMap.get(kind)!;
+          if (events.length === 1) {
+            const outLbl =
+              activeSfxEvents.length === 1 ? '[sfx]' : `[sfx${sfxCounter++}]`;
+            filterParts.push(
+              `[${sfxInIdx}:a]aformat=sample_rates=44100:channel_layouts=stereo,adelay=${events[0].delayMs}|${events[0].delayMs},volume=0.32${outLbl}`
+            );
+            sfxInstanceLabels.push(outLbl);
+          } else {
+            const splitLabels = events.map((_, idx) => `[sfx_${kind}_s${idx}]`);
+            filterParts.push(
+              `[${sfxInIdx}:a]aformat=sample_rates=44100:channel_layouts=stereo,asplit=${events.length}${splitLabels.join('')}`
+            );
+            for (let idx = 0; idx < events.length; idx++) {
+              const outLbl = `[sfx${sfxCounter++}]`;
+              filterParts.push(
+                `${splitLabels[idx]}adelay=${events[idx].delayMs}|${events[idx].delayMs},volume=0.32${outLbl}`
+              );
+              sfxInstanceLabels.push(outLbl);
+            }
+          }
+        }
+
+        if (activeSfxEvents.length > 1) {
+          filterParts.push(
+            `${sfxInstanceLabels.join('')}amix=inputs=${sfxInstanceLabels.length}:duration=longest:dropout_transition=0:normalize=0[sfx]`
+          );
+        }
+        finalMixStreams.push('[sfx]');
+      }
+
+      const hasAnyAudio = finalMixStreams.length > 0;
+      if (hasAnyAudio) {
+        filterParts.push(
+          `${finalMixStreams.join('')}amix=inputs=${finalMixStreams.length}:duration=longest:dropout_transition=0:normalize=0,apad=whole_dur=${totalDurStr},atrim=0:${totalDurStr},alimiter=limit=0.95[aout]`
+        );
         ffmpegArgs.push(
           '-filter_complex',
           filterParts.join(';'),
@@ -2585,9 +2882,7 @@ export async function renderStudioProjectWithHyperFrames(
         '20',
         '-pix_fmt',
         'yuv420p',
-        ...(tempAudioClips.length > 0
-          ? ['-c:a', 'aac', '-b:a', '160k', '-shortest']
-          : ['-an']),
+        ...(hasAnyAudio ? ['-c:a', 'aac', '-b:a', '192k', '-shortest'] : ['-an']),
         '-movflags',
         '+faststart',
         outFilePath
@@ -2616,6 +2911,18 @@ export async function renderStudioProjectWithHyperFrames(
         await page.evaluate((t: number) => {
           (window as unknown as { __hfSeek: (sec: number) => void }).__hfSeek(t);
         }, tSec);
+
+        if (hasVideoClips) {
+          await page
+            .waitForFunction(
+              () => {
+                const vids = Array.from(document.querySelectorAll('.hf-bg-video')) as HTMLVideoElement[];
+                return vids.every((v) => v.style.display === 'none' || !v.seeking);
+              },
+              { timeout: 120 }
+            )
+            .catch(() => {});
+        }
 
         const shot = (await cdp.send('Page.captureScreenshot', {
           format: 'jpeg',

@@ -229,12 +229,103 @@ function detectImageMimeFromBytes(bytes: Uint8Array): string | null {
   return null;
 }
 
+function getRasterImageDimensions(
+  buf: Buffer,
+  mime: string
+): { width: number; height: number } | null {
+  // PNG IHDR: 8-byte signature (0x89504e47...), IHDR chunk width @ 16, height @ 20
+  if (
+    buf.length >= 24 &&
+    (mime === 'image/png' || buf.readUInt32BE(0) === 0x89504e47)
+  ) {
+    if (buf.readUInt32BE(0) === 0x89504e47) {
+      const width = buf.readUInt32BE(16);
+      const height = buf.readUInt32BE(20);
+      if (width > 0 && height > 0) return { width, height };
+    }
+    return null;
+  }
+
+  // JPEG SOF0/SOF1/SOF2 marker scan (0xFF 0xC0 / 0xC1 / 0xC2)
+  if (
+    buf.length >= 4 &&
+    buf[0] === 0xff &&
+    buf[1] === 0xd8 &&
+    (mime === 'image/jpeg' || mime === 'image/jpg' || buf[2] === 0xff)
+  ) {
+    let offset = 2;
+    while (offset + 3 < buf.length) {
+      while (offset < buf.length && buf[offset] !== 0xff) offset++;
+      while (offset < buf.length && buf[offset] === 0xff) offset++;
+      if (offset >= buf.length) break;
+      const marker = buf[offset];
+      offset += 1;
+      if (
+        marker === 0xd8 ||
+        marker === 0xd9 ||
+        marker === 0x00 ||
+        marker === 0x01 ||
+        (marker >= 0xd0 && marker <= 0xd7)
+      ) {
+        continue;
+      }
+      if (marker === 0xda) break; // SOS
+      if (offset + 2 > buf.length) break;
+      const segLen = buf.readUInt16BE(offset);
+      if (segLen < 2 || offset + segLen > buf.length) break;
+      if (marker === 0xc0 || marker === 0xc1 || marker === 0xc2) {
+        if (offset + 7 <= buf.length) {
+          const height = buf.readUInt16BE(offset + 3);
+          const width = buf.readUInt16BE(offset + 5);
+          if (width > 0 && height > 0) return { width, height };
+        }
+        break;
+      }
+      offset += segLen;
+    }
+    return null;
+  }
+
+  // WebP VP8 / VP8L / VP8X header
+  if (
+    buf.length >= 30 &&
+    buf.toString('ascii', 0, 4) === 'RIFF' &&
+    buf.toString('ascii', 8, 12) === 'WEBP'
+  ) {
+    const chunk = buf.toString('ascii', 12, 16);
+    if (chunk === 'VP8X') {
+      const width = 1 + (buf[24] | (buf[25] << 8) | (buf[26] << 16));
+      const height = 1 + (buf[27] | (buf[28] << 8) | (buf[29] << 16));
+      if (width > 0 && height > 0) return { width, height };
+    } else if (
+      chunk === 'VP8 ' &&
+      buf[23] === 0x9d &&
+      buf[24] === 0x01 &&
+      buf[25] === 0x2a
+    ) {
+      const width = buf.readUInt16LE(26) & 0x3fff;
+      const height = buf.readUInt16LE(28) & 0x3fff;
+      if (width > 0 && height > 0) return { width, height };
+    } else if (chunk === 'VP8L' && buf[20] === 0x2f) {
+      const bits = buf.readUInt32LE(21);
+      const width = (bits & 0x3fff) + 1;
+      const height = ((bits >> 14) & 0x3fff) + 1;
+      if (width > 0 && height > 0) return { width, height };
+    }
+    return null;
+  }
+
+  return null;
+}
+
 async function fetchImageAsDataUrl(
   imageUrl: string | null,
   maxBytes: number,
-  allowedMimeTypes: Set<string>
+  allowedMimeTypes: Set<string>,
+  options?: { minNonSvgBytes?: number; minRasterDimension?: number }
 ): Promise<string | null> {
   if (!imageUrl || !isSafePublicUrl(imageUrl)) return null;
+  if (imageUrl.toLowerCase().split('?')[0].split('#')[0].endsWith('.ico')) return null;
 
   try {
     const res = await fetch(imageUrl, {
@@ -257,6 +348,9 @@ async function fetchImageAsDataUrl(
     }
 
     const headerMime = normalizeMimeType(res.headers.get('content-type'));
+    if (headerMime === 'image/x-icon' || headerMime === 'image/vnd.microsoft.icon') {
+      return null;
+    }
     if (headerMime && headerMime !== 'application/octet-stream' && !allowedMimeTypes.has(headerMime)) {
       return null;
     }
@@ -282,7 +376,23 @@ async function fetchImageAsDataUrl(
 
     if (!finalMime) return null;
 
-    return `data:${finalMime};base64,${Buffer.from(arrayBuf).toString('base64')}`;
+    const buf = Buffer.from(arrayBuf);
+    if (finalMime !== 'image/svg+xml') {
+      if (options?.minNonSvgBytes && buf.length < options.minNonSvgBytes) {
+        return null;
+      }
+      if (options?.minRasterDimension) {
+        const dims = getRasterImageDimensions(buf, finalMime);
+        if (
+          dims &&
+          (dims.width < options.minRasterDimension || dims.height < options.minRasterDimension)
+        ) {
+          return null;
+        }
+      }
+    }
+
+    return `data:${finalMime};base64,${buf.toString('base64')}`;
   } catch {
     return null;
   }
@@ -404,9 +514,29 @@ export async function crawlWebsiteForContext(rawUrl: string): Promise<CrawledSit
       }
     }
 
+    const isIcoUrl = (href: string): boolean =>
+      href.trim().toLowerCase().split('?')[0].split('#')[0].endsWith('.ico');
+    const parseMaxIconSize = (sizesAttr: string | null): number | null => {
+      if (!sizesAttr) return null;
+      let maxDim: number | null = null;
+      const dimRe = /(\d+)x(\d+)/gi;
+      let m: RegExpExecArray | null;
+      while ((m = dimRe.exec(sizesAttr)) !== null) {
+        const w = Number(m[1]);
+        const h = Number(m[2]);
+        const d = Math.min(w, h);
+        if (Number.isFinite(d) && d > 0) {
+          maxDim = maxDim === null ? d : Math.max(maxDim, d);
+        }
+      }
+      return maxDim;
+    };
+
     let appleTouchIconRaw: string | null = null;
+    let appleTouchBestSize = 0;
+    let svgLinkIconRaw: string | null = null;
     let preferredIconRaw: string | null = null;
-    let fallbackIconRaw: string | null = null;
+    let preferredIconBestSize = 0;
 
     const linkTagRe = /<link\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
     let linkMatch: RegExpExecArray | null;
@@ -414,18 +544,54 @@ export async function crawlWebsiteForContext(rawUrl: string): Promise<CrawledSit
       const tag = linkMatch[0];
       const rel = (extractAttr(tag, 'rel') || '').toLowerCase();
       const href = extractAttr(tag, 'href');
-      if (!rel || !href) continue;
+      if (!rel || !href || isIcoUrl(href)) continue;
+
+      const lowerHref = href.trim().toLowerCase().split('?')[0].split('#')[0];
+      const size = parseMaxIconSize(extractAttr(tag, 'sizes'));
 
       if (/\bapple-touch-icon(?:-precomposed)?\b/.test(rel)) {
-        if (!appleTouchIconRaw) appleTouchIconRaw = href;
+        if (size !== null && size < 120) continue;
+        const score = size ?? 120;
+        if (!appleTouchIconRaw || score > appleTouchBestSize) {
+          appleTouchIconRaw = href;
+          appleTouchBestSize = score;
+        }
       } else if (/\bicon\b/.test(rel)) {
-        const lowerHref = href.toLowerCase().split('?')[0];
-        if (!preferredIconRaw && (lowerHref.endsWith('.png') || lowerHref.endsWith('.svg') || lowerHref.endsWith('.webp'))) {
-          preferredIconRaw = href;
+        if (lowerHref.endsWith('.svg')) {
+          if (!svgLinkIconRaw) svgLinkIconRaw = href;
+        } else if (lowerHref.endsWith('.png') || lowerHref.endsWith('.webp')) {
+          if (size !== null && size < 120) continue;
+          const score = size ?? 120;
+          if (!preferredIconRaw || score > preferredIconBestSize) {
+            preferredIconRaw = href;
+            preferredIconBestSize = score;
+          }
         }
-        if (!fallbackIconRaw) {
-          fallbackIconRaw = href;
-        }
+      }
+    }
+
+    let imgLogoSvgRaw: string | null = null;
+    let imgLogoRasterRaw: string | null = null;
+    const imgTagRe = /<img\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
+    let imgMatch: RegExpExecArray | null;
+    while ((imgMatch = imgTagRe.exec(rawHtml)) !== null) {
+      const tag = imgMatch[0];
+      const src = extractAttr(tag, 'src') || extractAttr(tag, 'data-src');
+      if (!src || src.startsWith('data:') || isIcoUrl(src)) continue;
+
+      const cls = extractAttr(tag, 'class') || '';
+      const idAttr = extractAttr(tag, 'id') || '';
+      const alt = extractAttr(tag, 'alt') || '';
+      if (!/\b(logo|brand)\b|logo/i.test(`${cls} ${idAttr} ${alt} ${src}`)) continue;
+
+      const lowerSrc = src.trim().toLowerCase().split('?')[0].split('#')[0];
+      if (lowerSrc.endsWith('.svg') && !imgLogoSvgRaw) {
+        imgLogoSvgRaw = src;
+      } else if (
+        (lowerSrc.endsWith('.png') || lowerSrc.endsWith('.webp')) &&
+        !imgLogoRasterRaw
+      ) {
+        imgLogoRasterRaw = src;
       }
     }
 
@@ -435,16 +601,41 @@ export async function crawlWebsiteForContext(rawUrl: string): Promise<CrawledSit
     const keyText = extractKeyText(rawHtml);
 
     const ogImageUrl = resolveSafeUrl(ogImageRaw || twitterImageRaw, finalUrl);
-    const appleTouchIconUrl = resolveSafeUrl(appleTouchIconRaw, finalUrl);
-    const preferredIconUrl = resolveSafeUrl(preferredIconRaw, finalUrl);
-    const fallbackIconUrl = resolveSafeUrl(fallbackIconRaw, finalUrl);
-    const logoImageUrl = appleTouchIconUrl || preferredIconUrl || fallbackIconUrl;
+    const logoCandidateUrls = Array.from(
+      new Set(
+        [
+          resolveSafeUrl(appleTouchIconRaw, finalUrl),
+          resolveSafeUrl(imgLogoSvgRaw, finalUrl),
+          resolveSafeUrl(svgLinkIconRaw, finalUrl),
+          resolveSafeUrl(imgLogoRasterRaw, finalUrl),
+          resolveSafeUrl(preferredIconRaw, finalUrl),
+        ].filter((u): u is string => typeof u === 'string' && u.length > 0 && !isIcoUrl(u))
+      )
+    );
 
-    const logoCandidateUrl = appleTouchIconUrl || preferredIconUrl || logoImageUrl;
-    const [heroImageDataUrl, logoDataUrl] = await Promise.all([
-      fetchImageAsDataUrl(ogImageUrl, MAX_HERO_IMAGE_BYTES, HERO_IMAGE_MIME_TYPES),
-      fetchImageAsDataUrl(logoCandidateUrl, MAX_LOGO_IMAGE_BYTES, LOGO_IMAGE_MIME_TYPES),
-    ]);
+    const heroPromise = fetchImageAsDataUrl(
+      ogImageUrl,
+      MAX_HERO_IMAGE_BYTES,
+      HERO_IMAGE_MIME_TYPES
+    );
+    const logoPromise = (async (): Promise<{ url: string | null; dataUrl: string | null }> => {
+      for (const candidateUrl of logoCandidateUrls) {
+        const dataUrl = await fetchImageAsDataUrl(
+          candidateUrl,
+          MAX_LOGO_IMAGE_BYTES,
+          LOGO_IMAGE_MIME_TYPES,
+          { minNonSvgBytes: 4000, minRasterDimension: 120 }
+        );
+        if (dataUrl) {
+          return { url: candidateUrl, dataUrl };
+        }
+      }
+      return { url: null, dataUrl: null };
+    })();
+
+    const [heroImageDataUrl, resolvedLogo] = await Promise.all([heroPromise, logoPromise]);
+    const logoImageUrl = resolvedLogo.url;
+    const logoDataUrl = resolvedLogo.dataUrl;
 
     const contextBlock = buildContextBlock({
       finalUrl,

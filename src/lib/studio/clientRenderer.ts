@@ -1280,6 +1280,156 @@ export class StudioCanvasCompositor {
     ctx.restore();
   }
 
+  /** Draw centered uppercase text with explicit character tracking across all browsers. */
+  private drawTrackedText(
+    ctx: CanvasRenderingContext2D,
+    text: string,
+    cx: number,
+    y: number,
+    letterSpacing: number
+  ): void {
+    const chars = Array.from(text || '');
+    if (!chars.length) return;
+    const widths = chars.map((ch) => ctx.measureText(ch).width);
+    const totalW =
+      widths.reduce((sum, w) => sum + w, 0) + letterSpacing * Math.max(0, chars.length - 1);
+    let cursorX = cx - totalW / 2;
+    ctx.textAlign = 'left';
+    for (let i = 0; i < chars.length; i++) {
+      ctx.fillText(chars[i], cursorX, y);
+      cursorX += widths[i] + letterSpacing;
+    }
+  }
+
+  /** Minimalist luxury full-bleed cinema scrim, vignette, and collision-free typography overlay. */
+  private drawFullBleedCinemaOverlay(
+    ctx: CanvasRenderingContext2D,
+    project: StudioProject,
+    beat: StudioBeat,
+    geo: {
+      W: number;
+      H: number;
+      isVert: boolean;
+      vScale: number;
+      padX: number;
+      contentW: number;
+      bottomSafe: number;
+      localT: number;
+    },
+    iconImg?: HTMLImageElement
+  ): void {
+    const { W, H, isVert, vScale, padX, contentW, bottomSafe, localT } = geo;
+    const { palette } = project;
+    const captionsOn = project.captionsEnabled !== false;
+
+    const scrim = ctx.createLinearGradient(0, 0, 0, H);
+    scrim.addColorStop(0, 'rgba(6, 10, 18, 0.10)');
+    scrim.addColorStop(0.5, 'rgba(6, 10, 18, 0.44)');
+    scrim.addColorStop(1, 'rgba(6, 10, 18, 0.92)');
+    ctx.fillStyle = scrim;
+    ctx.fillRect(0, 0, W, H);
+
+    const vignette = ctx.createRadialGradient(
+      W / 2,
+      H / 2,
+      Math.min(W, H) * 0.36,
+      W / 2,
+      H / 2,
+      Math.max(W, H) * 0.78
+    );
+    vignette.addColorStop(0, 'transparent');
+    vignette.addColorStop(1, 'rgba(4, 7, 15, 0.42)');
+    ctx.fillStyle = vignette;
+    ctx.fillRect(0, 0, W, H);
+
+    const headSize = Math.round((isVert ? 40 : 50) * vScale);
+    ctx.font = this.displayFont(headSize, 800);
+    const headLines = beat.headline
+      ? wrapTextLines(ctx, this.formatHeadline(beat.headline), contentW * 0.92, 2)
+      : [];
+    const headLineH = headSize * 1.14;
+
+    const subSize = Math.round((isVert ? 22 : 25) * vScale);
+    ctx.font = this.bodyFont(subSize, 500);
+    const subLines =
+      !captionsOn && beat.subline
+        ? wrapTextLines(ctx, beat.subline, contentW * 0.92, 2)
+        : [];
+    const subLineH = subSize * 1.3;
+
+    const subBlockH = subLines.length ? subLines.length * subLineH : 0;
+    const headBlockH = headLines.length * headLineH;
+    const pillH = 34 * vScale;
+
+    const textBottom = captionsOn
+      ? H - bottomSafe - (isVert ? 135 : 95) * vScale
+      : H - bottomSafe - 24 * vScale;
+
+    const subStartY = textBottom - subBlockH;
+    const headStartY = subStartY - (subLines.length ? 14 * vScale : 0) - headBlockH;
+    const hasKicker = Boolean(beat.kicker && beat.kicker.trim());
+    const pillY = headStartY - (hasKicker ? pillH + 16 * vScale : 0);
+
+    if (iconImg) {
+      const badgeSize = 56 * vScale;
+      const badgeX = padX;
+      const badgeY = (hasKicker ? pillY : headStartY) - badgeSize - 16 * vScale;
+      ctx.save();
+      ctx.shadowColor = palette.accent;
+      ctx.shadowBlur = 20 * vScale;
+      roundRectPath(ctx, badgeX, badgeY, badgeSize, badgeSize, 16 * vScale);
+      ctx.fillStyle = 'rgba(10, 16, 28, 0.72)';
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = palette.accent;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      drawImageContain(
+        ctx,
+        iconImg,
+        badgeX + 10 * vScale,
+        badgeY + 10 * vScale,
+        badgeSize - 20 * vScale,
+        badgeSize - 20 * vScale
+      );
+      ctx.restore();
+    }
+
+    if (hasKicker) {
+      this.drawPillBadge(ctx, beat.kicker, padX, pillY, project, vScale, 'left', false);
+    }
+
+    if (headLines.length) {
+      ctx.font = this.displayFont(headSize, 800);
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      headLines.forEach((ln, li) => {
+        const lineProg = easeOutExpo(clamp((localT - li * 0.11) / 0.45, 0, 1));
+        ctx.save();
+        ctx.globalAlpha *= lineProg;
+        ctx.shadowColor = 'rgba(0,0,0,0.45)';
+        ctx.shadowBlur = 14 * vScale;
+        ctx.fillText(ln, padX, headStartY + li * headLineH + (1 - lineProg) * 18 * vScale);
+        ctx.restore();
+      });
+    }
+
+    if (subLines.length) {
+      const subProg = easeOutCubic(clamp((localT - 0.18) / 0.45, 0, 1));
+      ctx.save();
+      ctx.globalAlpha *= subProg;
+      ctx.font = this.bodyFont(subSize, 500);
+      ctx.fillStyle = 'rgba(241, 245, 249, 0.9)';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      subLines.forEach((ln, li) =>
+        ctx.fillText(ln, padX, subStartY + li * subLineH + (1 - subProg) * 10 * vScale)
+      );
+      ctx.restore();
+    }
+  }
+
   private drawPillBadge(
     ctx: CanvasRenderingContext2D,
     text: string,
@@ -1669,15 +1819,15 @@ export class StudioCanvasCompositor {
         displayDomain = beat.kicker;
       }
 
-      // 1. Top header block: pill badge, staggered kinetic headline (max 2 lines), short subline
-      const badgeY = topSafe + 8 * vScale;
+      // 1. Top header block: sits cleanly inside topSafe with strict clearance above 3D device bezel
+      const badgeY = topSafe;
       const badgeH = this.drawPillBadge(ctx, beat.kicker || displayDomain, cx, badgeY, project, vScale);
 
-      const headSize = Math.round((isVert ? 36 : 40) * vScale);
+      const headSize = Math.round((isVert ? 34 : 36) * vScale);
       ctx.font = this.displayFont(headSize, 800);
       const headLines = wrapTextLines(ctx, this.formatHeadline(beat.headline || displayDomain), contentW * 0.92, 2);
-      const headLineH = headSize * 1.14;
-      const headY = badgeY + badgeH + 10 * vScale;
+      const headLineH = headSize * 1.12;
+      const headY = badgeY + badgeH + 8 * vScale;
 
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
@@ -1694,10 +1844,10 @@ export class StudioCanvasCompositor {
         ctx.restore();
       });
 
-      const subSize = Math.round((isVert ? 19 : 21) * vScale);
+      const subSize = Math.round((isVert ? 18 : 19) * vScale);
       ctx.font = this.bodyFont(subSize, 500);
       const subLines = beat.subline ? wrapTextLines(ctx, beat.subline, contentW * 0.88, isVert ? 2 : 1) : [];
-      const subLineH = subSize * 1.28;
+      const subLineH = subSize * 1.24;
       const subY = headY + headLines.length * headLineH + 6 * vScale;
 
       if (subLines.length) {
@@ -1713,18 +1863,14 @@ export class StudioCanvasCompositor {
         ctx.restore();
       }
 
-      // 2. Stage geometry for 3D Floating Device Showcase
+      // 2. Stage geometry for 3D Floating Device Showcase with guaranteed bezel clearance
       const headerBottom = subLines.length
         ? subY + subLines.length * subLineH
         : headY + headLines.length * headLineH;
-      const availTop = headerBottom + (isVert ? 18 : 14) * vScale;
-      const availBottom = H - bottomSafe - 16 * vScale;
-      const availH = Math.max(190 * vScale, availBottom - availTop);
-
-      const devH = isVert ? Math.min(availH * 0.95, 720 * vScale) : availH * 0.95;
-      const devW = isVert
-        ? Math.min(contentW * 0.84, devH * 0.50)
-        : Math.min(contentW * 0.9, devH * 1.82);
+      const minClearance = (isVert ? 28 : 24) * vScale;
+      const availTop = headerBottom + minClearance;
+      const availBottom = H - bottomSafe - (isVert ? 12 : 10) * vScale;
+      const rawAvailH = Math.max(120 * vScale, availBottom - availTop);
 
       const enterP = easeOutExpo(clamp(localT / 0.55, 0, 1));
       const floatY = Math.sin(localT * 1.4) * 5 * vScale;
@@ -1732,8 +1878,21 @@ export class StudioCanvasCompositor {
       const tiltDecay = 1 - easeOutCubic(clamp(beatProg, 0, 1));
       const skewY = (isVert ? -0.012 : -0.015) * tiltDecay;
 
+      // Reserve vertical envelope for floatY peak + 3D skew lift so bezel never touches header
+      const approxMaxDevW = isVert ? contentW * 0.84 : contentW * 0.9;
+      const skewLift = Math.abs(skewY) * (approxMaxDevW * 0.5);
+      const verticalSafety = 12 * vScale + skewLift;
+      const devH = Math.max(
+        110 * vScale,
+        Math.min(rawAvailH - verticalSafety, isVert ? 700 * vScale : rawAvailH * 0.92)
+      );
+      const devW = isVert
+        ? Math.min(contentW * 0.84, devH * 0.5)
+        : Math.min(contentW * 0.9, devH * 1.82);
+
       const devCx = cx;
-      const devCy = availTop + availH / 2 + floatY;
+      const minCenterY = availTop + (devH * scaleIn) / 2 + skewLift + 5 * vScale;
+      const devCy = Math.max(minCenterY, availTop + rawAvailH / 2) + floatY;
 
       // Ambient accent halo glow behind the device
       const haloR = Math.max(devW, devH) * 0.72;
@@ -2099,25 +2258,13 @@ export class StudioCanvasCompositor {
       }
       ctx.save();
       drawImageCover(ctx, beatVid, 0, 0, W, H, 1.03 + geo.beatProg * 0.04);
-      const scrim = ctx.createLinearGradient(0, 0, 0, H);
-      scrim.addColorStop(0, 'rgba(6, 10, 18, 0.12)');
-      scrim.addColorStop(0.5, 'rgba(6, 10, 18, 0.42)');
-      scrim.addColorStop(1, 'rgba(6, 10, 18, 0.92)');
-      ctx.fillStyle = scrim;
-      ctx.fillRect(0, 0, W, H);
-
-      if (beat.headline) {
-        const headSize = Math.round((isVert ? 38 : 48) * vScale);
-        const textBottom = H - bottomSafe - 24 * vScale;
-        ctx.font = this.displayFont(headSize, 800);
-        const lines = wrapTextLines(ctx, beat.headline, contentW * 0.92, 2);
-        const headTop = textBottom - lines.length * (headSize * 1.15);
-        this.drawPillBadge(ctx, beat.kicker, padX, headTop - 44 * vScale, project, vScale, 'left', true);
-        ctx.fillStyle = '#ffffff';
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'top';
-        lines.forEach((ln, li) => ctx.fillText(ln, padX, headTop + li * (headSize * 1.15)));
-      }
+      this.drawFullBleedCinemaOverlay(
+        ctx,
+        project,
+        beat,
+        { W, H, isVert, vScale, padX, contentW, bottomSafe, localT },
+        iconImg
+      );
       ctx.restore();
       return;
     }
@@ -2140,80 +2287,13 @@ export class StudioCanvasCompositor {
 
       ctx.save();
       drawImageCover(ctx, beatImg, 0, 0, W, H, camZoom, panX, panY);
-      const scrim = ctx.createLinearGradient(0, 0, 0, H);
-      scrim.addColorStop(0, 'rgba(6,10,18,0.08)');
-      scrim.addColorStop(0.5, 'rgba(6,10,18,0.45)');
-      scrim.addColorStop(1, 'rgba(6,10,18,0.92)');
-      ctx.fillStyle = scrim;
-      ctx.fillRect(0, 0, W, H);
-
-      const headSize = Math.round((isVert ? 40 : 52) * vScale);
-      ctx.font = this.displayFont(headSize, 800);
-      const headLines = wrapTextLines(ctx, this.formatHeadline(beat.headline), contentW, 2);
-      const headLineH = headSize * 1.14;
-
-      const subSize = Math.round((isVert ? 22 : 25) * vScale);
-      ctx.font = this.bodyFont(subSize, 500);
-      const subLines = beat.subline ? wrapTextLines(ctx, beat.subline, contentW * 0.92, 2) : [];
-      const subLineH = subSize * 1.3;
-
-      const subBlockH = subLines.length ? subLines.length * subLineH : 0;
-      const headBlockH = headLines.length * headLineH;
-      const pillH = 34 * vScale;
-
-      const baseBottom = H - bottomSafe - 24 * vScale;
-      const subStartY = baseBottom - subBlockH;
-      const headStartY = subStartY - (subLines.length ? 14 * vScale : 0) - headBlockH;
-      const pillY = headStartY - pillH - 16 * vScale;
-
-      if (iconImg) {
-        const badgeSize = 56 * vScale;
-        const badgeX = padX;
-        const badgeY = pillY - badgeSize - 16 * vScale;
-        ctx.save();
-        ctx.shadowColor = palette.accent;
-        ctx.shadowBlur = 20 * vScale;
-        roundRectPath(ctx, badgeX, badgeY, badgeSize, badgeSize, 16 * vScale);
-        ctx.fillStyle = 'rgba(10, 16, 28, 0.72)';
-        ctx.fill();
-        ctx.shadowBlur = 0;
-        ctx.strokeStyle = palette.accent;
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-        drawImageContain(ctx, iconImg, badgeX + 10 * vScale, badgeY + 10 * vScale, badgeSize - 20 * vScale, badgeSize - 20 * vScale);
-        ctx.restore();
-      }
-
-      this.drawPillBadge(ctx, beat.kicker, padX, pillY, project, vScale, 'left', false);
-
-      ctx.font = this.displayFont(headSize, 800);
-      ctx.fillStyle = '#ffffff';
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'top';
-      headLines.forEach((ln, li) => {
-        const lineProg = easeOutExpo(clamp((localT - li * 0.11) / 0.45, 0, 1));
-        ctx.save();
-        ctx.globalAlpha *= lineProg;
-        ctx.shadowColor = 'rgba(0,0,0,0.45)';
-        ctx.shadowBlur = 14 * vScale;
-        ctx.fillText(ln, padX, headStartY + li * headLineH + (1 - lineProg) * 18 * vScale);
-        ctx.restore();
-      });
-
-      if (subLines.length) {
-        const subProg = easeOutCubic(clamp((localT - 0.18) / 0.45, 0, 1));
-        ctx.save();
-        ctx.globalAlpha *= subProg;
-        ctx.font = this.bodyFont(subSize, 500);
-        ctx.fillStyle = 'rgba(241, 245, 249, 0.9)';
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'top';
-        subLines.forEach((ln, li) =>
-          ctx.fillText(ln, padX, subStartY + li * subLineH + (1 - subProg) * 10 * vScale)
-        );
-        ctx.restore();
-      }
-
+      this.drawFullBleedCinemaOverlay(
+        ctx,
+        project,
+        beat,
+        { W, H, isVert, vScale, padX, contentW, bottomSafe, localT },
+        iconImg
+      );
       ctx.restore();
       return;
     }
@@ -2864,6 +2944,116 @@ export class StudioCanvasCompositor {
         ((beat.archetype === 'brand_logo_outro' && beat.showUserLogo !== false) ||
           (beat.archetype === 'hero_3d_title' && beat.showUserLogo))
     );
+
+    // Luxury Apple-Style Typographic Outro when brand_logo_outro has no user logo
+    if (beat.archetype === 'brand_logo_outro' && !showLogo) {
+      const outroHeadSize = Math.round((isVert ? 62 : 74) * vScale);
+      ctx.font = this.displayFont(outroHeadSize, 800);
+      const formattedHead = this.formatHeadline(beat.headline || project.title);
+      const headLines = wrapTextLines(ctx, formattedHead, contentW * 0.92, 3);
+      const headLineH = outroHeadSize * 1.08;
+
+      const kickerLabel = (beat.kicker || '').trim().toUpperCase();
+      const ctaText = (beat.subline || beat.kicker || project.title || beat.headline || 'Batafsil').trim();
+      ctx.font = `700 ${Math.round((isVert ? 19 : 21) * vScale)}px "Inter", system-ui, sans-serif`;
+      const ctaLines = wrapTextLines(ctx, ctaText, contentW * 0.76, 2);
+      const ctaPillW = Math.min(
+        contentW * 0.88,
+        Math.max(240 * vScale, ...ctaLines.map((l) => ctx.measureText(l).width + 68 * vScale))
+      );
+      const ctaPillH = Math.max(52 * vScale, ctaLines.length * 26 * vScale + 24 * vScale);
+
+      const ruleH = 3 * vScale;
+      const kickerH = kickerLabel ? 22 * vScale : 0;
+      const totalBlockH =
+        ruleH +
+        (kickerLabel ? 22 * vScale + kickerH : 0) +
+        22 * vScale +
+        headLines.length * headLineH +
+        30 * vScale +
+        ctaPillH;
+
+      let curY = centerY - totalBlockH / 2;
+
+      // 1. Sleek glowing thin accent divider rule (72 * vScale wide, 3 * vScale tall, animated width reveal)
+      const ruleProg = easeOutExpo(clamp(localT / 0.46, 0, 1));
+      const fullRuleW = 72 * vScale;
+      const animRuleW = Math.max(4 * vScale, fullRuleW * ruleProg);
+      ctx.save();
+      ctx.globalAlpha *= ruleProg;
+      ctx.shadowColor = palette.accent;
+      ctx.shadowBlur = 16 * vScale;
+      const ruleGrad = ctx.createLinearGradient(cx - fullRuleW / 2, curY, cx + fullRuleW / 2, curY);
+      ruleGrad.addColorStop(0, palette.accent);
+      ruleGrad.addColorStop(1, isLight ? palette.ink : '#ffffff');
+      ctx.fillStyle = ruleGrad;
+      roundRectPath(ctx, cx - animRuleW / 2, curY, animRuleW, ruleH, ruleH / 2);
+      ctx.fill();
+      ctx.restore();
+      curY += ruleH + 22 * vScale;
+
+      // 2. Crisp tracked uppercase kicker
+      if (kickerLabel) {
+        const kickerProg = easeOutCubic(clamp((localT - 0.06) / 0.4, 0, 1));
+        ctx.save();
+        ctx.globalAlpha *= kickerProg * 0.92;
+        ctx.font = `700 ${Math.round((isVert ? 14 : 15) * vScale)}px "Inter", system-ui, sans-serif`;
+        ctx.fillStyle = palette.accent;
+        ctx.textBaseline = 'top';
+        this.drawTrackedText(ctx, kickerLabel, cx, curY + (1 - kickerProg) * 8 * vScale, 4.2 * vScale);
+        ctx.restore();
+        curY += kickerH + 20 * vScale;
+      }
+
+      // 3. Bold oversized headline (60–74 * vScale)
+      ctx.font = this.displayFont(outroHeadSize, 800);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      headLines.forEach((ln, i) => {
+        const lineProg = easeOutExpo(clamp((localT - 0.1 - i * 0.09) / 0.48, 0, 1));
+        const ly = curY + i * headLineH + (1 - lineProg) * 18 * vScale;
+        ctx.save();
+        ctx.globalAlpha *= lineProg;
+        if (!isLight) {
+          ctx.shadowColor = 'rgba(0, 0, 0, 0.42)';
+          ctx.shadowBlur = 22 * vScale;
+        }
+        ctx.fillStyle = palette.ink;
+        ctx.fillText(ln, cx, ly, contentW * 0.94);
+        ctx.restore();
+      });
+      curY += headLines.length * headLineH + 30 * vScale;
+
+      // 4. Sleek high-contrast pill CTA with subtle glow
+      const ctaProg = easeOutExpo(clamp((localT - 0.26) / 0.46, 0, 1));
+      const ctaScale = 0.94 + 0.06 * ctaProg;
+      const ctaY = curY + (1 - ctaProg) * 14 * vScale;
+      ctx.save();
+      ctx.globalAlpha *= ctaProg;
+      ctx.translate(cx, ctaY + ctaPillH / 2);
+      ctx.scale(ctaScale, ctaScale);
+      roundRectPath(ctx, -ctaPillW / 2, -ctaPillH / 2, ctaPillW, ctaPillH, ctaPillH / 2);
+      ctx.shadowColor = palette.accent;
+      ctx.shadowBlur = 26 * vScale;
+      ctx.fillStyle = isLight ? '#0f172a' : '#ffffff';
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.lineWidth = 1.2 * vScale;
+      ctx.strokeStyle = isLight ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.85)';
+      ctx.stroke();
+
+      ctx.font = `700 ${Math.round((isVert ? 19 : 21) * vScale)}px "Inter", system-ui, sans-serif`;
+      ctx.fillStyle = isLight ? '#ffffff' : '#090d16';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctaLines.forEach((ln, i) => {
+        const ly = (i - (ctaLines.length - 1) / 2) * 24 * vScale;
+        ctx.fillText(ln, 0, ly, ctaPillW - 28 * vScale);
+      });
+      ctx.restore();
+      return;
+    }
+
     const showIconBadge = Boolean(
       !showLogo &&
         !hasSvgLayers &&

@@ -106,7 +106,7 @@ const VALID_TRANSITIONS = new Set<HyperTransition>(['iris', 'whip', 'blur-swap',
 const VALID_3D = new Set<Hyper3DKind>(['none', 'torus_knot', 'crystal', 'globe', 'rings', 'prism']);
 
 const BANNED_GENERIC_SLOP_RE =
-  /^(?:brand\s*studio|uztrain|ai\s*platforma?|studio\s*craft|kelajakka\s*qo['‘’]?shiling|yuklab\s*oling|endi\s*boshlang|natijani\s*belgilovchi\s*uch\s*ustun|uch\s*qatlamli\s*aqlli\s*tizim|yuqori\s*sifat\s*va\s*aniqlik|barqaror\s*va\s*tezkor\s*ishlash|three\s*pillars\s*of\s*quality|crafted\s*with\s*meaning)$/i;
+  /^(?:brand\s*studio|uztrain|ai\s*platforma?|studio\s*craft|kelajakka\s*qo['ʻ‘’]?shiling|yuklab\s*oling|endi\s*boshlang|.*natijani\s*belgilovchi.*|.*uch\s*qatlamli\s*(?:aqlli\s*)?tizim.*|yuqori\s*sifat\s*va\s*aniqlik|barqaror\s*va\s*tezkor\s*ishlash|three\s*pillars\s*of\s*quality|crafted\s*with\s*meaning|.*boshlang['ʻ‘’]?ichdan\s+dasturxonga.*|.*har\s+bir\s+non\s+ortida\s+inson.*|.*xulosa\s+qilib\s+aytganda.*)$/i;
 
 function truncateWordsCleanly(text: string, maxLen: number): string {
   if (text.length <= maxLen) return text;
@@ -318,8 +318,8 @@ function buildCohesiveFallbackScreenplay(
         durationSec: beatDur,
         transition: 'colour-flood',
         kicker: subject.toUpperCase().slice(0, 22),
-        headline: truncateWordsCleanly(intent.keyMessage, 42) || subject,
-        subline: isMap ? 'Har bir bekatda tirik tarix va ruh' : 'Oddiy narsalar ortidagi haqiqiy ma’no',
+        headline: truncateWordsCleanly(intent.keyMessage, 36) || subject,
+        subline: isMap ? 'Har bir bekatda tirik tarix' : 'Oddiy narsalar ortidagi ma’no',
         narration: isMap
           ? `Siz ${subject} yo‘lida shunchaki manzilni emas, asrlar nafasini his qilasiz.`
           : `Ko‘pchilik ${subject} haqida eshitgan, lekin uning asl siri nimada ekanini bilmaydi.`,
@@ -339,8 +339,8 @@ function buildCohesiveFallbackScreenplay(
         durationSec: beatDur,
         transition: 'whip',
         kicker: isMap ? 'YO‘NALISH XARITASI' : 'ICHKI JARAYON',
-        headline: isMap ? 'Manzildan manzilga jonli hikoya' : 'Natija qanday tug‘iladi?',
-        subline: isMap ? 'Poytaxtdan ko‘hna Samarqand sari' : 'Har bir bosqich o‘ziga xos mehr bilan yaratiladi',
+        headline: isMap ? 'Manzildan manzilga hikoya' : 'Natija qanday tug‘iladi?',
+        subline: isMap ? 'Poytaxtdan Samarqand sari' : 'Har bir bosqich mehr bilan',
         narration: isMap
           ? 'Yo‘l davomida uchta muhim nuqta bir-birini to‘ldirib, safarga chuqur mazmun beradi.'
           : 'Bu yerda tasodif yo‘q — har bir qadam aniq fikr va tajriba asosida qurilgan.',
@@ -373,8 +373,8 @@ function buildCohesiveFallbackScreenplay(
         durationSec: beatDur,
         transition: 'blur-swap',
         kicker: isMap ? 'SAFAR TAASSUROTI' : 'HAQIQIY QIYMAT',
-        headline: isCountdown ? 'Sanoqli soniyalarda tayyor' : isMap ? 'Tezlik va ruhiyat uyg‘unligi' : 'Nega aynan shu yondashuv?',
-        subline: isMap ? 'Qisqa vaqtda boy tarixiy taassurot' : 'Quruq raqamlar emas, seziladigan farq',
+        headline: isCountdown ? 'Sanoqli soniyalarda tayyor' : isMap ? 'Tezlik va ruhiyat uyg‘unligi' : 'Nega aynan shu tanlov?',
+        subline: isMap ? 'Qisqa vaqtda boy taassurot' : 'Quruq raqam emas, sezilarli farq',
         narration: isMap
           ? 'Tezkor harakat tufayli yo‘l charchatmaydi, aksincha yangi kashfiyotlarga ilhom beradi.'
           : 'Haqiqiy sifat shoshqaloqlikda emas, balki har bir mayda detalga berilgan e’tiborda ko‘rinadi.',
@@ -403,7 +403,7 @@ function buildCohesiveFallbackScreenplay(
         durationSec: beatDur,
         transition: 'iris',
         kicker: subject.toUpperCase().slice(0, 22),
-        headline: hasUserImage ? `${subject} bilan his qiling` : isMap ? 'Yo‘lga chiqish vaqti keldi' : `${subject} — o‘z hikoyangiz`,
+        headline: hasUserImage ? `${truncateWordsCleanly(subject, 24)} bilan his qiling` : isMap ? 'Yo‘lga chiqish vaqti' : `${truncateWordsCleanly(subject, 24)} — sizning tanlov`,
         subline: truncateWordsCleanly(intent.keyMessage, 54) || subject,
         narration: isMap
           ? 'Eng yaxshi sayohat — sizga yangi ma’no va iliq xotiralar qoldiradigan safardir.'
@@ -480,8 +480,11 @@ MANDATORY RULES:
    - Beat 1 (reveal): concrete mechanism/craft/journey matching stops/steps/comparison 1-to-1.
    - Beat 2 (proof): real-life value or "kinetic_quote" — NEVER generic "99% / 3x / 24/7" placeholders.
    - Beat ${beatCount - 1} (endcard): clear resonant resolution fitting the prompt.
-   - Complete grammatical sentences with finite verbs in "narration" (6-10 words), synced with "headline" + "subline".
+   - HEADLINE STRICT MAX 2–4 PUNCHY WORDS (<= 30 chars!) — e.g., "Tandirdan issiq patir", "Bir dasturxon atrofida", "Har tong yangi taʼm". NEVER clunky multi-clause headlines!
+   - SUBLINE MAX 3–6 SHORT WORDS (<= 45 chars!) — crisp secondary thought, never repeating headline.
+   - NATURAL UZBEK ADVERTISING VOICE — explicitly BANNED awkward literal translations: "Boshlang'ichdan dasturxonga", "Har bir non ortida inson", "Xulosa qilib aytganda", "Uch qatlamli tizim", "Natijani belgilovchi". Write warm, rhythmic, idiomatic Uzbek that sounds like a real Tashkent creative agency!
    - Uzbek Latin with proper oʻ, gʻ; zero cliché filler ("yuqori sifat va aniqlik", "uch ustun", "AIPlatform", "Brand Studio", Turkish "durak"/"tazelik").
+   - Complete grammatical sentences with finite verbs in "narration" (6-10 words), synced with "headline" + "subline".
    - Real facts/routes only${intent.goalCategory === 'commercial_ad' ? '; sensory warmth for commercial' : ''}.
 4. VARIED ARCHETYPES & CAMERA:
    - Mix: "hero_3d_title", "photo_story_card" ("photoPrompt"), "bento_metrics" ("metrics":[3]), "timeline_steps" ("steps":[3]), "isometric_stack" ("steps":[3]), "comparison_split" ("comparison"), "kinetic_quote" ("quoteHighlight"), "map_route_flow" ("stops":[3]), "countdown_hook" ("countdown"), "brand_logo_outro" ("showUserLogo").
@@ -505,8 +508,8 @@ Return STRICT VALID JSON ONLY (no markdown, no unescaped double quotes):
       "durationSec": 3.2,
       "transition": "colour-flood",
       "kicker": "1-3 WORDS",
-      "headline": "2-5 words in ${langName}",
-      "subline": "1 short line matching narration",
+      "headline": "2-4 punchy words (<=30 chars) in ${langName}",
+      "subline": "3-6 short words (<=45 chars) matching narration",
       "narration": "Complete sentence with verb (6-10 words in ${langName})",
       "mediaQuery": "2-4 English visual keywords",
       "showUserLogo": ${hasUserImage}
@@ -570,9 +573,9 @@ Has Uploaded User Logo/Photo: ${hasUserImage} (role: ${intent.userImageRole})`;
           ? 'whip'
           : 'blur-swap';
 
-        const headline = sanitizeCopy(b?.headline, fbBeat.headline, 64);
+        const headline = sanitizeCopy(b?.headline, fbBeat.headline, 40);
         const kicker = sanitizeCopy(b?.kicker, fbBeat.kicker, 28);
-        const subline = sanitizeCopy(b?.subline, fbBeat.subline, 110);
+        const subline = sanitizeCopy(b?.subline, fbBeat.subline, 64);
         const narration = sanitizeCopy(b?.narration, fbBeat.narration, 210);
 
         const rawStops = Array.isArray(b?.stops) ? b.stops : [];
@@ -756,9 +759,9 @@ async function polishScreenplayCopyWithAI(
     const criticSystem = `You are a Chief Editorial Copywriter reviewing a video script in ${langName}.
 Fix EVERY beat so the video reads like an award-winning documentary or commercial:
 1. LOGICAL SPINE: Beat 0 (hook, NO "Avvalo...") -> Beat 1 (how/steps) -> Beat 2 (proven value) -> Final Beat (clean conclusion).
-2. SCREEN ↔ VOICE MATCH: Each beat's "headline" + "subline" MUST express the exact same core point as its "narration" and "visualItems".
-3. COMPLETE GRAMMAR: Every "narration" MUST be a complete natural sentence ending with a proper verb (6-10 words). Fix incomplete fragments or awkward translations ("yulduz tarmog'i", "modelga o'rgatiladi" -> "model o'qitiladi", "durak" -> "bekat").
-4. ZERO FAKE CLICHES: Remove invented generic names ("AIPlatform", "Brand Studio", "UzTrain") or template headings ("Natijani belgilovchi uch ustun") unless explicitly in user prompt.
+2. SCREEN ↔ VOICE MATCH & TIGHT LUXURY COPY: Each beat's "headline" MUST be STRICT MAX 2–4 PUNCHY WORDS (<= 30 chars, e.g. "Tandirdan issiq patir", "Bir dasturxon atrofida", "Har tong yangi taʼm"). "subline" MUST be MAX 3–6 SHORT WORDS (<= 45 chars), never repeating headline. Both MUST match "narration" and "visualItems".
+3. NATURAL UZBEK AGENCY VOICE & COMPLETE GRAMMAR: Every "narration" MUST be a complete natural sentence ending with a proper verb (6-10 words). Write warm, rhythmic, idiomatic Uzbek like a real Tashkent creative agency — fix literal translations ("Boshlang'ichdan dasturxonga", "Har bir non ortida inson", "Xulosa qilib aytganda", "yulduz tarmog'i", "modelga o'rgatiladi" -> "model o'qitiladi", "durak" -> "bekat").
+4. ZERO FAKE CLICHES: Remove invented generic names ("AIPlatform", "Brand Studio", "UzTrain") or template headings ("Natijani belgilovchi uch ustun", "Uch qatlamli tizim") unless explicitly in user prompt.
 
 Return STRICT JSON ONLY:
 {"beats":[{"i":0,"kicker":"...","headline":"...","subline":"...","narration":"..."}]}`;
@@ -788,8 +791,8 @@ Return STRICT JSON ONLY:
       return {
         ...orig,
         kicker: sanitizeCopy(fix.kicker, orig.kicker, 28),
-        headline: sanitizeCopy(fix.headline, orig.headline, 64),
-        subline: sanitizeCopy(fix.subline, orig.subline, 110),
+        headline: sanitizeCopy(fix.headline, orig.headline, 40),
+        subline: sanitizeCopy(fix.subline, orig.subline, 64),
         narration: sanitizeCopy(fix.narration, orig.narration, 210),
       };
     });

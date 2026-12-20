@@ -4,7 +4,7 @@ import { Muxer, ArrayBufferTarget } from 'mp4-muxer';
 import type { StudioProject } from './types';
 import { StudioCanvasCompositor } from './clientRenderer';
 import { renderStudioMusicLoopBuffer } from './bgMusicEngine';
-import { scheduleBeatTransitionSfx, scheduleHookImpactSfx } from './sfxEngine';
+import { preloadStudioSfx, scheduleBeatTransitionSfx, scheduleHookImpactSfx } from './sfxEngine';
 
 export type ExportQuality = 'hd' | 'fullhd';
 
@@ -245,6 +245,7 @@ export async function synthesizeMixedAudioBuffer(
   const sampleRate = 48000;
   const totalSamples = Math.max(sampleRate, Math.ceil(totalSec * sampleRate));
   const offline = new OfflineAudioContext(2, totalSamples, sampleRate);
+  await preloadStudioSfx(offline);
 
   const bgGainNode = offline.createGain();
   const baseVol = Math.max(0.02, Math.min(0.45, project.bgMusicVolume ?? 0.16));
