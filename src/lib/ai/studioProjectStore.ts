@@ -205,40 +205,39 @@ export function resolveCohesiveFormat(
 
 function resolveCohesiveTemplateForFormat(
   format: CohesiveVideoFormat,
-  combinedText: string,
-  aspect: VideoAspectRatio
+  prompt: string,
+  primarySite: CrawledSiteProfile | null
 ) {
+  const combinedText = `${prompt || ''} ${primarySite?.url || ''} ${primarySite?.title || ''} ${primarySite?.description || ''}`;
   if (format === 'saas-launch') {
-    if (/\b(ai\b|sun['ʻ‘’]?iy|code|kod|api|terminal|cloud|server|dasturlash|cyber|kiber)\b/i.test(combinedText)) {
-      return getStudioTemplate('emerald-tech-explainer');
+    if (
+      /\b(ai\b|sun['ʻ‘’]?iy|kiber|cyber|xavfsiz|security|tahlil|analytics|radar|kosmos|ilm|fan|data)\b/i.test(
+        combinedText
+      )
+    ) {
+      return getStudioTemplate('opus-radar-scan');
     }
-    return getStudioTemplate('apple-keynote');
+    return getStudioTemplate('opus-dark-keynote');
   }
   if (format === 'editorial-reels') {
     if (
-      aspect === '9:16' ||
-      /\b(top\s*\d|reyting|yangilik|xabar|sirlar|reels|tiktok|shorts)\b/i.test(combinedText)
+      /\b(tarix|arxiv|hujjatli|yodgorlik|samarqand|buxoro|xiva)\b/i.test(
+        combinedText
+      )
     ) {
-      return getStudioTemplate('crimson-editorial-reels');
+      return getStudioTemplate('opus-archive-lighttable');
     }
-    return getStudioTemplate('vox-editorial');
+    return getStudioTemplate('opus-briefing-board');
   }
   // 'cinema-commercial'
   if (
-    /\b(luxury|hasamat|premium|oltin|gold|watch|soat|restoran|restaurant|hotel|mehmonxona|jewelry|zargar)\b/i.test(
+    /\b(tarix|yodgorlik|samarqand|buxoro|xiva|registon|meros|muzey|sayohat|arxeolog|arxiv|qadimiy)\b/i.test(
       combinedText
     )
   ) {
-    return getStudioTemplate('luxury-gold');
+    return getStudioTemplate('opus-archive-lighttable');
   }
-  if (
-    /\b(nature|tabiat|eco|eko|organic|organik|sayohat|travel|tour|turizm|tog['ʻ‘’]?|mountain|garden|bog['ʻ‘’]?)\b/i.test(
-      combinedText
-    )
-  ) {
-    return getStudioTemplate('nature-organic');
-  }
-  return getStudioTemplate('cinema-3d');
+  return getStudioTemplate('opus-art-deco');
 }
 
 function resolveBgMusicPresetForFormat(
@@ -375,7 +374,7 @@ export async function createStudioProjectFromPrompt(params: {
   const cohesiveFormat = resolveCohesiveFormat(prompt, primarySite);
   const resolvedTemplate = isValidStudioTemplateId(templateId)
     ? getStudioTemplate(templateId)
-    : resolveCohesiveTemplateForFormat(cohesiveFormat, combinedFormatText, resolvedAspect);
+    : resolveCohesiveTemplateForFormat(cohesiveFormat, prompt, primarySite);
   const resolvedBgMusicPreset = resolveBgMusicPresetForFormat(cohesiveFormat, combinedFormatText);
   const activePalette = resolvedTemplate.palette || (STUDIO_THEME_PRESETS[intent.themeId] || STUDIO_THEME_PRESETS['ocean-deep']).palette;
 

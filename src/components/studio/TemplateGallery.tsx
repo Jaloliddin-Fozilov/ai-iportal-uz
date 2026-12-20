@@ -26,6 +26,42 @@ export const TemplatePreviewThumbnail: React.FC<TemplatePreviewThumbnailProps> =
   const { palette } = tpl;
 
   const bgPatternStyle: React.CSSProperties = (() => {
+    switch (tpl.id) {
+      case 'opus-dark-keynote':
+        return {
+          backgroundColor: '#05070c',
+          backgroundImage:
+            'radial-gradient(circle at 50% 10%, rgba(56,189,248,0.22), transparent 60%), linear-gradient(rgba(148,163,184,0.12) 1px, transparent 1px), linear-gradient(90deg, rgba(148,163,184,0.12) 1px, transparent 1px)',
+          backgroundSize: '100% 100%, 16px 16px, 16px 16px',
+        };
+      case 'opus-art-deco':
+        return {
+          background:
+            'repeating-conic-gradient(from -12deg at 50% 55%, rgba(212,175,55,0.14) 0deg 7deg, transparent 7deg 18deg), radial-gradient(circle at 50% 50%, #1c150c, #070504 82%)',
+        };
+      case 'opus-archive-lighttable':
+        return {
+          backgroundColor: '#eaedf1',
+          backgroundImage:
+            'radial-gradient(circle at 50% 48%, rgba(255,255,255,0.92), rgba(203,213,225,0.45) 75%), radial-gradient(rgba(15,23,42,0.14) 1px, transparent 1px)',
+          backgroundSize: '100% 100%, 10px 10px',
+        };
+      case 'opus-radar-scan':
+        return {
+          backgroundColor: '#03060a',
+          backgroundImage:
+            'conic-gradient(from 215deg at 50% 52%, rgba(34,211,238,0.24) 0deg, transparent 58deg, transparent 360deg), linear-gradient(rgba(34,211,238,0.1) 1px, transparent 1px), linear-gradient(90deg, rgba(34,211,238,0.1) 1px, transparent 1px)',
+          backgroundSize: '100% 100%, 14px 14px, 14px 14px',
+        };
+      case 'opus-briefing-board':
+        return {
+          backgroundColor: '#f3f4f6',
+          backgroundImage: 'radial-gradient(rgba(17,24,39,0.16) 1px, transparent 1px)',
+          backgroundSize: '10px 10px',
+        };
+      default:
+        break;
+    }
     switch (tpl.backdropStyle) {
       case 'emerald-godrays':
         return {
@@ -133,6 +169,59 @@ export const TemplatePreviewThumbnail: React.FC<TemplatePreviewThumbnailProps> =
       }`}
     >
       {/* Signature Frame Overlays */}
+      {tpl.id === 'opus-dark-keynote' && (
+        <div
+          className="absolute inset-x-3 inset-y-2 rounded-lg border pointer-events-none"
+          style={{
+            borderColor: 'rgba(148,163,184,0.28)',
+            background: 'linear-gradient(180deg, rgba(255,255,255,0.06), rgba(255,255,255,0.01))',
+          }}
+        />
+      )}
+      {tpl.id === 'opus-art-deco' && (
+        <>
+          <div
+            className="absolute inset-1.5 pointer-events-none border"
+            style={{ borderColor: `${palette.accent}aa` }}
+          />
+          <div
+            className="absolute inset-2.5 pointer-events-none border"
+            style={{ borderColor: `${palette.accent}55` }}
+          />
+        </>
+      )}
+      {tpl.id === 'opus-archive-lighttable' && (
+        <>
+          <div className="absolute inset-x-3 inset-y-2 rounded-sm border border-slate-400/70 bg-white/75 shadow-xs pointer-events-none" />
+          <div
+            className="absolute bottom-1.5 right-2 w-4 h-4 rounded-full border-2 pointer-events-none"
+            style={{ borderColor: palette.accent, backgroundColor: 'rgba(255,255,255,0.6)' }}
+          />
+        </>
+      )}
+      {tpl.id === 'opus-radar-scan' && (
+        <>
+          <div
+            className="absolute w-14 h-14 rounded-full border pointer-events-none opacity-45"
+            style={{ borderColor: palette.accent }}
+          />
+          <div
+            className="absolute w-8 h-8 rounded-full border border-dashed pointer-events-none opacity-55"
+            style={{ borderColor: palette.accent }}
+          />
+          <div className="absolute top-1.5 left-1.5 w-2 h-2 border-t border-l" style={{ borderColor: palette.accent }} />
+          <div className="absolute top-1.5 right-1.5 w-2 h-2 border-t border-r" style={{ borderColor: palette.accent }} />
+          <div className="absolute bottom-1.5 left-1.5 w-2 h-2 border-b border-l" style={{ borderColor: palette.accent }} />
+          <div className="absolute bottom-1.5 right-1.5 w-2 h-2 border-b border-r" style={{ borderColor: palette.accent }} />
+        </>
+      )}
+      {tpl.id === 'opus-briefing-board' && (
+        <>
+          <div className="absolute inset-x-3 inset-y-2 rounded border border-slate-300 bg-white/85 shadow-xs pointer-events-none" />
+          <div className="absolute top-1.5 left-4 w-1.5 h-1.5 rounded-full bg-red-500 shadow-xs pointer-events-none" />
+          <div className="absolute bottom-2 inset-x-6 h-0.5 bg-amber-400/80 rounded-full pointer-events-none" />
+        </>
+      )}
       {tpl.id === 'luxury-gold' && (
         <div
           className="absolute inset-1.5 pointer-events-none border"
