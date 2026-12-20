@@ -115,7 +115,7 @@ function splitText(text: string, limit = 160, hard = 240): string[] {
 }
 
 function pocketText(text: string, tags: string): string {
-  const spoken = normalizeUzbekTextForTts(text);
+  const spoken = normalizeUzbekTextForTts(text, { phoneticizeForeign: true });
   let t = Array.from(spoken.replace(APOSTROPHES, "'"))
     .map((c) => (c in PUNCT_MAP ? PUNCT_MAP[c] : c))
     .join('');
@@ -129,14 +129,14 @@ function pocketText(text: string, tags: string): string {
 function tagsForVoiceStyle(style: StudioVoiceStyle): string {
   switch (style) {
     case 'promo':
-      return ROLES.operator + MANNERS.persuasive + PACES.fast;
+      return ROLES.narrator + MANNERS.persuasive;
     case 'documentary':
       return ROLES.narrator + MANNERS.article;
     case 'warm':
       return ROLES.assistant + MANNERS.warm;
     case 'reels':
     default:
-      return ROLES.narrator + MANNERS.news + PACES.fast;
+      return ROLES.narrator + MANNERS.warm;
   }
 }
 
@@ -541,7 +541,7 @@ class ClientGapiringEngine {
     style: StudioVoiceStyle;
   }): Promise<{ samples: Float32Array; sampleRate: number; durationSec: number }> {
     const { text, gender, style } = params;
-    const normalizedText = normalizeUzbekTextForTts(text);
+    const normalizedText = normalizeUzbekTextForTts(text, { phoneticizeForeign: true });
     const voiceCode = gender === 'female' ? 'f1' : 'm1';
     const tags = tagsForVoiceStyle(style);
     const pieces = splitText(normalizedText, 160, 240);

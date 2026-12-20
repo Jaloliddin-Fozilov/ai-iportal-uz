@@ -298,7 +298,7 @@ export const ChatInterface: React.FC = () => {
       // Server only drafts AI screenplay & photos — BOTH voiceover synthesis AND MP4 encoding happen on user's device.
       if (videoMode !== 'ai-cinema') {
         setTargetProgress(8, 'AI ssenariy va 3D sahnalar tayyorlanmoqda...');
-        const useClientTts = isClientGapiringSupported();
+        const useClientTts = false;
 
         const studioRes = await fetch('/api/v1/videos/studio', {
           method: 'POST',

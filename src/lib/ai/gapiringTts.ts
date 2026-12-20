@@ -119,7 +119,7 @@ function splitUzbekText(text: string, limit = 160, hard = 240): string[] {
 }
 
 function formatPocketText(text: string, tags: string): string {
-  const spoken = normalizeUzbekTextForTts(text);
+  const spoken = normalizeUzbekTextForTts(text, { phoneticizeForeign: true });
   let t = Array.from(spoken.replace(APOSTROPHES, "'"))
     .map((c) => (c in PUNCT_MAP ? PUNCT_MAP[c] : c))
     .join('');
@@ -133,14 +133,14 @@ function formatPocketText(text: string, tags: string): string {
 function tagsForStyle(style: UzbekVoiceStyle): string {
   switch (style) {
     case 'promo':
-      return ROLES.operator + MANNERS.persuasive + PACES.fast;
+      return ROLES.narrator + MANNERS.persuasive;
     case 'documentary':
       return ROLES.narrator + MANNERS.article;
     case 'warm':
       return ROLES.assistant + MANNERS.warm;
     case 'reels':
     default:
-      return ROLES.narrator + MANNERS.news + PACES.fast;
+      return ROLES.narrator + MANNERS.warm;
   }
 }
 

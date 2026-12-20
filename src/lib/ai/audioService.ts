@@ -2,6 +2,11 @@ import { LoadBalancer } from '../core/balancer';
 import { CircuitBreaker } from '../core/circuitBreaker';
 import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
 import { synthesizeWithGapiringTts, type UzbekVoiceStyle } from './gapiringTts';
+import {
+  synthesizeMultilingualSpeech,
+  segmentMultilingualText,
+  type SpokenLang,
+} from './multilingualTtsService';
 
 export type { UzbekVoiceStyle };
 
@@ -319,8 +324,8 @@ export async function transcribeAudio(params: {
 
 /**
  * Text-to-Speech (TTS) Voice Synthesis Engine (100% Free Forever)
- * - Tier 1 (Uzbek): Local Gapiring Large v2 Pure C Engine (24kHz + Broadcast EQ/Compressor Mastering)
- * - Tier 2 / Russian & English: Microsoft Edge Neural HD 96kbps (Sardor, Madina, Dmitry, Svetlana, Jenny)
+ * - Primary Tier: Studio Broadcast Multilingual Neural HD (Uzbek + Russian + English in one sentence!)
+ * - Fallback Tier: Local Gapiring Large v2 Pure C Engine (Uzbek) or single-voice Microsoft Edge Neural
  */
 export async function generateSpeech(params: {
   text: string;
@@ -341,12 +346,43 @@ export async function generateSpeech(params: {
   const isRussian = lowerVoice.includes('ru') || lowerVoice.includes('svetlana') || lowerVoice.includes('dmitry');
   const isEnglish = lowerVoice.includes('en') || lowerVoice.includes('jenny') || lowerVoice.includes('andrew');
 
-  // Tier 1: Local Gapiring Large v2 Pure C Engine for Uzbek!
+  const gender: 'male' | 'female' = isFemale ? 'female' : 'male';
+  const defaultLang: SpokenLang = isRussian ? 'ru' : isEnglish ? 'en' : 'uz';
+
+  // PRIMARY TIER: Studio Broadcast Multilingual Neural HD (UZ + RU + EN in one sentence)
+  try {
+    const plannedSegments = segmentMultilingualText(cleanText, defaultLang);
+    if (plannedSegments.length > 0) {
+      const clampedSpeed = typeof params.speed === 'number' && Number.isFinite(params.speed)
+        ? Math.min(1.5, Math.max(0.6, params.speed))
+        : 1.0;
+      const pctDelta = Math.round((clampedSpeed - 1.0) * 100) + 2;
+      const rate = `${pctDelta >= 0 ? '+' : ''}${pctDelta}%`;
+      const mttsRes = await synthesizeMultilingualSpeech({
+        text: cleanText,
+        gender,
+        defaultLang,
+        rate,
+      });
+      if (mttsRes.audioBuffer && mttsRes.audioBuffer.length > 0) {
+        return {
+          audioBuffer: mttsRes.audioBuffer,
+          contentType: 'audio/mpeg',
+          provider: 'msedge',
+          voice: mttsRes.voice,
+        };
+      }
+    }
+  } catch (mttsErr: unknown) {
+    console.warn('[AudioService] Multilingual Neural TTS failed, falling back:', mttsErr);
+  }
+
+  // FALLBACK TIER 1: Local Gapiring Large v2 Pure C Engine for Uzbek
   if (!isRussian && !isEnglish) {
     try {
       const gapRes = await synthesizeWithGapiringTts({
         text: cleanText,
-        gender: isFemale ? 'female' : 'male',
+        gender,
         style,
       });
       if (gapRes && gapRes.audioBuffer.length > 0) {

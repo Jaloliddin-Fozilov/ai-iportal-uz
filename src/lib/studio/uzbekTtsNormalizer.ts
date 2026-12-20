@@ -85,7 +85,147 @@ function decimalStringToUzbek(raw: string): string {
   return `${intWords} butun ${zeroWords}${fracWords}`.trim();
 }
 
-export function normalizeUzbekTextForTts(input: string): string {
+export interface UzbekTtsNormalizeOptions {
+  forEdgeNeural?: boolean;
+  phoneticizeForeign?: boolean;
+}
+
+const SUFFIXED_FOREIGN_RULES: ReadonlyArray<[RegExp, string]> = [
+  [/\bAI['ʻʼ]?(da|dan|ga|ni|ning|lar|siz|li)\b/g, 'ey-ay'],
+  [/\bai['ʻʼ](da|dan|ga|ni|ning|lar|siz|li)\b/g, 'ey-ay'],
+  [/\bYouTube['ʻʼ]?(da|dan|ga|ni|ning)\b/gi, 'yutyub'],
+  [/\bChatGPT['ʻʼ]?(da|dan|ga|ni|ning)\b/gi, 'chat ji-pi-ti'],
+  [/\bReels['ʻʼ]?(da|dan|ga|ni|ning|lar)\b/gi, 'rils'],
+  [/\biPhone['ʻʼ]?(da|dan|ga|ni|ning|lar)\b/gi, 'ayfon'],
+  [/\bGoogle['ʻʼ]?(da|dan|ga|ni|ning)\b/gi, 'gugl'],
+  [/\bApple['ʻʼ]?(da|dan|ga|ni|ning)\b/gi, 'epl'],
+  [/\bSaaS['ʻʼ]?(da|dan|ga|ni|ning)\b/gi, 'saas'],
+  [/\bAPI['ʻʼ]?(da|dan|ga|ni|ning)\b/gi, 'ey-pi-ay'],
+  [/\bGPU['ʻʼ]?(da|dan|ga|ni|ning)\b/gi, 'ji-pi-yu'],
+];
+
+const FOREIGN_WORD_RULES: ReadonlyArray<[RegExp, string]> = [
+  [/\bOpenAI\b/gi, 'open ey ay'],
+  [/\bChatGPT\b/gi, 'chat ji pi ti'],
+  [/\bYouTube\b/gi, 'yutyub'],
+  [/\biPortal\b/gi, 'ay portal'],
+  [/\biPhone\b/gi, 'ayfon'],
+  [/\bGoogle\b/gi, 'gugl'],
+  [/\bApple\b/gi, 'epl'],
+  [/\bReels\b/gi, 'rils'],
+  [/\bShorts\b/gi, 'shorts'],
+  [/\bCloud\b/gi, 'klaud'],
+  [/\bDesign\b/gi, 'dizayn'],
+  [/\bStudio\b/gi, 'studio'],
+  [/\bPremium\b/gi, 'premium'],
+  [/\bStartup\b/gi, 'startap'],
+  [/\bMarketing\b/gi, 'marketing'],
+  [/\bSoftware\b/gi, 'softver'],
+  [/\bVideo\b/gi, 'video'],
+  [/\bAudio\b/gi, 'audio'],
+  [/\bPhoto\b/gi, 'foto'],
+  [/\bSaaS\b/gi, 'saas'],
+  [/\bAPI\b/gi, 'ey pi ay'],
+  [/\bGPU\b/gi, 'ji pi yu'],
+  [/\bCPU\b/gi, 'si pi yu'],
+  [/\bMP4\b/gi, "em pi to'rt"],
+  [/\bSEO\b/gi, 'es i o'],
+  [/\bSMM\b/gi, 'es em em'],
+  [/\bAI\b/g, 'ey ay'],
+  [/\bHD\b/gi, 'eych di'],
+  [/\bUI\b/gi, 'yu ay'],
+  [/\bUX\b/gi, 'yu eks'],
+  [/\bIT\b/g, 'ay ti'],
+  [/\bPro\b/gi, 'pro'],
+];
+
+const CYRILLIC_MAP: Record<string, string> = {
+  а: 'a',
+  б: 'b',
+  в: 'v',
+  г: 'g',
+  д: 'd',
+  ё: 'yo',
+  ж: 'j',
+  з: 'z',
+  и: 'i',
+  й: 'y',
+  к: 'k',
+  л: 'l',
+  м: 'm',
+  н: 'n',
+  о: 'o',
+  п: 'p',
+  р: 'r',
+  с: 's',
+  т: 't',
+  у: 'u',
+  ф: 'f',
+  х: 'x',
+  ц: 'ts',
+  ч: 'ch',
+  ш: 'sh',
+  щ: 'shch',
+  ъ: "'",
+  ы: 'i',
+  ь: '',
+  э: 'e',
+  ю: 'yu',
+  я: 'ya',
+  ў: "o'",
+  қ: 'q',
+  ғ: "g'",
+  ҳ: 'h',
+};
+
+function expandUzDomains(text: string): string {
+  return text.replace(
+    /\b(?:https?:\/\/)?(?:www\.)?([a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)\.uz(['ʻʼ]?(?:da|dan|ga|ni|ning|lar|siz|li))?\b/gi,
+    (_, host: string, suffix?: string) => {
+      const spokenHost = host.replace(/\./g, ' nuqta ');
+      const cleanSuffix = suffix ? suffix.replace(/^['ʻʼ]/, '').toLowerCase() : '';
+      return `${spokenHost} nuqta uz${cleanSuffix}`;
+    }
+  );
+}
+
+/** Transliterates Uzbek-suffixed foreign brands/acronyms (e.g. AI'ning, YouTube'da) into natural Uzbek phonetics. */
+export function phoneticizeUzbekSuffixedForeign(text: string): string {
+  let out = text;
+  for (const [pattern, stem] of SUFFIXED_FOREIGN_RULES) {
+    out = out.replace(pattern, (_, suffix: string) => `${stem}${suffix.toLowerCase()}`);
+  }
+  return out;
+}
+
+function transliterateCyrillicToUzbekLatin(text: string): string {
+  return text.replace(/[\u0400-\u04FF]+/g, (word) => {
+    const chars = Array.from(word);
+    let out = '';
+    for (let i = 0; i < chars.length; i++) {
+      const lower = chars[i].toLowerCase();
+      if (lower === 'е') {
+        const prev = i > 0 ? chars[i - 1].toLowerCase() : '';
+        const isAfterConsonant = i > 0 && !'аеёиоуыэюяъьў'.includes(prev);
+        out += isAfterConsonant ? 'e' : 'ye';
+      } else if (lower in CYRILLIC_MAP) {
+        out += CYRILLIC_MAP[lower];
+      }
+    }
+    return out;
+  });
+}
+
+/** Transliterates standalone English terms/acronyms and Cyrillic words into readable Uzbek-Latin phonetics for monolingual Gapiring TTS. */
+export function phoneticizeForeign(text: string): string {
+  let out = text;
+  for (const [pattern, replacement] of FOREIGN_WORD_RULES) {
+    out = out.replace(pattern, replacement);
+  }
+  return transliterateCyrillicToUzbekLatin(out);
+}
+
+export function normalizeUzbekTextForTts(input: string, options?: UzbekTtsNormalizeOptions): string {
   if (!input) return '';
 
   // Strip invisible zero-width / formatting chars and normalize all Unicode spaces to ASCII space
@@ -106,6 +246,9 @@ export function normalizeUzbekTextForTts(input: string): string {
 
   // Join space-separated thousands (e.g. "1 500 000" -> "1500000")
   text = text.replace(/\b(\d{1,3}(?:\s\d{3})+)\b/g, (m) => m.replace(/\s+/g, ''));
+
+  // Expand bare .uz domains before numeric/symbol normalization
+  text = expandUzDomains(text);
 
   // Common unit/tech expressions before generic numbers
   text = text.replace(/\b24\/7\b/g, "yigirma to'rt soat, yetti kun");
@@ -173,6 +316,14 @@ export function normalizeUzbekTextForTts(input: string): string {
   // Remaining standalone numbers (integers, decimals, thousand-separated)
   text = text.replace(/\b\d+(?:[.,]\d+)*\b/g, (m) => decimalStringToUzbek(m));
 
+  // Phoneticize Uzbek-suffixed foreign acronyms/brands for all TTS engines (Edge Neural & Gapiring)
+  text = phoneticizeUzbekSuffixedForeign(text);
+
+  // Full English + Cyrillic phoneticization for monolingual Gapiring TTS
+  if (options?.phoneticizeForeign) {
+    text = phoneticizeForeign(text);
+  }
+
   // Separate ALL intra-word hyphens/dashes (e.g. rang-barang, o'z-o'zidan, non-breaking hyphen) -> space
   // Run twice so chained hyphens like "bir-ikki-uch" are all separated cleanly
   const dashRe = /([\p{L}'])[\u2010-\u2015\u2212\uFE58\uFE63\uFF0D-]+([\p{L}'])/gu;
@@ -211,6 +362,13 @@ export function normalizeUzbekTextForTts(input: string): string {
     .replace(/^[,.\s]+/, '')
     .replace(/\s+/g, ' ')
     .trim();
+
+  // For Microsoft Edge uz-UZ Neural voices, convert o'/g' to U+02BB (ʻ) and remaining intra-word apostrophes to glottal stop U+02BC (ʼ)
+  if (options?.forEdgeNeural === true) {
+    text = text
+      .replace(/([OoGg])['ʻʼ‘’‛′`]/g, '$1\u02BB')
+      .replace(/([a-zA-Z])['‘’‛′`]([a-zA-Z])/g, '$1\u02BC$2');
+  }
 
   // Restore preserved Gapiring tags
   text = text.replace(/__GAP_TAG_(\d+)__/g, (_, idx) => tags[Number(idx)] || '');

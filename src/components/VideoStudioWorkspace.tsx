@@ -173,7 +173,7 @@ export const VideoStudioWorkspace: React.FC<{ projectId: string }> = ({ projectI
   // Media & TTS Loading States
   const [ttsLoadingBeatId, setTtsLoadingBeatId] = useState<string | null>(null);
   const [batchTtsLoading, setBatchTtsLoading] = useState(false);
-  const [ttsMode, setTtsMode] = useState<'device' | 'server'>('device');
+  const [ttsMode, setTtsMode] = useState<'device' | 'server'>('server');
   const [clientTtsStatus, setClientTtsStatus] = useState<{ pct: number; stage: string } | null>(null);
   const [aiMediaLoading, setAiMediaLoading] = useState<string | null>(null);
   const autoTtsTriggeredRef = useRef(false);
