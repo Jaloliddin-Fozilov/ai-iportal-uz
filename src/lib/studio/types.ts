@@ -29,7 +29,9 @@ export type StudioCaptionStyle =
   | 'neon-glow'
   | 'typewriter-bar'
   | 'editorial-serif'
-  | 'minimal-subtitle';
+  | 'minimal-subtitle'
+  | 'viral-karaoke'
+  | 'figma-highlight';
 export type StudioVoiceStyle = 'reels' | 'promo' | 'documentary' | 'warm';
 export type StudioImageRole = 'auto' | 'brand_logo' | 'scene_photo' | 'style_reference';
 export type StudioVisualMode = 'hybrid' | 'cinema-media' | 'motion-svg';
@@ -46,7 +48,21 @@ export type StudioBeatArchetype =
   | 'countdown_hook'
   | 'comparison_split'
   | 'kinetic_quote'
-  | 'brand_logo_outro';
+  | 'brand_logo_outro'
+  | 'pain_cards_fan'
+  | 'bento_stack_grid'
+  | 'strikethrough_compare'
+  | 'terminal_typing'
+  | 'matrix_nodes'
+  | 'social_cta_card';
+
+export interface StudioBentoCardItem {
+  icon?: string;
+  title: string;
+  subtitle: string;
+  badge?: string;
+  bad?: boolean;
+}
 
 export interface StudioRouteStop {
   name: string;
@@ -122,6 +138,28 @@ export interface StudioBeat {
     rightPoints: string[];
   };
   quoteHighlight?: string;
+  /** Second colored punchy line of a 2-line viral headline (e.g. "All of it, free.") */
+  headlineAccent?: string;
+  /** Dark or light architectural backdrop override for polarity-flipping styles */
+  polarity?: 'dark' | 'light';
+  /** Key word highlighted in captions (Figma orange bounding box or electric accent) */
+  highlightWord?: string;
+  /** Command & output lines for live typing terminal_typing scenes */
+  terminalLines?: string[];
+  /** Keyword & URL/DM badge for interactive social_cta_card / identity reveals */
+  ctaKeyword?: string;
+  ctaUrl?: string;
+  /** Subtle bottom editorial citation (e.g. "ai.iportal.uz · Studio → Export") */
+  footnote?: string;
+  /** Rich structured cards for pain_cards_fan & progressive bento_stack_grid */
+  bentoCards?: StudioBentoCardItem[];
+  /** Node activation matrix config for matrix_nodes (e.g. 24 total, 6 active) */
+  matrixConfig?: {
+    total: number;
+    active: number;
+    label: string;
+    nodePrefix?: string;
+  };
   audioDataUrl?: string | null;
   audioDurationSec?: number;
   hideCaption?: boolean;

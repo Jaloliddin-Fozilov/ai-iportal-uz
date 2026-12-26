@@ -2,13 +2,16 @@
 
 import React, { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   BarChart3,
   Box,
   Film,
   Globe,
+  Grid3X3,
   Image as ImageIcon,
   ImagePlus,
   Layers,
+  LayoutGrid,
   Loader2,
   MapPin,
   Mic,
@@ -18,10 +21,12 @@ import {
   Plus,
   Quote,
   RefreshCw,
+  Share2,
   SlidersHorizontal,
   Sparkles,
   SplitSquareHorizontal,
   Subtitles,
+  Terminal,
   Timer,
   Trash2,
   Type,
@@ -69,6 +74,12 @@ const ARCHETYPE_ITEMS: {
   icon: React.FC<{ className?: string }>;
 }[] = [
   { value: 'hero_3d_title', label: '3D Sarlavha', icon: Type },
+  { value: 'pain_cards_fan', label: '3D Kartalar', icon: AlertTriangle },
+  { value: 'bento_stack_grid', label: 'Bento Setka', icon: LayoutGrid },
+  { value: 'strikethrough_compare', label: 'Taqqos ×/✓', icon: SplitSquareHorizontal },
+  { value: 'terminal_typing', label: 'Terminal', icon: Terminal },
+  { value: 'matrix_nodes', label: 'Matritsa', icon: Grid3X3 },
+  { value: 'social_cta_card', label: 'Ijtimoiy CTA', icon: Share2 },
   { value: 'photo_story_card', label: 'Rasm', icon: ImageIcon },
   { value: 'website_showcase', label: 'Sayt 3D', icon: Globe },
   { value: 'bento_metrics', label: 'Statistika', icon: BarChart3 },
@@ -266,13 +277,45 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
         { tag: '02 · Markaz', name: 'Samarqand', fact: 'Asosiy tarixiy bekat' },
         { tag: '03 · Manzil', name: 'Buxoro', fact: 'Yakuniy taassurot' },
       ];
-    } else if (nextArch === 'comparison_split' && !selectedBeat.comparison) {
+    } else if (
+      (nextArch === 'comparison_split' || nextArch === 'strikethrough_compare') &&
+      !selectedBeat.comparison
+    ) {
       patch.comparison = {
         leftTitle: 'An’anaviy usul',
         leftPoints: ['Ko‘p vaqt talab qiladi', 'Qo‘lda tahrirlash qiyin'],
         rightTitle: 'Yangi yondashuv',
         rightPoints: ['Soniyalarda tayyor natija', 'To‘liq nazorat va sifat'],
       };
+    } else if (nextArch === 'pain_cards_fan' && (!selectedBeat.bentoCards || selectedBeat.bentoCards.length === 0)) {
+      patch.bentoCards = [
+        { icon: 'zap', title: 'Sekin jarayon', subtitle: 'Ko‘p qo‘l mehnati ketadi', badge: 'SEKIN', bad: true },
+        { icon: 'chart', title: 'Ortiqcha xarajat', subtitle: 'Har oy qo‘shimcha to‘lov', badge: 'QIMMAT', bad: true },
+        { icon: 'shield', title: 'Tarqoq tizim', subtitle: 'Nazorat qilish qiyin', badge: 'XATO', bad: true },
+      ];
+    } else if (nextArch === 'bento_stack_grid' && (!selectedBeat.bentoCards || selectedBeat.bentoCards.length === 0)) {
+      patch.bentoCards = [
+        { icon: 'globe', title: 'Ochiq kirish', subtitle: 'Har qanday qurilmadan', badge: 'LIVE' },
+        { icon: 'zap', title: 'Tezkor ijro', subtitle: 'Soniyalarda natija', badge: 'FAST' },
+        { icon: 'code', title: 'Aniq tuzilma', subtitle: 'Toza va tushunarli', badge: 'API' },
+        { icon: 'spark', title: 'Avto sifat', subtitle: 'Qo‘shimcha sozlashsiz', badge: 'PRO' },
+      ];
+    } else if (nextArch === 'terminal_typing' && (!selectedBeat.terminalLines || selectedBeat.terminalLines.length === 0)) {
+      patch.terminalLines = [
+        '$ npx iportal-studio@latest init',
+        '› Modullar yuklanmoqda...',
+        '✓ Tayyor → ai.iportal.uz',
+      ];
+    } else if (nextArch === 'matrix_nodes' && !selectedBeat.matrixConfig) {
+      patch.matrixConfig = {
+        total: 24,
+        active: 6,
+        label: '6 / 24 tugun faol',
+        nodePrefix: 'MOD',
+      };
+    } else if (nextArch === 'social_cta_card') {
+      if (!selectedBeat.ctaKeyword) patch.ctaKeyword = 'START';
+      if (!selectedBeat.ctaUrl) patch.ctaUrl = 'ai.iportal.uz';
     } else if (nextArch === 'countdown_hook' && !selectedBeat.countdown) {
       patch.countdown = {
         number: '30',
@@ -589,6 +632,18 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
               </div>
 
               <div>
+                <label className="block text-[10px] text-slate-400 mb-1">
+                  2-qator urg‘u sarlavhasi (Headline Accent)
+                </label>
+                <input
+                  value={selectedBeat.headlineAccent || ''}
+                  onChange={(e) => onUpdateBeat({ headlineAccent: e.target.value || undefined })}
+                  placeholder="Masalan: Hammasi bepul."
+                  className="w-full bg-[#0d1016] border border-[#252a38] focus:border-emerald-500 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-amber-300 placeholder:text-slate-600 outline-none"
+                />
+              </div>
+
+              <div>
                 <label className="block text-[10px] text-slate-400 mb-1">Qo‘shimcha izoh</label>
                 <input
                   value={selectedBeat.subline}
@@ -596,6 +651,66 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                   placeholder="Qisqa izoh yoki CTA matni"
                   className="w-full bg-[#0d1016] border border-[#252a38] focus:border-emerald-500 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 outline-none"
                 />
+              </div>
+
+              {/* Viral Motion Details: Polarity, Highlight Word, CTA Keyword */}
+              <div className="grid grid-cols-2 gap-1.5 pt-1">
+                <div>
+                  <span className="block text-[10px] text-slate-400 mb-1">Fon (Polarity)</span>
+                  <div className="grid grid-cols-2 gap-1 bg-[#0d1016] p-0.5 rounded-lg border border-[#252a38]">
+                    {(
+                      [
+                        { id: 'dark', label: 'Qora' },
+                        { id: 'light', label: 'Oq' },
+                      ] as const
+                    ).map((pol) => (
+                      <button
+                        key={pol.id}
+                        type="button"
+                        onClick={() => onUpdateBeat({ polarity: pol.id })}
+                        className={`py-1 rounded-md text-[10px] font-bold cursor-pointer transition-colors ${
+                          (selectedBeat.polarity || 'dark') === pol.id
+                            ? pol.id === 'light'
+                              ? 'bg-slate-100 text-slate-950'
+                              : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/50'
+                            : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        {pol.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-[10px] text-slate-400 mb-1">Subtitr urg‘u so‘zi</label>
+                  <input
+                    value={selectedBeat.highlightWord || ''}
+                    onChange={(e) => onUpdateBeat({ highlightWord: e.target.value || undefined })}
+                    placeholder="Masalan: bepul"
+                    className="w-full bg-[#0d1016] border border-[#252a38] focus:border-emerald-500 rounded-lg px-2 py-1 text-[11px] text-white placeholder:text-slate-600 outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-1.5">
+                <div>
+                  <label className="block text-[10px] text-slate-400 mb-1">CTA kalit so‘zi</label>
+                  <input
+                    value={selectedBeat.ctaKeyword || ''}
+                    onChange={(e) => onUpdateBeat({ ctaKeyword: e.target.value || undefined })}
+                    placeholder="START / LINK"
+                    className="w-full bg-[#0d1016] border border-[#252a38] focus:border-emerald-500 rounded-lg px-2 py-1 text-[11px] font-mono font-bold text-emerald-300 placeholder:text-slate-600 outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] text-slate-400 mb-1">CTA havola / DM</label>
+                  <input
+                    value={selectedBeat.ctaUrl || ''}
+                    onChange={(e) => onUpdateBeat({ ctaUrl: e.target.value || undefined })}
+                    placeholder="ai.iportal.uz"
+                    className="w-full bg-[#0d1016] border border-[#252a38] focus:border-emerald-500 rounded-lg px-2 py-1 text-[11px] text-slate-200 placeholder:text-slate-600 outline-none"
+                  />
+                </div>
               </div>
 
               <div className="pt-1 border-t border-[#222734]">
@@ -872,7 +987,9 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
               </section>
             )}
 
-            {selectedBeat.archetype === 'comparison_split' && selectedBeat.comparison && (
+            {(selectedBeat.archetype === 'comparison_split' ||
+              selectedBeat.archetype === 'strikethrough_compare') &&
+              selectedBeat.comparison && (
               <section className="space-y-2.5 bg-[#161922] border border-[#232836] rounded-xl p-3">
                 <span className="block text-[10px] font-bold uppercase tracking-[0.08em] text-slate-400">
                   Taqqoslash (Chap vs O‘ng)
@@ -929,6 +1046,174 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                     />
                   ))}
                 </div>
+              </section>
+            )}
+
+            {(selectedBeat.archetype === 'pain_cards_fan' ||
+              selectedBeat.archetype === 'bento_stack_grid') && (
+              <section className="space-y-2 bg-[#161922] border border-[#232836] rounded-xl p-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-bold uppercase tracking-[0.08em] text-slate-400">
+                    {selectedBeat.archetype === 'pain_cards_fan'
+                      ? 'Muammo kartalari'
+                      : `Bento kartalar (${selectedBeat.bentoCards?.length || 0})`}
+                  </span>
+                  {(selectedBeat.bentoCards?.length || 0) < 6 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateBeat({
+                          bentoCards: [
+                            ...(selectedBeat.bentoCards || []),
+                            {
+                              icon: 'spark',
+                              title: 'Yangi modul',
+                              subtitle: 'Qisqa tavsif',
+                              badge: selectedBeat.archetype === 'pain_cards_fan' ? 'XATO' : 'PRO',
+                              bad: selectedBeat.archetype === 'pain_cards_fan',
+                            },
+                          ],
+                        })
+                      }
+                      className="inline-flex items-center gap-0.5 text-[10px] font-bold text-emerald-400 hover:text-emerald-300 cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" /> Qo‘shish
+                    </button>
+                  )}
+                </div>
+                {(selectedBeat.bentoCards || []).map((card, ci) => (
+                  <div key={ci} className="space-y-1.5 bg-[#0e1118] p-2 rounded-lg border border-[#222735]">
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        value={card.title}
+                        onChange={(e) => {
+                          const next = [...(selectedBeat.bentoCards || [])];
+                          next[ci] = { ...card, title: e.target.value };
+                          onUpdateBeat({ bentoCards: next });
+                        }}
+                        placeholder="Sarlavha"
+                        className="flex-1 bg-[#161a24] px-2 py-1 rounded text-xs font-semibold text-white outline-none"
+                      />
+                      <input
+                        value={card.badge || ''}
+                        onChange={(e) => {
+                          const next = [...(selectedBeat.bentoCards || [])];
+                          next[ci] = { ...card, badge: e.target.value };
+                          onUpdateBeat({ bentoCards: next });
+                        }}
+                        placeholder="Teg"
+                        className="w-16 bg-[#161a24] px-2 py-1 rounded text-[10px] font-mono text-emerald-400 outline-none"
+                      />
+                      {(selectedBeat.bentoCards?.length || 0) > 1 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateBeat({
+                              bentoCards: (selectedBeat.bentoCards || []).filter((_, i) => i !== ci),
+                            })
+                          }
+                          className="p-1 text-slate-500 hover:text-rose-400 cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      value={card.subtitle}
+                      onChange={(e) => {
+                        const next = [...(selectedBeat.bentoCards || [])];
+                        next[ci] = { ...card, subtitle: e.target.value };
+                        onUpdateBeat({ bentoCards: next });
+                      }}
+                      placeholder="Qisqa tavsif"
+                      className="w-full bg-[#161a24] px-2 py-1 rounded text-[11px] text-slate-300 outline-none"
+                    />
+                  </div>
+                ))}
+              </section>
+            )}
+
+            {selectedBeat.archetype === 'terminal_typing' && (
+              <section className="space-y-2 bg-[#161922] border border-[#232836] rounded-xl p-3">
+                <span className="block text-[10px] font-bold uppercase tracking-[0.08em] text-slate-400">
+                  Terminal satrlari
+                </span>
+                <textarea
+                  rows={4}
+                  value={(selectedBeat.terminalLines || []).join('\n')}
+                  onChange={(e) =>
+                    onUpdateBeat({
+                      terminalLines: e.target.value.split('\n').slice(0, 5),
+                    })
+                  }
+                  placeholder="$ npx create-app@latest"
+                  className="w-full bg-[#0d1016] border border-[#252a38] focus:border-emerald-500 rounded-lg px-2.5 py-1.5 font-mono text-[11px] text-emerald-300 outline-none resize-none leading-relaxed"
+                />
+              </section>
+            )}
+
+            {selectedBeat.archetype === 'matrix_nodes' && (
+              <section className="space-y-2 bg-[#161922] border border-[#232836] rounded-xl p-3">
+                <span className="block text-[10px] font-bold uppercase tracking-[0.08em] text-slate-400">
+                  Matritsa tugunlari
+                </span>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[10px] text-slate-400 mb-1">Jami tugun</label>
+                    <input
+                      type="number"
+                      min={4}
+                      max={48}
+                      value={selectedBeat.matrixConfig?.total ?? 24}
+                      onChange={(e) =>
+                        onUpdateBeat({
+                          matrixConfig: {
+                            total: Math.max(4, Math.min(48, Number(e.target.value) || 24)),
+                            active: selectedBeat.matrixConfig?.active ?? 6,
+                            label: selectedBeat.matrixConfig?.label || '6 / 24 faol',
+                            nodePrefix: selectedBeat.matrixConfig?.nodePrefix,
+                          },
+                        })
+                      }
+                      className="w-full bg-[#0d1016] border border-[#252a38] rounded-lg px-2 py-1 text-xs font-mono text-white outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] text-slate-400 mb-1">Faol tugun</label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={selectedBeat.matrixConfig?.total ?? 24}
+                      value={selectedBeat.matrixConfig?.active ?? 6}
+                      onChange={(e) =>
+                        onUpdateBeat({
+                          matrixConfig: {
+                            total: selectedBeat.matrixConfig?.total ?? 24,
+                            active: Math.max(1, Number(e.target.value) || 6),
+                            label: selectedBeat.matrixConfig?.label || '6 / 24 faol',
+                            nodePrefix: selectedBeat.matrixConfig?.nodePrefix,
+                          },
+                        })
+                      }
+                      className="w-full bg-[#0d1016] border border-[#252a38] rounded-lg px-2 py-1 text-xs font-mono text-emerald-400 outline-none"
+                    />
+                  </div>
+                </div>
+                <input
+                  value={selectedBeat.matrixConfig?.label || ''}
+                  onChange={(e) =>
+                    onUpdateBeat({
+                      matrixConfig: {
+                        total: selectedBeat.matrixConfig?.total ?? 24,
+                        active: selectedBeat.matrixConfig?.active ?? 6,
+                        label: e.target.value,
+                        nodePrefix: selectedBeat.matrixConfig?.nodePrefix,
+                      },
+                    })
+                  }
+                  placeholder="6 / 24 ekspert faol"
+                  className="w-full bg-[#0d1016] border border-[#252a38] rounded-lg px-2 py-1 text-[11px] text-slate-200 outline-none"
+                />
               </section>
             )}
 
@@ -1603,10 +1888,12 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
 
               {project.captionsEnabled !== false && (
                 <div className="space-y-2.5">
-                  {/* 7 Creative Styles */}
+                  {/* 9 Creative Styles */}
                   <div className="grid grid-cols-1 gap-1">
                     {(
                       [
+                        { id: 'viral-karaoke', label: 'Viral So‘zma-so‘z', desc: 'Tepada urg‘uli so‘z-pop subtitr' },
+                        { id: 'figma-highlight', label: 'Figma Ramka', desc: 'Asosiy so‘zda to‘q sariq ramka' },
                         { id: 'karaoke-pill', label: 'Karaoke Yorqin', desc: 'Kapsula ichida faol so‘z' },
                         { id: 'bold-reels', label: 'Reels Qalin Pop', desc: 'TikTok/Reels qora konturli' },
                         { id: 'hormozi-punch', label: 'Hormozi 3-So‘z', desc: 'Katta tezkor dinamik so‘zlar' },

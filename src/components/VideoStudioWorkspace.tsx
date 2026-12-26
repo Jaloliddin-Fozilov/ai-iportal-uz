@@ -69,14 +69,36 @@ function buildDefaultBeat(archetype: StudioBeatArchetype): StudioBeat {
     transition: 'whip',
     cameraMove: 'orbit-right',
     kicker:
-      archetype === 'brand_logo_outro'
+      archetype === 'brand_logo_outro' || archetype === 'social_cta_card'
         ? 'YAKUNIY CHAQIRUV'
         : archetype === 'website_showcase'
         ? 'JONLI SAYT'
+        : archetype === 'pain_cards_fan'
+        ? 'MUAMMO'
+        : archetype === 'bento_stack_grid'
+        ? 'IMKONIYATLAR'
+        : archetype === 'strikethrough_compare'
+        ? 'FARQI'
+        : archetype === 'terminal_typing'
+        ? 'AMALDA'
+        : archetype === 'matrix_nodes'
+        ? 'TIZIM'
         : 'YANGI SAHNA',
     headline:
       archetype === 'website_showcase'
         ? 'Saytingiz 3D vitrinada'
+        : archetype === 'pain_cards_fan'
+        ? 'Hali ham eski usuldasiz?'
+        : archetype === 'bento_stack_grid'
+        ? 'Kerakli hamma vosita'
+        : archetype === 'strikethrough_compare'
+        ? 'Eski usul va Yangi standart'
+        : archetype === 'terminal_typing'
+        ? 'Bir buyruq bilan tayyor'
+        : archetype === 'matrix_nodes'
+        ? 'Faqat kerakli tugunlar yonadi'
+        : archetype === 'social_cta_card'
+        ? 'O‘zingiz sinab ko‘ring'
         : archetype === 'bento_metrics'
         ? 'Asosiy ko‘rsatkichlar'
         : archetype === 'map_route_flow'
@@ -88,13 +110,38 @@ function buildDefaultBeat(archetype: StudioBeatArchetype): StudioBeat {
         : archetype === 'brand_logo_outro'
         ? 'Bugunoq boshlang'
         : 'Yangi sahna sarlavhasi',
+    ...(archetype === 'bento_stack_grid'
+      ? { headlineAccent: 'Hammasi bitta joyda.' }
+      : archetype === 'social_cta_card'
+      ? { headlineAccent: 'Izohda START yozing.' }
+      : {}),
+    polarity: archetype === 'matrix_nodes' ? 'light' : 'dark',
     subline:
-      archetype === 'brand_logo_outro'
+      archetype === 'brand_logo_outro' || archetype === 'social_cta_card'
         ? 'ai.iportal.uz'
         : archetype === 'website_showcase'
         ? 'Real interfeys va qulay navigatsiya'
         : 'Matnni o‘ng paneldan tahrirlang.',
     narration: 'Yangi sahna uchun diktor matni.',
+    ...(archetype === 'pain_cards_fan'
+      ? {
+          bentoCards: [
+            { icon: 'zap', title: 'Sekin jarayon', subtitle: 'Ko‘p qo‘l mehnati talab qiladi', badge: 'SEKIN', bad: true },
+            { icon: 'chart', title: 'Ortiqcha xarajat', subtitle: 'Bir nechta pullik obuna', badge: 'QIMMAT', bad: true },
+            { icon: 'shield', title: 'Tarqoq tizim', subtitle: 'Nazorat qilish murakkab', badge: 'XATO', bad: true },
+          ],
+        }
+      : {}),
+    ...(archetype === 'bento_stack_grid'
+      ? {
+          bentoCards: [
+            { icon: 'globe', title: 'Ochiq kirish', subtitle: 'Har qanday qurilmadan ishlaydi', badge: 'LIVE' },
+            { icon: 'zap', title: 'Tezkor ijro', subtitle: 'Soniyalarda tayyor natija', badge: 'FAST' },
+            { icon: 'code', title: 'Toza tuzilma', subtitle: 'Zamonaviy oqim', badge: 'API' },
+            { icon: 'spark', title: 'Avto sifat', subtitle: 'Qo‘shimcha sozlashsiz', badge: 'PRO' },
+          ],
+        }
+      : {}),
     ...(archetype === 'bento_metrics'
       ? {
           metrics: [
@@ -122,7 +169,7 @@ function buildDefaultBeat(archetype: StudioBeatArchetype): StudioBeat {
           ],
         }
       : {}),
-    ...(archetype === 'comparison_split'
+    ...(archetype === 'comparison_split' || archetype === 'strikethrough_compare'
       ? {
           comparison: {
             leftTitle: 'Avvalgi usul',
@@ -130,6 +177,32 @@ function buildDefaultBeat(archetype: StudioBeatArchetype): StudioBeat {
             rightTitle: 'Yangi usul',
             rightPoints: ['Soniyalarda tayyor', 'Professional sifat'],
           },
+        }
+      : {}),
+    ...(archetype === 'terminal_typing'
+      ? {
+          terminalLines: [
+            '$ npx iportal-studio@latest init',
+            '› Modullar yuklanmoqda...',
+            '✓ Tayyor → ai.iportal.uz',
+          ],
+        }
+      : {}),
+    ...(archetype === 'matrix_nodes'
+      ? {
+          matrixConfig: {
+            total: 24,
+            active: 6,
+            label: '6 / 24 tugun faol',
+            nodePrefix: 'MOD',
+          },
+        }
+      : {}),
+    ...(archetype === 'social_cta_card'
+      ? {
+          ctaKeyword: 'START',
+          ctaUrl: 'ai.iportal.uz',
+          footnote: 'Izohda "START" yozing → havola darhol keladi',
         }
       : {}),
     ...(archetype === 'countdown_hook'

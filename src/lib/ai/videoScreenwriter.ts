@@ -6,6 +6,7 @@ import { selectVideoSkillsContext } from './videoSkillsLoader';
 export type ScreenplayBeatArchetype =
   | 'hero_3d_title'
   | 'photo_story_card'
+  | 'website_showcase'
   | 'map_route_flow'
   | 'isometric_stack'
   | 'timeline_steps'
@@ -13,7 +14,13 @@ export type ScreenplayBeatArchetype =
   | 'countdown_hook'
   | 'comparison_split'
   | 'kinetic_quote'
-  | 'brand_logo_outro';
+  | 'brand_logo_outro'
+  | 'pain_cards_fan'
+  | 'bento_stack_grid'
+  | 'strikethrough_compare'
+  | 'terminal_typing'
+  | 'matrix_nodes'
+  | 'social_cta_card';
 
 export interface RouteStopItem {
   name: string;
@@ -33,6 +40,21 @@ export interface StackOrStepItem {
   detail: string;
 }
 
+export interface BentoCardItem {
+  icon?: string;
+  title: string;
+  subtitle: string;
+  badge?: string;
+  bad?: boolean;
+}
+
+export interface MatrixConfig {
+  total: number;
+  active: number;
+  label: string;
+  nodePrefix?: string;
+}
+
 export interface ScreenplayBeat {
   id: string;
   role: 'hook' | 'problem' | 'reveal' | 'proof' | 'payoff' | 'endcard';
@@ -41,8 +63,11 @@ export interface ScreenplayBeat {
   transition: HyperTransition;
   kicker: string;
   headline: string;
+  headlineAccent?: string;
   subline: string;
   narration: string;
+  polarity?: 'dark' | 'light';
+  highlightWord?: string;
   cameraMove?: 'push-in' | 'orbit-right' | 'pull-back' | 'settle';
   photoPrompt?: string;
   /** 2-4 crisp English stock-footage search keywords for Pixabay/Unsplash/Wikimedia/Iconify. */
@@ -63,6 +88,12 @@ export interface ScreenplayBeat {
     rightPoints: string[];
   };
   quoteHighlight?: string;
+  terminalLines?: string[];
+  ctaKeyword?: string;
+  ctaUrl?: string;
+  footnote?: string;
+  bentoCards?: BentoCardItem[];
+  matrixConfig?: MatrixConfig;
 }
 
 export type CinematicLook =
@@ -92,6 +123,7 @@ export interface VideoScreenplay {
 const VALID_ARCHETYPES = new Set<ScreenplayBeatArchetype>([
   'hero_3d_title',
   'photo_story_card',
+  'website_showcase',
   'map_route_flow',
   'isometric_stack',
   'timeline_steps',
@@ -100,7 +132,28 @@ const VALID_ARCHETYPES = new Set<ScreenplayBeatArchetype>([
   'comparison_split',
   'kinetic_quote',
   'brand_logo_outro',
+  'pain_cards_fan',
+  'bento_stack_grid',
+  'strikethrough_compare',
+  'terminal_typing',
+  'matrix_nodes',
+  'social_cta_card',
 ]);
+
+const VALID_BENTO_ICON_KEYS = [
+  'globe',
+  'mail',
+  'server',
+  'db',
+  'code',
+  'spark',
+  'chart',
+  'shield',
+  'zap',
+  'layers',
+] as const;
+
+const VALID_BENTO_ICON_SET = new Set<string>(VALID_BENTO_ICON_KEYS);
 
 const VALID_TRANSITIONS = new Set<HyperTransition>(['iris', 'whip', 'blur-swap', 'colour-flood']);
 const VALID_3D = new Set<Hyper3DKind>(['none', 'torus_knot', 'crystal', 'globe', 'rings', 'prism']);
@@ -123,13 +176,36 @@ function sanitizeCopy(raw: unknown, fallback: string, maxLen = 120): string {
   let cleaned = raw.replace(/\s+/g, ' ').trim();
   if (!cleaned) return truncateWordsCleanly(fallback, maxLen);
   if (BANNED_GENERIC_SLOP_RE.test(cleaned)) return truncateWordsCleanly(fallback, maxLen);
-  // Normalize accidental Turkish loanwords into pure Uzbek Latin
   cleaned = cleaned
     .replace(/\bdurak(?:lar)?i?\b/gi, 'bekatlari')
     .replace(/\btazelik\b/gi, 'yangilik')
     .replace(/\blezzetli\b/gi, 'mazali')
     .replace(/\bharika\b/gi, 'ajoyib');
   return truncateWordsCleanly(cleaned, maxLen);
+}
+
+function sanitizeUrlOrHandle(raw: unknown, fallback: string): string {
+  if (typeof raw !== 'string') return fallback;
+  const cleaned = raw.replace(/\s+/g, '').trim().replace(/^https?:\/\//i, '');
+  if (cleaned.length < 3) return fallback;
+  return cleaned.slice(0, 56);
+}
+
+function normalizeBentoIcon(raw: unknown, fallbackKey: string): string {
+  if (typeof raw === 'string') {
+    const key = raw.trim().toLowerCase();
+    if (VALID_BENTO_ICON_SET.has(key)) return key;
+    if (/web|site|http|url|net|domain/.test(key)) return 'globe';
+    if (/mail|email|inbox|msg|chat|dm/.test(key)) return 'mail';
+    if (/server|host|cloud|node|cpu/.test(key)) return 'server';
+    if (/db|data|sql|store|cache|ram/.test(key)) return 'db';
+    if (/code|dev|api|git|cli|term/.test(key)) return 'code';
+    if (/chart|stat|metric|analyt|grow|money|\$/.test(key)) return 'chart';
+    if (/shield|sec|lock|safe|auth/.test(key)) return 'shield';
+    if (/zap|fast|speed|bolt|flash|power/.test(key)) return 'zap';
+    if (/layer|stack|box|mod|grid/.test(key)) return 'layers';
+  }
+  return VALID_BENTO_ICON_SET.has(fallbackKey) ? fallbackKey : 'spark';
 }
 
 function inferDefaultSubjectTitle(prompt: string, intent: VideoConsumerIntent): string {
@@ -141,6 +217,16 @@ function inferDefaultSubjectTitle(prompt: string, intent: VideoConsumerIntent): 
     .filter((w) => w.length >= 2)
     .slice(0, 3);
   return words.join(' ') || 'Studio Hikoya';
+}
+
+function inferDomainOrHandle(prompt: string, subject: string): string {
+  const urlMatch = prompt.match(/(?:https?:\/\/)?([a-z0-9-]+(?:\.[a-z0-9-]+)+)/i);
+  if (urlMatch?.[1]) return urlMatch[1].toLowerCase().slice(0, 48);
+  const slug = subject
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '')
+    .slice(0, 18);
+  return slug ? `${slug}.uz` : 'ai.iportal.uz';
 }
 
 function cleanAsciiKeywords(text: string, maxWords = 6): string {
@@ -180,238 +266,455 @@ function buildCohesiveFallbackScreenplay(
 ): VideoScreenplay {
   const lang = intent.language;
   const subject = inferDefaultSubjectTitle(prompt, intent);
-  const beatDur = Number(Math.max(3.1, Math.min(4.8, targetSec / 4)).toFixed(2));
+  const domainHandle = inferDomainOrHandle(prompt, subject);
   const lower = prompt.toLowerCase();
 
   const isMap = /(?:xarita|map|marshrut|poyezd|sayohat|yo['’`]?nalish|bekat)/i.test(lower);
-  const isIsoOrTech = /(?:izometrik|isometric|3d|kosmos|platforma|ai\b|dastur|tizim)/i.test(lower);
-  const isCountdown = /(?:taymer|countdown|sanoq|aksiya|tez)/i.test(lower);
+  const isTech = /(?:izometrik|isometric|3d|kosmos|platforma|ai\b|dastur|tizim|saas|api|kod|code|llm|model|app|ilova|server|github|cloud)/i.test(lower);
+  const isShort = targetSec <= 20;
+  const desiredCount = isShort ? 4 : 7;
+  const beatDur = Number(Math.max(3.6, Math.min(5.2, targetSec / desiredCount)).toFixed(2));
 
   const hero3dKind: Hyper3DKind = isMap
     ? 'globe'
-    : isIsoOrTech
+    : isTech
     ? 'prism'
     : intent.tone === 'warm_artisan'
     ? 'rings'
     : 'torus_knot';
 
-  if (lang === 'en') {
-    return {
-      title: subject,
-      language: 'en',
-      voiceGender: 'female',
-      hero3dKind,
-      cinematicLook: isIsoOrTech ? 'deep-space-telemetry' : isMap ? 'golden-hour-cinema' : 'editorial-documentary',
-      palette,
-      narrativeSummary: `Cohesive 4-act visual story about ${subject}`,
-      beats: [
-        {
-          id: 'b0',
-          role: 'hook',
-          archetype: 'hero_3d_title',
-          durationSec: beatDur,
-          transition: 'colour-flood',
-          kicker: subject.toUpperCase().slice(0, 20),
-          headline: intent.keyMessage.slice(0, 44) || subject,
-          subline: 'Why the smallest details change everything.',
-          narration: `Most people overlook what makes ${subject} truly unforgettable — until they experience it firsthand.`,
-          mediaQuery: isMap
-            ? 'silk road train landscape'
-            : isIsoOrTech
-            ? 'futuristic technology abstract'
-            : cleanAsciiKeywords(intent.visualDirection, 4) || 'cinematic brand studio',
-          showUserLogo: hasUserImage,
-        },
-        {
-          id: 'b1',
-          role: 'reveal',
-          archetype: isMap ? 'map_route_flow' : isIsoOrTech ? 'isometric_stack' : 'photo_story_card',
-          durationSec: beatDur,
-          transition: 'whip',
-          kicker: isMap ? 'ROUTE OVERVIEW' : 'CORE FOUNDATION',
-          headline: isMap ? 'Key Stops Along The Way' : 'Built With Clear Purpose',
-          subline: isMap ? 'Step-by-step geographical journey' : intent.visualDirection.slice(0, 68),
-          narration: isMap
-            ? 'First, trace each key destination connecting the journey from start to finish.'
-            : `At its core, ${subject} brings craft, clarity, and real value together.`,
-          photoPrompt: isMap || isIsoOrTech ? undefined : `${intent.visualDirection}, natural cinematic lighting`,
-          mediaQuery: isMap
-            ? 'samarkand registan architecture'
-            : isIsoOrTech
-            ? 'modern software laptop code'
-            : cleanAsciiKeywords(intent.visualDirection, 4) || 'artisan craft workshop',
-          stops: isMap
-            ? [
-                { name: 'Origin', tag: '01 · Start', fact: 'Departure hub with modern infrastructure' },
-                { name: 'Midpoint', tag: '02 · Valley', fact: 'Scenic cultural crossroads on the route' },
-                { name: 'Destination', tag: '03 · Finale', fact: 'Historic architectural heartland' },
-              ]
-            : undefined,
-          steps: isIsoOrTech
-            ? [
-                { step: '01', title: 'Core Engine', detail: 'Processes requests with real accuracy' },
-                { step: '02', title: 'Smart Layer', detail: 'Adapts structure to each goal' },
-                { step: '03', title: 'Live Output', detail: 'Delivers crisp final results fast' },
-              ]
-            : undefined,
-        },
-        {
-          id: 'b2',
-          role: 'proof',
-          archetype: isCountdown ? 'countdown_hook' : 'bento_metrics',
-          durationSec: beatDur,
-          transition: 'blur-swap',
-          kicker: 'THE DIFFERENCE',
-          headline: isCountdown ? 'Ready In Seconds' : 'What Actually Changes',
-          subline: 'Real moments that stay with the audience.',
-          narration: 'When craft meets real human purpose, every second carries weight and clarity.',
-          mediaQuery: isCountdown
-            ? 'fast timer launch clock'
-            : isMap
-            ? 'high speed train travel'
-            : 'minimalist modern workspace',
-          countdown: isCountdown ? { number: '30', unit: 'SEC', label: 'Launch Speed' } : undefined,
-          metrics: [
-            { value: '01', label: 'Human Focus', note: 'Built around real everyday needs' },
-            { value: '02', label: 'Crafted Detail', note: 'Nothing added without a clear reason' },
-            { value: '03', label: 'Lasting Impact', note: 'Designed to be remembered, not scrolled past' },
-          ],
-        },
-        {
-          id: 'b3',
-          role: 'endcard',
-          archetype: 'brand_logo_outro',
-          durationSec: beatDur,
-          transition: 'iris',
-          kicker: subject.toUpperCase().slice(0, 20),
-          headline: hasUserImage ? subject : 'Crafted With Meaning',
-          subline: intent.keyMessage.slice(0, 64),
-          narration: `And that is what makes ${subject} genuinely stand out.`,
-          mediaQuery: isMap ? 'uzbekistan sunset skyline' : 'warm studio light branding',
-          showUserLogo: hasUserImage,
-        },
-      ],
-    };
-  }
+  const cinematicLook: CinematicLook = isTech
+    ? 'deep-space-telemetry'
+    : isMap
+    ? 'golden-hour-cinema'
+    : intent.tone === 'warm_artisan'
+    ? 'warm-artisan-atelier'
+    : 'editorial-documentary';
 
-  // Uzbek default cohesive story
-  return {
-    title: subject,
-    language: 'uz',
-    voiceGender: 'female',
-    hero3dKind,
-    cinematicLook:
-      intent.tone === 'warm_artisan'
-        ? 'warm-artisan-atelier'
-        : isIsoOrTech
-        ? 'deep-space-telemetry'
-        : isMap
-        ? 'golden-hour-cinema'
-        : 'editorial-documentary',
-    palette,
-    narrativeSummary: `${subject} haqida mantiqiy bog‘langan 4 qismli hikoya`,
-    beats: [
+  const ctaKeyword = isTech ? 'START' : isMap ? 'SAFAR' : 'LINK';
+
+  if (lang === 'en') {
+    const fullBeatsEn: ScreenplayBeat[] = [
       {
         id: 'b0',
         role: 'hook',
-        archetype: 'hero_3d_title',
+        archetype: 'pain_cards_fan',
+        polarity: 'dark',
         durationSec: beatDur,
         transition: 'colour-flood',
-        kicker: subject.toUpperCase().slice(0, 22),
-        headline: truncateWordsCleanly(intent.keyMessage, 36) || subject,
-        subline: isMap ? 'Har bir bekatda tirik tarix' : 'Oddiy narsalar ortidagi ma’no',
-        narration: isMap
-          ? `Siz ${subject} yo‘lida shunchaki manzilni emas, asrlar nafasini his qilasiz.`
-          : `Ko‘pchilik ${subject} haqida eshitgan, lekin uning asl siri nimada ekanini bilmaydi.`,
-        mediaQuery: isMap
-          ? 'tashkent samarkand railway travel'
-          : isIsoOrTech
-          ? 'modern technology abstract'
-          : intent.tone === 'warm_artisan'
-          ? 'warm artisan bakery craft'
-          : cleanAsciiKeywords(intent.visualDirection, 4) || 'cinematic brand story',
+        cameraMove: 'push-in',
+        kicker: 'THE PROBLEM',
+        headline: `Still struggling with ${subject.slice(0, 18)}?`,
+        headlineAccent: 'There is a faster way.',
+        highlightWord: 'faster',
+        subline: 'Fragmented tools cost time, budget, and momentum every week.',
+        narration: `Most teams waste hours juggling disconnected workflows around ${subject} every single day.`,
+        mediaQuery: isTech ? 'software developer dark workspace' : 'modern office problem stress',
         showUserLogo: hasUserImage,
+        bentoCards: [
+          { icon: 'zap', title: 'Slow Setup', subtitle: 'Hours lost before real work starts', badge: '3h/day', bad: true },
+          { icon: 'chart', title: 'Rising Cost', subtitle: 'Multiple paid tools stacked up', badge: '$149/mo', bad: true },
+          { icon: 'shield', title: 'Fragile Flow', subtitle: 'Manual steps break under load', badge: 'ERROR', bad: true },
+        ],
+        footnote: `${domainHandle} · Diagnosis`,
       },
       {
         id: 'b1',
         role: 'reveal',
-        archetype: isMap ? 'map_route_flow' : isIsoOrTech ? 'isometric_stack' : 'timeline_steps',
+        archetype: isMap ? 'map_route_flow' : 'photo_story_card',
+        polarity: 'light',
         durationSec: beatDur,
         transition: 'whip',
-        kicker: isMap ? 'YO‘NALISH XARITASI' : 'ICHKI JARAYON',
-        headline: isMap ? 'Manzildan manzilga hikoya' : 'Natija qanday tug‘iladi?',
-        subline: isMap ? 'Poytaxtdan Samarqand sari' : 'Har bir bosqich mehr bilan',
+        cameraMove: 'orbit-right',
+        kicker: isMap ? 'ROUTE OVERVIEW' : 'THE DISCOVERY',
+        headline: isMap ? 'Every Key Stop Connected' : `${subject}, Reimagined`,
+        headlineAccent: isMap ? 'One seamless line.' : 'Built for clarity.',
+        highlightWord: isMap ? 'Connected' : 'clarity',
+        subline: truncateWordsCleanly(intent.visualDirection, 58) || 'Real structure meets modern craft.',
         narration: isMap
-          ? 'Yo‘l davomida uchta muhim nuqta bir-birini to‘ldirib, safarga chuqur mazmun beradi.'
-          : 'Bu yerda tasodif yo‘q — har bir qadam aniq fikr va tajriba asosida qurilgan.',
-        mediaQuery: isMap
-          ? 'samarkand registan mosque'
-          : isIsoOrTech
-          ? 'modern software laptop code'
-          : intent.tone === 'warm_artisan'
-          ? 'handmade craft workshop'
-          : cleanAsciiKeywords(intent.visualDirection, 4) || 'creative studio process',
+          ? `Each milestone on the ${subject} route links culture, speed, and unforgettable scenery.`
+          : `Instead of patchwork fixes, ${subject} brings every essential step into one sharp flow.`,
+        photoPrompt: `${intent.visualDirection}, crisp editorial photography`,
+        mediaQuery: isMap ? 'samarkand registan architecture' : cleanAsciiKeywords(intent.visualDirection, 4) || 'modern sleek workspace',
         stops: isMap
           ? [
-              { name: 'Toshkent', tag: '01 · Boshlanish', fact: 'Zamonaviy poytaxt va temiryo‘l markazi' },
-              { name: 'Jizzax', tag: '02 · Chorraha', fact: 'Mirzacho‘l va tog‘ oralig‘idagi ko‘hna bekat' },
-              { name: 'Samarqand', tag: '03 · Manzil', fact: 'Registon va Temuriylar merosi yuragi' },
-            ]
-          : undefined,
-        steps: !isMap
-          ? [
-              { step: '01', title: 'Asl g‘oya', detail: 'Insonning haqiqiy ehtiyojidan kelib chiqadi' },
-              { step: '02', title: 'Nozik ishlov', detail: 'Har bir detalga alohida e’tibor beriladi' },
-              { step: '03', title: 'Unutilmas taassurot', detail: 'Tomoshabin qalbida uzoq saqlanib qoladi' },
+              { name: 'Origin Hub', tag: '01 · Start', fact: 'Modern departure gateway' },
+              { name: 'Heartland', tag: '02 · Route', fact: 'Scenic valley crossroads' },
+              { name: 'Heritage City', tag: '03 · Finale', fact: 'Architectural crown jewel' },
             ]
           : undefined,
       },
       {
         id: 'b2',
-        role: 'proof',
-        archetype: isCountdown ? 'countdown_hook' : 'bento_metrics',
+        role: 'reveal',
+        archetype: 'bento_stack_grid',
+        polarity: 'dark',
         durationSec: beatDur,
         transition: 'blur-swap',
-        kicker: isMap ? 'SAFAR TAASSUROTI' : 'HAQIQIY QIYMAT',
-        headline: isCountdown ? 'Sanoqli soniyalarda tayyor' : isMap ? 'Tezlik va ruhiyat uyg‘unligi' : 'Nega aynan shu tanlov?',
-        subline: isMap ? 'Qisqa vaqtda boy taassurot' : 'Quruq raqam emas, sezilarli farq',
-        narration: isMap
-          ? 'Tezkor harakat tufayli yo‘l charchatmaydi, aksincha yangi kashfiyotlarga ilhom beradi.'
-          : 'Haqiqiy sifat shoshqaloqlikda emas, balki har bir mayda detalga berilgan e’tiborda ko‘rinadi.',
-        mediaQuery: isCountdown
-          ? 'fast timer launch clock'
-          : isMap
-          ? 'high speed train uzbekistan'
-          : 'happy customer modern service',
-        countdown: isCountdown ? { number: '30', unit: 'SONIYA', label: 'Tezkor ishga tushish' } : undefined,
-        metrics: isMap
-          ? [
-              { value: '250 km/s', label: 'Maksimal tezlik', note: 'Shaharlar orasini tez bog‘laydi' },
-              { value: '2 soat', label: 'Safar vaqti', note: 'Qulay va sokin sayohat' },
-              { value: '3 ta', label: 'Tarixiy bekat', note: 'Boy meros va madaniyat' },
-            ]
-          : [
-              { value: '100%', label: 'Samimiy ruh', note: 'Har bir kadrda tirik ma’no' },
-              { value: '3x', label: 'Chuqurroq ta’sir', note: 'Oddiy reklamadan keskin farq' },
-              { value: '1 ta', label: 'Asosiy maqsad', note: 'Tomoshabin ishonchini qozonish' },
-            ],
+        cameraMove: 'orbit-right',
+        kicker: 'CAPABILITIES',
+        headline: 'Everything inside one stack.',
+        headlineAccent: 'Ready out of the box.',
+        highlightWord: 'one stack',
+        subline: 'Six focused modules engineered to work together seamlessly.',
+        narration: `Inside ${subject}, six core modules handle speed, reliability, and output without extra setup.`,
+        mediaQuery: 'modern dashboard grid interface',
+        bentoCards: [
+          { icon: 'globe', title: 'Global Reach', subtitle: 'Instant access anywhere', badge: 'LIVE' },
+          { icon: 'zap', title: 'Fast Execution', subtitle: 'Zero lag under heavy load', badge: '60FPS' },
+          { icon: 'code', title: 'Clean API', subtitle: 'Drop-in developer workflow', badge: 'SDK' },
+          { icon: 'db', title: 'Smart Storage', subtitle: 'Structured data layer', badge: 'SYNC' },
+          { icon: 'shield', title: 'Built-In Safety', subtitle: 'Verified reliability checks', badge: 'SAFE' },
+          { icon: 'spark', title: 'Auto Polish', subtitle: 'Studio finish automatically', badge: 'PRO' },
+        ],
       },
       {
         id: 'b3',
+        role: 'reveal',
+        archetype: isTech ? 'matrix_nodes' : 'timeline_steps',
+        polarity: 'light',
+        durationSec: beatDur,
+        transition: 'whip',
+        cameraMove: 'push-in',
+        kicker: 'HOW IT WORKS',
+        headline: isTech ? 'Smart Routing Under The Hood' : 'Three Crisp Steps',
+        headlineAccent: isTech ? 'Only active nodes run.' : 'Zero guesswork.',
+        highlightWord: isTech ? 'active' : 'Steps',
+        subline: isTech ? 'Precision activation cuts waste while keeping full accuracy.' : 'From input to verified result in seconds.',
+        narration: isTech
+          ? 'Only the exact specialist nodes wake up per task, keeping latency low and precision high.'
+          : 'First comes clear focus, then clean execution, and finally measurable real-world results.',
+        mediaQuery: 'minimalist tech network nodes',
+        matrixConfig: isTech
+          ? { total: 24, active: 6, label: '6 / 24 active nodes', nodePrefix: 'NODE' }
+          : undefined,
+        steps: !isTech
+          ? [
+              { step: '01', title: 'Capture Intent', detail: 'Define the goal in plain language' },
+              { step: '02', title: 'Assemble Flow', detail: 'Structure every detail automatically' },
+              { step: '03', title: 'Ship Output', detail: 'Publish ready-to-share quality' },
+            ]
+          : undefined,
+      },
+      {
+        id: 'b4',
+        role: 'proof',
+        archetype: 'strikethrough_compare',
+        polarity: 'dark',
+        durationSec: beatDur,
+        transition: 'blur-swap',
+        cameraMove: 'settle',
+        kicker: 'THE CONTRAST',
+        headline: 'Old Way vs New Standard',
+        headlineAccent: 'See the gap clearly.',
+        highlightWord: 'New Standard',
+        subline: 'Cross out busywork and keep only what moves the needle.',
+        narration: 'Compare hours of manual friction against a single streamlined workflow that delivers immediately.',
+        mediaQuery: 'clean comparison minimal design',
+        comparison: {
+          leftTitle: 'Old Manual Way',
+          leftPoints: ['Hours of scattered setup', 'Expensive extra licenses', 'Inconsistent final quality'],
+          rightTitle: subject.slice(0, 22),
+          rightPoints: ['Ready in under a minute', 'All-in-one unified core', 'Consistent pro output'],
+        },
+      },
+      {
+        id: 'b5',
+        role: 'payoff',
+        archetype: 'bento_metrics',
+        polarity: 'light',
+        durationSec: beatDur,
+        transition: 'whip',
+        cameraMove: 'pull-back',
+        kicker: 'PROVEN IMPACT',
+        headline: 'Numbers That Speak',
+        headlineAccent: 'Measured in practice.',
+        highlightWord: 'Numbers',
+        subline: 'Verified speed, reliability, and clarity on every run.',
+        narration: 'Real benchmarks confirm faster turnaround, sharper precision, and zero unnecessary overhead.',
+        mediaQuery: 'minimal analytics growth chart',
+        metrics: [
+          { value: '4.2x', label: 'Faster Output', note: 'Compared to manual workflows' },
+          { value: '99.4%', label: 'Consistency', note: 'Reliable across every project' },
+          { value: '1 Click', label: 'Launch Flow', note: 'No steep learning curve' },
+        ],
+      },
+      {
+        id: 'b6',
         role: 'endcard',
-        archetype: 'brand_logo_outro',
+        archetype: isTech ? 'terminal_typing' : 'photo_story_card',
+        polarity: 'dark',
+        durationSec: beatDur,
+        transition: 'blur-swap',
+        cameraMove: 'push-in',
+        kicker: isTech ? 'LIVE IN ACTION' : 'THE RESULT',
+        headline: isTech ? 'One command away.' : 'Crafted to stand out.',
+        headlineAccent: isTech ? 'Watch it build.' : 'Every single frame.',
+        highlightWord: isTech ? 'command' : 'stand out',
+        subline: isTech ? 'Run locally or launch directly from the studio.' : intent.keyMessage.slice(0, 58),
+        narration: isTech
+          ? `One crisp command spins up ${subject} and gets your workspace running in seconds.`
+          : `Every detail in ${subject} comes together to leave a lasting impression.`,
+        mediaQuery: isTech ? 'terminal code dark screen' : 'cinematic warm studio light',
+        terminalLines: isTech
+          ? [
+              `$ npx ${domainHandle.split('.')[0]}-cli init`,
+              `› Loading ${subject} modules...`,
+              '✓ Verified speed & output pipeline',
+              `✓ Ready → https://${domainHandle}`,
+            ]
+          : undefined,
+      },
+      {
+        id: 'b7',
+        role: 'endcard',
+        archetype: 'social_cta_card',
+        polarity: 'dark',
         durationSec: beatDur,
         transition: 'iris',
-        kicker: subject.toUpperCase().slice(0, 22),
-        headline: hasUserImage ? `${truncateWordsCleanly(subject, 24)} bilan his qiling` : isMap ? 'Yo‘lga chiqish vaqti' : `${truncateWordsCleanly(subject, 24)} — sizning tanlov`,
-        subline: truncateWordsCleanly(intent.keyMessage, 54) || subject,
-        narration: isMap
-          ? 'Eng yaxshi sayohat — sizga yangi ma’no va iliq xotiralar qoldiradigan safardir.'
-          : `Zero haqiqiy qiymat shunchaki ko‘rinishda emas, ${subject} beradigan tuyg‘udadir.`,
-        mediaQuery: isMap ? 'historic samarkand sunset' : 'clean brand showcase studio',
+        cameraMove: 'settle',
+        kicker: 'TRY IT TODAY',
+        headline: 'Ready to test it?',
+        headlineAccent: `Comment "${ctaKeyword}".`,
+        highlightWord: ctaKeyword,
+        subline: `Save this post and visit ${domainHandle} for instant access.`,
+        narration: `Save this video and comment ${ctaKeyword} below, or open ${domainHandle} right now.`,
+        mediaQuery: 'modern brand spotlight dark',
         showUserLogo: hasUserImage,
+        ctaKeyword,
+        ctaUrl: domainHandle,
+        footnote: `Comment "${ctaKeyword}" → instant link · ${domainHandle}`,
       },
-    ],
+    ];
+
+    const selectedEn = isShort
+      ? [fullBeatsEn[0], fullBeatsEn[2], fullBeatsEn[4], fullBeatsEn[7]]
+      : fullBeatsEn.slice(0, 7).map((b, idx) => (idx === 6 ? fullBeatsEn[7] : b));
+
+    return {
+      title: subject,
+      language: 'en',
+      voiceGender: 'female',
+      hero3dKind,
+      cinematicLook,
+      palette,
+      narrativeSummary: `Cohesive ${selectedEn.length}-chapter visual story about ${subject}`,
+      beats: selectedEn,
+    };
+  }
+
+  // Uzbek default 7-beat rich viral screenplay (or 4-beat when explicitly short)
+  const fullBeatsUz: ScreenplayBeat[] = [
+    {
+      id: 'b0',
+      role: 'hook',
+      archetype: 'pain_cards_fan',
+      polarity: 'dark',
+      durationSec: beatDur,
+      transition: 'colour-flood',
+      cameraMove: 'push-in',
+      kicker: 'MUAMMO',
+      headline: `${truncateWordsCleanly(subject, 20)}da eski muammo`,
+      headlineAccent: 'Hali ham qiynalasizmi?',
+      highlightWord: 'qiynalasizmi',
+      subline: 'Tarqoq vositalar har kuni vaqtingiz va byudjetingizni yo‘qotadi.',
+      narration: `Ko‘pchilik ${subject} bo‘yicha hali ham sekin va qimmat usullarga ko‘p vaqt sarflaydi.`,
+      mediaQuery: isTech ? 'software developer dark workspace' : 'busy modern workspace desk',
+      showUserLogo: hasUserImage,
+      bentoCards: [
+        { icon: 'zap', title: 'Sekin jarayon', subtitle: 'Har bir ishga soatlab vaqt ketadi', badge: 'SEKIN', bad: true },
+        { icon: 'chart', title: 'Ortiqcha xarajat', subtitle: 'Bir nechta pullik obuna yig‘iladi', badge: 'QIMMAT', bad: true },
+        { icon: 'shield', title: 'Tarqoq tizim', subtitle: 'Qo‘lda nazorat qilish murakkab', badge: 'XATO', bad: true },
+      ],
+      footnote: `${domainHandle} · Tahlil`,
+    },
+    {
+      id: 'b1',
+      role: 'reveal',
+      archetype: isMap ? 'map_route_flow' : 'photo_story_card',
+      polarity: 'light',
+      durationSec: beatDur,
+      transition: 'whip',
+      cameraMove: 'orbit-right',
+      kicker: isMap ? 'YO‘NALISH' : 'TOPILMA',
+      headline: isMap ? 'Har bir bekat tirik tarix' : `${truncateWordsCleanly(subject, 22)} yechimi`,
+      headlineAccent: isMap ? 'Bir yo‘lda jam.' : 'Sodda va aniq.',
+      highlightWord: isMap ? 'tarix' : 'aniq',
+      subline: isMap ? 'Poytaxtdan qadimiy shaharlarga qulay safar' : truncateWordsCleanly(intent.keyMessage, 54) || 'Keraksiz murakkabliksiz yangi daraja.',
+      narration: isMap
+        ? `Yo‘l davomida ${subject} sizni uchta muhim tarixiy nuqta orqali olib o‘tadi.`
+        : `Endi esa ${subject} barcha kerakli imkoniyatlarni bitta qulay tizimga birlashtirdi.`,
+      photoPrompt: `${intent.visualDirection}, natural cinematic lighting`,
+      mediaQuery: isMap
+        ? 'samarkand registan mosque'
+        : isTech
+        ? 'modern laptop software interface'
+        : cleanAsciiKeywords(intent.visualDirection, 4) || 'cinematic brand craft',
+      stops: isMap
+        ? [
+            { name: 'Toshkent', tag: '01 · Start', fact: 'Zamonaviy poytaxt va boshlanish nuqtasi' },
+            { name: 'Jizzax', tag: '02 · Yo‘l', fact: 'Tog‘ va dasht oralig‘idagi chorraha' },
+            { name: 'Samarqand', tag: '03 · Manzil', fact: 'Registon va ko‘hna meros yuragi' },
+          ]
+        : undefined,
+    },
+    {
+      id: 'b2',
+      role: 'reveal',
+      archetype: 'bento_stack_grid',
+      polarity: 'dark',
+      durationSec: beatDur,
+      transition: 'blur-swap',
+      cameraMove: 'orbit-right',
+      kicker: 'IMKONIYATLAR',
+      headline: 'Kerakli hamma vosita.',
+      headlineAccent: 'Hammasi bitta joyda.',
+      highlightWord: 'bitta joyda',
+      subline: 'Oltita asosiy imkoniyat bir-biri bilan uyg‘un ishlaydi.',
+      narration: `Bu tizim ichida tezkorlik, sifat nazorati va qulay boshqaruv modullari tayyor turibdi.`,
+      mediaQuery: 'modern dashboard grid ui',
+      bentoCards: [
+        { icon: 'globe', title: 'Ochiq kirish', subtitle: 'Istalgan qurilmadan tezkor ish', badge: 'LIVE' },
+        { icon: 'zap', title: 'Yuqori tezlik', subtitle: 'Kutishsiz darhol natija', badge: 'TEZ' },
+        { icon: 'code', title: 'Aniq tuzilma', subtitle: 'Har bir detal tartibli', badge: 'PRO' },
+        { icon: 'db', title: 'Xavfsiz saqlash', subtitle: 'Ma’lumotlar doim himoyada', badge: 'SYNC' },
+        { icon: 'chart', title: 'Jonli tahlil', subtitle: 'Real o‘sish ko‘rsatkichlari', badge: 'DATA' },
+        { icon: 'spark', title: 'Tayyor sifat', subtitle: 'Qo‘shimcha sozlash talab qilmaydi', badge: 'AUTO' },
+      ],
+    },
+    {
+      id: 'b3',
+      role: 'reveal',
+      archetype: isTech ? 'matrix_nodes' : 'timeline_steps',
+      polarity: 'light',
+      durationSec: beatDur,
+      transition: 'whip',
+      cameraMove: 'push-in',
+      kicker: 'ISHLASH TARTIBI',
+      headline: isTech ? 'Faqat kerakli tugunlar yonadi' : 'Uchta aniq qadam',
+      headlineAccent: isTech ? 'Ortiqcha yuklama yo‘q.' : 'Tez va tartibli.',
+      highlightWord: isTech ? 'kerakli' : 'qadam',
+      subline: isTech ? 'Aqlli taqsimot tufayli resurs tejaladi va aniqlik oshadi.' : 'G‘oyadan tayyor natijagacha aniq ketma-ketlik.',
+      narration: isTech
+        ? 'Yigirma to‘rtta moduldan faqat vazifaga mos oltitasi ishga tushib, tezlikni keskin oshiradi.'
+        : 'Har bir qadam aniq reja asosida qurilgani uchun yakuniy natija doimo ishonchli chiqadi.',
+      mediaQuery: 'minimalist network diagram nodes',
+      matrixConfig: isTech
+        ? { total: 24, active: 6, label: '6 / 24 tugun faol', nodePrefix: 'MOD' }
+        : undefined,
+      steps: !isTech
+        ? [
+            { step: '01', title: 'Aniq maqsad', detail: 'Asosiy ehtiyoj bir zumda aniqlanadi' },
+            { step: '02', title: 'Aqlli ijro', detail: 'Jarayon ortiqcha bosqichsiz yig‘iladi' },
+            { step: '03', title: 'Sifatli natija', detail: 'Darhol qo‘llashga tayyor ko‘rinish' },
+          ]
+        : undefined,
+    },
+    {
+      id: 'b4',
+      role: 'proof',
+      archetype: 'strikethrough_compare',
+      polarity: 'dark',
+      durationSec: beatDur,
+      transition: 'blur-swap',
+      cameraMove: 'settle',
+      kicker: 'FARQI',
+      headline: 'Eski usul va Yangi standart',
+      headlineAccent: 'Farq bir qarashda aniq.',
+      highlightWord: 'Yangi',
+      subline: 'Eski cheklovlarni chizib tashlang — natijani solishtiring.',
+      narration: 'Avvalgi qo‘l mehnati bilan solishtirganda, yangi yondashuv vaqtingizni bir necha barobar tejaydi.',
+      mediaQuery: 'minimal dark comparison layout',
+      comparison: {
+        leftTitle: 'Eski usul',
+        leftPoints: ['Soatlab qo‘lda ishlash', 'Bir nechta qimmat xizmat', 'Bir xil qoliplar'],
+        rightTitle: truncateWordsCleanly(subject, 20),
+        rightPoints: ['Soniyalarda tayyor natija', 'Barchasi bitta tizimda', 'Yuqori va barqaror sifat'],
+      },
+    },
+    {
+      id: 'b5',
+      role: 'payoff',
+      archetype: 'bento_metrics',
+      polarity: 'light',
+      durationSec: beatDur,
+      transition: 'whip',
+      cameraMove: 'pull-back',
+      kicker: 'ISBOT',
+      headline: 'Raqamlardagi haqiqiy samara',
+      headlineAccent: 'Amalda sinovdan o‘tgan.',
+      highlightWord: 'samara',
+      subline: 'Foydalanuvchilar har kuni his qilayotgan asosiy ko‘rsatkichlar.',
+      narration: 'Amaliy natijalar shuni ko‘rsatadiki, tizimli yondashuv tezlik va ishonchni keskin oshiradi.',
+      mediaQuery: 'clean modern analytics chart',
+      metrics: [
+        { value: '4.2x', label: 'Tezroq ijro', note: 'Oddiy jarayonlarga nisbatan' },
+        { value: '99%', label: 'Aniqlik', note: 'Har bir bosqichda nazorat' },
+        { value: '1 daqiqa', label: 'Boshlash', note: 'Murakkab sozlashsiz' },
+      ],
+    },
+    {
+      id: 'b6',
+      role: 'endcard',
+      archetype: isTech ? 'terminal_typing' : 'kinetic_quote',
+      polarity: 'dark',
+      durationSec: beatDur,
+      transition: 'blur-swap',
+      cameraMove: 'push-in',
+      kicker: isTech ? 'AMALDA' : 'ASOSIY FIKR',
+      headline: isTech ? 'Bir buyruq bilan ishga tushadi.' : 'Sifat — mayda detallarda.',
+      headlineAccent: isTech ? 'Natija ko‘z oldingizda.' : 'Har bir kadrda ma’no.',
+      highlightWord: isTech ? 'buyruq' : 'detallarda',
+      subline: isTech ? 'Terminal orqali soniyalarda ulaning.' : truncateWordsCleanly(intent.keyMessage, 54) || subject,
+      narration: isTech
+        ? `Atigi bitta buyruq bilan ${subject} ishga tushib, tayyor natijani ekranga chiqaradi.`
+        : `Haqiqiy qiymat shoshqaloqlikda emas, balki ${subject} beradigan aniq natijada ko‘rinadi.`,
+      mediaQuery: isTech ? 'dark terminal code screen' : 'warm minimalist studio light',
+      terminalLines: isTech
+        ? [
+            `$ npx ${domainHandle.split('.')[0]}@latest start`,
+            `› Yuklanmoqda: ${subject}...`,
+            '✓ Barcha modullar muvaffaqiyatli ulandi',
+            `✓ Tayyor → https://${domainHandle}`,
+          ]
+        : undefined,
+      quoteHighlight: !isTech ? truncateWordsCleanly(subject, 24) : undefined,
+    },
+    {
+      id: 'b7',
+      role: 'endcard',
+      archetype: 'social_cta_card',
+      polarity: 'dark',
+      durationSec: beatDur,
+      transition: 'iris',
+      cameraMove: 'settle',
+      kicker: 'HAVOLA',
+      headline: 'O‘zingiz sinab ko‘ring.',
+      headlineAccent: `Izohda "${ctaKeyword}" yozing.`,
+      highlightWord: ctaKeyword,
+      subline: `Videoni saqlang va ${domainHandle} orqali darhol boshlang.`,
+      narration: `Videoni saqlab qo‘ying, izohda ${ctaKeyword} so‘zini yozing yoki ${domainHandle} saytiga kiring.`,
+      mediaQuery: 'modern brand spotlight dark',
+      showUserLogo: hasUserImage,
+      ctaKeyword,
+      ctaUrl: domainHandle,
+      footnote: `Izohda "${ctaKeyword}" yozing → havola darhol keladi · ${domainHandle}`,
+    },
+  ];
+
+  const selectedUz = isShort
+    ? [fullBeatsUz[0], fullBeatsUz[2], fullBeatsUz[4], fullBeatsUz[7]]
+    : fullBeatsUz.slice(0, 7).map((b, idx) => (idx === 6 ? fullBeatsUz[7] : b));
+
+  return {
+    title: subject,
+    language: 'uz',
+    voiceGender: 'female',
+    hero3dKind,
+    cinematicLook,
+    palette,
+    narrativeSummary: `${subject} haqida ${selectedUz.length} bobli dinamik vizual hikoya`,
+    beats: selectedUz,
   };
 }
 
@@ -441,10 +744,24 @@ function parseRelaxedScreenplayJson(raw: string): Record<string, unknown> | null
   }
 }
 
+const ARCHETYPE_DIVERSITY_POOL: ScreenplayBeatArchetype[] = [
+  'pain_cards_fan',
+  'photo_story_card',
+  'bento_stack_grid',
+  'matrix_nodes',
+  'strikethrough_compare',
+  'bento_metrics',
+  'terminal_typing',
+  'timeline_steps',
+  'isometric_stack',
+  'kinetic_quote',
+  'social_cta_card',
+];
+
 /**
  * Dedicated Creative Screenwriter & Story Architect:
- * Writes a coherent, domain-accurate narrative script BEFORE any HTML/CSS rendering,
- * keeping 100% of AI attention on meaning, factual accuracy, and natural copy.
+ * Writes a coherent, domain-accurate narrative script BEFORE any Canvas/HTML rendering,
+ * producing 7–8 diverse viral chapters with zero consecutive layout repeats.
  */
 export async function writeVideoScreenplayWithAI(params: {
   prompt: string;
@@ -460,7 +777,7 @@ export async function writeVideoScreenplayWithAI(params: {
   const { prompt, intent, hasUserImage, targetSec, width, height, palette, webContext, siteContext } = params;
   const fallback = buildCohesiveFallbackScreenplay(prompt, intent, hasUserImage, targetSec, palette);
   const skills = selectVideoSkillsContext(intent);
-  const beatCount = targetSec <= 16 ? 4 : targetSec <= 26 ? 5 : 6;
+  const beatCount = targetSec <= 16 ? 4 : targetSec <= 24 ? 5 : targetSec <= 30 ? 6 : targetSec <= 38 ? 7 : 8;
   const langName =
     intent.language === 'en'
       ? 'natural idiomatic English'
@@ -468,60 +785,74 @@ export async function writeVideoScreenplayWithAI(params: {
       ? 'natural idiomatic Russian'
       : 'pure Uzbek Latin (use oʻ, gʻ; never Turkish spellings or robot translations)';
   const isVertical = height > width;
+  const defaultUrl = inferDomainOrHandle(prompt, inferDefaultSubjectTitle(prompt, intent));
 
-  const systemPrompt = `You are a Principal Commercial & Documentary Screenwriter.
-Write ONE cohesive ${beatCount}-beat video script (~${targetSec}s) serving the user prompt. NO HTML/CSS.
+  const systemPrompt = `You are a Viral Motion Video Director & Screenwriter.
+Write ONE cohesive ${beatCount}-chapter video script (~${targetSec}s, ~3.6-5.2s/beat) serving the user prompt. NO HTML/CSS.
 
 MANDATORY RULES:
-1. STRICT SUBJECT FIDELITY: If [CRAWLED WEBSITE DATA] is provided, the ENTIRE screenplay MUST be 100% about THAT website's REAL business/product/service (e.g. if patirchi.uz is about Toshkent hot bread & patir, write ONLY about fresh bread, patir, bakeries, and patirchi.uz — NEVER hallucinate an AI video generator or unrelated service!).
-2. ENGLISH "mediaQuery" ON EVERY BEAT: Every beat MUST include "mediaQuery": "2-4 English visual keywords" describing the literal real-world scene/footage (e.g. "uzbek tandoor bread bakery", "modern software laptop code", "samarkand registan mosque"). NEVER put Uzbek words, domain names, or abstract slogans in mediaQuery.
-3. NARRATIVE & VOICE:
-   - Beat 0 (hook): striking contrast/sensory opener; screen = voice.
-   - Beat 1 (reveal): concrete mechanism/craft/journey matching stops/steps/comparison 1-to-1.
-   - Beat 2 (proof): real-life value or "kinetic_quote" — NEVER generic "99% / 3x / 24/7" placeholders.
-   - Beat ${beatCount - 1} (endcard): clear resonant resolution fitting the prompt.
-   - HEADLINE STRICT MAX 2–4 PUNCHY WORDS (<= 30 chars!) — e.g., "Tandirdan issiq patir", "Bir dasturxon atrofida", "Har tong yangi taʼm". NEVER clunky multi-clause headlines!
-   - SUBLINE MAX 3–6 SHORT WORDS (<= 45 chars!) — crisp secondary thought, never repeating headline.
-   - NATURAL UZBEK ADVERTISING VOICE — explicitly BANNED awkward literal translations: "Boshlang'ichdan dasturxonga", "Har bir non ortida inson", "Xulosa qilib aytganda", "Uch qatlamli tizim", "Natijani belgilovchi". Write warm, rhythmic, idiomatic Uzbek that sounds like a real Tashkent creative agency!
-   - Uzbek Latin with proper oʻ, gʻ; zero cliché filler ("yuqori sifat va aniqlik", "uch ustun", "AIPlatform", "Brand Studio", Turkish "durak"/"tazelik").
-   - Complete grammatical sentences with finite verbs in "narration" (6-10 words), synced with "headline" + "subline".
-   - Real facts/routes only${intent.goalCategory === 'commercial_ad' ? '; sensory warmth for commercial' : ''}.
-4. VARIED ARCHETYPES & CAMERA:
-   - Mix: "hero_3d_title", "photo_story_card" ("photoPrompt"), "bento_metrics" ("metrics":[3]), "timeline_steps" ("steps":[3]), "isometric_stack" ("steps":[3]), "comparison_split" ("comparison"), "kinetic_quote" ("quoteHighlight"), "map_route_flow" ("stops":[3]), "countdown_hook" ("countdown"), "brand_logo_outro" ("showUserLogo").
-   - "cinematicLook": "golden-hour-cinema" | "deep-space-telemetry" | "warm-artisan-atelier" | "editorial-documentary".
-   - "cameraMove": "push-in" | "orbit-right" | "pull-back" | "settle".
+1. STRICT SUBJECT FIDELITY: If [CRAWLED WEBSITE DATA] is provided, 100% of the script MUST be about THAT website's REAL product/service — NEVER invent unrelated tools.
+2. STRICT CREATIVE DIVERSITY & NO-REPEAT RULE:
+   - NEVER repeat the same "archetype" on consecutive beats!
+   - Use AT LEAST 6 DIFFERENT archetypes across a 7-8 beat video!
+   - Recommended domain arcs:
+     * Tech/AI/SaaS/Dev/App: pain_cards_fan -> website_showcase or photo_story_card -> bento_stack_grid (4-6 cards) -> matrix_nodes or isometric_stack -> strikethrough_compare -> bento_metrics -> terminal_typing or brand_logo_outro -> social_cta_card.
+     * Business/Finance/Marketing/Product: pain_cards_fan -> photo_story_card -> bento_stack_grid -> strikethrough_compare -> bento_metrics -> timeline_steps -> brand_logo_outro -> social_cta_card.
+     * History/Education/Travel/Food/Culture: hero_3d_title -> photo_story_card -> map_route_flow or timeline_steps -> bento_stack_grid -> strikethrough_compare or kinetic_quote -> bento_metrics -> photo_story_card -> social_cta_card or brand_logo_outro.
+3. POPULATE RICH VISUAL FIELDS ON EVERY BEAT:
+   - "kicker": short 1-2 word chapter tag (e.g. "MUAMMO", "TOPILMA", "IMKONIYATLAR", "FARQI", "ISBOT", "AMALDA", "HAVOLA").
+   - "headline": 2-4 punchy words (<=30 chars).
+   - "headlineAccent": optional 2-3 word punchy colored 2nd line (e.g. "Hali ham to'laysizmi?", "Barchasi bepul.", "Eng muhimi?").
+   - "subline": 3-6 short words (<=45 chars).
+   - "narration": 1 complete grammatical sentence with a finite verb (6-11 words in ${langName}), natural agency voice (NO literal translation clichés).
+   - "highlightWord": 1 key word from "narration" to highlight in captions.
+   - "polarity": "dark" or "light" (alternate thoughtfully for visual contrast!).
+   - "mediaQuery": 2-4 literal English visual keywords (NEVER Uzbek words or URLs).
+   - Archetype-specific payloads (REQUIRED when using that archetype):
+     * pain_cards_fan -> "bentoCards": 3 items [{ "icon":"zap|chart|shield", "title":"...", "subtitle":"...", "badge":"$49/oy", "bad":true }]
+     * bento_stack_grid -> "bentoCards": 4-6 items [{ "icon":"globe|mail|server|db|code|spark|chart|shield|zap|layers", "title":"...", "subtitle":"...", "badge":"TAG" }]
+     * strikethrough_compare / comparison_split -> "comparison": { "leftTitle":"...", "leftPoints":[2-3], "rightTitle":"...", "rightPoints":[2-3] }
+     * bento_metrics -> "metrics": 3 items [{ "value":"...", "label":"...", "note":"..." }]
+     * terminal_typing -> "terminalLines": 2-4 realistic CLI/log lines
+     * matrix_nodes -> "matrixConfig": { "total":24, "active":6, "label":"6 / 24 faol" }
+     * timeline_steps / isometric_stack -> "steps": 3 items [{ "step":"01", "title":"...", "detail":"..." }]
+     * map_route_flow -> "stops": 3 items [{ "name":"...", "tag":"01 · ...", "fact":"..." }]
+     * social_cta_card -> "ctaKeyword":"1 WORD", "ctaUrl":"${defaultUrl}", "footnote":"short subtle source/CTA hint"
+
 Skills: ${skills.appliedSkills.join(', ')}
 
-Return STRICT VALID JSON ONLY (no markdown, no unescaped double quotes):
+Return STRICT COMPACT JSON ONLY (no markdown, no comments):
 {
   "title": "Short title (<=36 chars)",
   "voiceGender": "female" | "male",
   "hero3dKind": "globe" | "prism" | "crystal" | "torus_knot" | "rings" | "none",
   "cinematicLook": "golden-hour-cinema" | "deep-space-telemetry" | "warm-artisan-atelier" | "editorial-documentary",
-  "narrativeSummary": "1 sentence causal arc",
+  "narrativeSummary": "1 sentence arc",
   "beats": [
     {
-      "id": "b0",
-      "role": "hook",
-      "archetype": "hero_3d_title",
-      "cameraMove": "push-in",
-      "durationSec": 3.2,
-      "transition": "colour-flood",
-      "kicker": "1-3 WORDS",
-      "headline": "2-4 punchy words (<=30 chars) in ${langName}",
-      "subline": "3-6 short words (<=45 chars) matching narration",
-      "narration": "Complete sentence with verb (6-10 words in ${langName})",
-      "mediaQuery": "2-4 English visual keywords",
-      "showUserLogo": ${hasUserImage}
+      "role": "hook|problem|reveal|proof|payoff|endcard",
+      "archetype": "pain_cards_fan",
+      "polarity": "dark",
+      "durationSec": 4.0,
+      "transition": "colour-flood|whip|blur-swap|iris",
+      "cameraMove": "push-in|orbit-right|pull-back|settle",
+      "kicker": "MUAMMO",
+      "headline": "2-4 words",
+      "headlineAccent": "2-3 words",
+      "subline": "3-6 words",
+      "narration": "Complete sentence in ${langName}",
+      "highlightWord": "keyword",
+      "mediaQuery": "2-4 English keywords",
+      "bentoCards": []
     }
   ]
 }`;
 
   const siteBlock = siteContext?.trim()
-    ? `[CRAWLED WEBSITE DATA — PRIMARY SOURCE OF TRUTH]\n${siteContext.trim().slice(0, 1200)}\n\n`
+    ? `[CRAWLED WEBSITE DATA — PRIMARY SOURCE OF TRUTH]\n${siteContext.trim().slice(0, 1100)}\n\n`
     : '';
   const webBlock = webContext?.trim()
-    ? `[WEB SEARCH DATA]\n${webContext.trim().slice(0, 900)}\n\n`
+    ? `[WEB SEARCH DATA]\n${webContext.trim().slice(0, 800)}\n\n`
     : '';
 
   const userMsg = `${siteBlock}${webBlock}Write the ${beatCount}-beat screenplay (~${targetSec}s, ${isVertical ? '9:16 Reels' : '16:9 Landscape'}) in ${langName}:
@@ -540,7 +871,7 @@ Has Uploaded User Logo/Photo: ${hasUserImage} (role: ${intent.userImageRole})`;
           { role: 'user', content: userMsg },
         ],
         temperature: attempt === 0 ? 0.35 : 0.15,
-        max_tokens: 1650,
+        max_tokens: 2400,
         stream: false,
         reasoning_effort: 'low',
       });
@@ -551,18 +882,28 @@ Has Uploaded User Logo/Photo: ${hasUserImage} (role: ${intent.userImageRole})`;
         continue;
       }
 
-      const rawBeats = parsed.beats.slice(0, 6);
-      const defaultDur = Number(Math.max(2.8, Math.min(6.5, targetSec / rawBeats.length)).toFixed(2));
+      const rawBeats = parsed.beats.slice(0, 9);
+      const defaultDur = Number(Math.max(3.2, Math.min(5.6, targetSec / rawBeats.length)).toFixed(2));
+      const usedArchetypes = new Set<ScreenplayBeatArchetype>();
+      let prevArchetype: ScreenplayBeatArchetype | null = null;
 
       const beats: ScreenplayBeat[] = rawBeats.map((b: Record<string, unknown>, idx: number): ScreenplayBeat => {
         const fbBeat = fallback.beats[Math.min(idx, fallback.beats.length - 1)];
-        const arch: ScreenplayBeatArchetype = VALID_ARCHETYPES.has(b?.archetype as ScreenplayBeatArchetype)
+        let arch: ScreenplayBeatArchetype = VALID_ARCHETYPES.has(b?.archetype as ScreenplayBeatArchetype)
           ? (b.archetype as ScreenplayBeatArchetype)
-          : idx === 0
-          ? 'hero_3d_title'
-          : idx === rawBeats.length - 1
-          ? 'brand_logo_outro'
-          : 'timeline_steps';
+          : fbBeat.archetype;
+
+        // Enforce strict NO-CONSECUTIVE-REPEAT rule
+        if (prevArchetype && arch === prevArchetype) {
+          const candidateFromFb = fbBeat.archetype !== prevArchetype ? fbBeat.archetype : null;
+          const candidateUnused = ARCHETYPE_DIVERSITY_POOL.find(
+            (a) => a !== prevArchetype && !usedArchetypes.has(a)
+          );
+          const candidateAny = ARCHETYPE_DIVERSITY_POOL.find((a) => a !== prevArchetype);
+          arch = candidateFromFb || candidateUnused || candidateAny || 'bento_metrics';
+        }
+        prevArchetype = arch;
+        usedArchetypes.add(arch);
 
         const dur = Math.max(2.6, Math.min(7.5, Number(b?.durationSec) || defaultDur));
         const trans: HyperTransition = VALID_TRANSITIONS.has(b?.transition as HyperTransition)
@@ -573,10 +914,25 @@ Has Uploaded User Logo/Photo: ${hasUserImage} (role: ${intent.userImageRole})`;
           ? 'whip'
           : 'blur-swap';
 
-        const headline = sanitizeCopy(b?.headline, fbBeat.headline, 40);
+        const headline = sanitizeCopy(b?.headline, fbBeat.headline, 44);
         const kicker = sanitizeCopy(b?.kicker, fbBeat.kicker, 28);
-        const subline = sanitizeCopy(b?.subline, fbBeat.subline, 64);
+        const subline = sanitizeCopy(b?.subline, fbBeat.subline, 68);
         const narration = sanitizeCopy(b?.narration, fbBeat.narration, 210);
+
+        const rawAccent = typeof b?.headlineAccent === 'string' && b.headlineAccent.trim()
+          ? sanitizeCopy(b.headlineAccent, '', 40)
+          : fbBeat.headlineAccent;
+        const headlineAccent = rawAccent || undefined;
+
+        const polarity: 'dark' | 'light' =
+          b?.polarity === 'dark' || b?.polarity === 'light'
+            ? b.polarity
+            : fbBeat.polarity || (idx % 2 === 0 ? 'dark' : 'light');
+
+        const rawHighlight = typeof b?.highlightWord === 'string' && b.highlightWord.trim()
+          ? sanitizeCopy(b.highlightWord, '', 26)
+          : fbBeat.highlightWord;
+        const highlightWord = rawHighlight || undefined;
 
         const rawStops = Array.isArray(b?.stops) ? b.stops : [];
         const stops: RouteStopItem[] | undefined =
@@ -603,10 +959,10 @@ Has Uploaded User Logo/Photo: ${hasUserImage} (role: ${intent.userImageRole})`;
                   label: sanitizeCopy(m?.label, 'Asosiy ko‘rsatkich', 28),
                   note: sanitizeCopy(m?.note, 'Aniq va ishonchli natija', 64),
                 }))
-              : [
-                  { value: '01', label: kicker, note: truncateWordsCleanly(headline, 44) },
-                  { value: '02', label: 'Asosiy jihat', note: truncateWordsCleanly(subline, 44) },
-                  { value: '✓', label: 'Xulosa', note: truncateWordsCleanly(narration, 44) },
+              : fbBeat.metrics || [
+                  { value: '4.2x', label: kicker, note: truncateWordsCleanly(headline, 44) },
+                  { value: '99%', label: 'Asosiy jihat', note: truncateWordsCleanly(subline, 44) },
+                  { value: '100%', label: 'Xulosa', note: truncateWordsCleanly(narration, 44) },
                 ]
             : undefined;
 
@@ -619,7 +975,7 @@ Has Uploaded User Logo/Photo: ${hasUserImage} (role: ${intent.userImageRole})`;
                   title: sanitizeCopy(st?.title, `Bosqich ${si + 1}`, 32),
                   detail: sanitizeCopy(st?.detail, 'Ketma-ket tizimli qadam', 74),
                 }))
-              : [
+              : fbBeat.steps || [
                   { step: '01', title: truncateWordsCleanly(headline, 28), detail: truncateWordsCleanly(subline, 58) },
                   { step: '02', title: truncateWordsCleanly(kicker, 24), detail: truncateWordsCleanly(narration, 58) },
                   { step: '03', title: 'Asosiy natija', detail: truncateWordsCleanly(intent.keyMessage, 58) },
@@ -638,17 +994,117 @@ Has Uploaded User Logo/Photo: ${hasUserImage} (role: ${intent.userImageRole})`;
 
         const rawComp = b?.comparison as Record<string, unknown> | undefined;
         const comparison =
-          arch === 'comparison_split'
+          arch === 'comparison_split' || arch === 'strikethrough_compare'
+            ? rawComp && (rawComp.leftTitle || Array.isArray(rawComp.leftPoints))
+              ? {
+                  leftTitle: sanitizeCopy(rawComp?.leftTitle, 'Avvalgi usul', 28),
+                  leftPoints: Array.isArray(rawComp?.leftPoints) && rawComp.leftPoints.length > 0
+                    ? rawComp.leftPoints.slice(0, 3).map((p: unknown) => sanitizeCopy(p, 'Sekin va murakkab', 48))
+                    : ['Sekin jarayon', 'Tarqoq ma’lumot'],
+                  rightTitle: sanitizeCopy(rawComp?.rightTitle, 'Yangi yondashuv', 28),
+                  rightPoints: Array.isArray(rawComp?.rightPoints) && rawComp.rightPoints.length > 0
+                    ? rawComp.rightPoints.slice(0, 3).map((p: unknown) => sanitizeCopy(p, 'Tez va aniq natija', 48))
+                    : ['Tezkor va tizimli', 'Aniq vizual hikoya'],
+                }
+              : fbBeat.comparison || {
+                  leftTitle: intent.language === 'en' ? 'Old Way' : 'Eski usul',
+                  leftPoints:
+                    intent.language === 'en'
+                      ? ['Manual busywork', 'Scattered tools', 'Slow turnaround']
+                      : ['Soatlab qo‘l mehnati', 'Tarqoq vositalar', 'Sekin natija'],
+                  rightTitle: intent.language === 'en' ? 'New Way' : 'Yangi usul',
+                  rightPoints:
+                    intent.language === 'en'
+                      ? ['Automated flow', 'All in one place', 'Instant results']
+                      : ['Avtomatik jarayon', 'Barchasi bir joyda', 'Soniyalarda tayyor'],
+                }
+            : undefined;
+
+        const rawBentoCards = Array.isArray(b?.bentoCards) ? b.bentoCards : [];
+        let bentoCards: BentoCardItem[] | undefined;
+        if (arch === 'pain_cards_fan') {
+          if (rawBentoCards.length >= 2) {
+            bentoCards = rawBentoCards.slice(0, 4).map((c: Record<string, unknown>, ci: number) => ({
+              icon: normalizeBentoIcon(c?.icon, VALID_BENTO_ICON_KEYS[(ci + 6) % VALID_BENTO_ICON_KEYS.length]),
+              title: sanitizeCopy(c?.title, `Muammo ${ci + 1}`, 28),
+              subtitle: sanitizeCopy(c?.subtitle, 'Vaqt va resurs sarfi', 56),
+              badge: sanitizeCopy(c?.badge, 'XARAJAT', 14),
+              bad: c?.bad !== false,
+            }));
+          } else {
+            bentoCards = [
+              { icon: 'zap', title: 'Sekin jarayon', subtitle: truncateWordsCleanly(subline, 44) || 'Ko‘p vaqt ketadi', badge: 'SEKIN', bad: true },
+              { icon: 'chart', title: 'Ortiqcha xarajat', subtitle: 'Har oy qo‘shimcha to‘lovlar', badge: 'QIMMAT', bad: true },
+              { icon: 'shield', title: 'Murakkab boshqaruv', subtitle: 'Qo‘lda nazorat qilish qiyin', badge: 'XATO', bad: true },
+            ];
+          }
+        } else if (arch === 'bento_stack_grid') {
+          if (rawBentoCards.length >= 3) {
+            bentoCards = rawBentoCards.slice(0, 6).map((c: Record<string, unknown>, ci: number) => ({
+              icon: normalizeBentoIcon(c?.icon, VALID_BENTO_ICON_KEYS[ci % VALID_BENTO_ICON_KEYS.length]),
+              title: sanitizeCopy(c?.title, `Modul ${ci + 1}`, 26),
+              subtitle: sanitizeCopy(c?.subtitle, 'Qulay va tezkor imkoniyat', 52),
+              badge: sanitizeCopy(c?.badge, 'PRO', 12),
+              bad: false,
+            }));
+          } else {
+            bentoCards = [
+              { icon: 'globe', title: 'Ochiq tizim', subtitle: 'Istalgan joydan kirish', badge: 'LIVE' },
+              { icon: 'zap', title: 'Tezkor ijro', subtitle: 'Kechikishsiz natija', badge: 'FAST' },
+              { icon: 'code', title: 'Aniq tuzilma', subtitle: 'Toza va tushunarli oqim', badge: 'API' },
+              { icon: 'db', title: 'Xavfsiz baza', subtitle: 'Ma’lumotlar doim tayyor', badge: 'SYNC' },
+              { icon: 'chart', title: 'Jonli tahlil', subtitle: 'Aniq raqamlar nazorati', badge: 'DATA' },
+              { icon: 'spark', title: 'Avto sifat', subtitle: 'Har kadrda aniqlik', badge: 'PRO' },
+            ];
+          }
+        }
+
+        const rawTerminal = Array.isArray(b?.terminalLines) ? b.terminalLines : [];
+        const terminalLines: string[] | undefined =
+          arch === 'terminal_typing'
+            ? rawTerminal.length >= 2
+              ? rawTerminal.slice(0, 4).map((l: unknown) => sanitizeCopy(l, '$ run --ready', 68))
+              : [
+                  `$ npx ${defaultUrl.split('.')[0]}-cli start`,
+                  `› Loading ${truncateWordsCleanly(headline, 24)}...`,
+                  `✓ Ready → https://${defaultUrl}`,
+                ]
+            : undefined;
+
+        const rawMatrix = b?.matrixConfig as Record<string, unknown> | undefined;
+        const matrixTotal = Math.max(8, Math.min(36, Number(rawMatrix?.total) || 24));
+        const matrixActive = Math.max(2, Math.min(matrixTotal, Number(rawMatrix?.active) || 6));
+        const matrixConfig: MatrixConfig | undefined =
+          arch === 'matrix_nodes'
             ? {
-                leftTitle: sanitizeCopy(rawComp?.leftTitle, 'Avvalgi usul', 28),
-                leftPoints: Array.isArray(rawComp?.leftPoints)
-                  ? rawComp.leftPoints.slice(0, 3).map((p: unknown) => sanitizeCopy(p, 'Sekin va murakkab', 48))
-                  : ['Sekin jarayon', 'Tarqoq ma’lumot'],
-                rightTitle: sanitizeCopy(rawComp?.rightTitle, 'Yangi yondashuv', 28),
-                rightPoints: Array.isArray(rawComp?.rightPoints)
-                  ? rawComp.rightPoints.slice(0, 3).map((p: unknown) => sanitizeCopy(p, 'Tez va aniq natija', 48))
-                  : ['Tezkor va tizimli', 'Aniq vizual hikoya'],
+                total: matrixTotal,
+                active: matrixActive,
+                label: sanitizeCopy(
+                  rawMatrix?.label,
+                  `${matrixActive} / ${matrixTotal} ${intent.language === 'en' ? 'active' : 'faol'}`,
+                  28
+                ),
+                nodePrefix: typeof rawMatrix?.nodePrefix === 'string' ? rawMatrix.nodePrefix.slice(0, 8) : undefined,
               }
+            : undefined;
+
+        const ctaKeyword =
+          arch === 'social_cta_card' || (typeof b?.ctaKeyword === 'string' && b.ctaKeyword.trim())
+            ? sanitizeCopy(b?.ctaKeyword, fbBeat.ctaKeyword || 'START', 18)
+                .split(/\s+/)[0]
+                .toUpperCase()
+            : undefined;
+
+        const ctaUrl =
+          arch === 'social_cta_card' || (typeof b?.ctaUrl === 'string' && b.ctaUrl.trim())
+            ? sanitizeUrlOrHandle(b?.ctaUrl, fbBeat.ctaUrl || defaultUrl)
+            : undefined;
+
+        const footnote =
+          typeof b?.footnote === 'string' && b.footnote.trim()
+            ? sanitizeCopy(b.footnote, '', 60) || undefined
+            : arch === 'social_cta_card'
+            ? fbBeat.footnote || `${ctaKeyword || 'START'} → ${ctaUrl || defaultUrl}`
             : undefined;
 
         const wantsPhotoBackdrop =
@@ -685,8 +1141,11 @@ Has Uploaded User Logo/Photo: ${hasUserImage} (role: ${intent.userImageRole})`;
           transition: trans,
           kicker,
           headline,
+          ...(headlineAccent ? { headlineAccent } : {}),
           subline,
           narration,
+          polarity,
+          ...(highlightWord ? { highlightWord } : {}),
           photoPrompt,
           mediaQuery,
           showUserLogo: hasUserImage && (idx === 0 || idx === rawBeats.length - 1 || Boolean(b?.showUserLogo)),
@@ -696,6 +1155,12 @@ Has Uploaded User Logo/Photo: ${hasUserImage} (role: ${intent.userImageRole})`;
           countdown,
           comparison,
           quoteHighlight: typeof b?.quoteHighlight === 'string' ? b.quoteHighlight.trim().slice(0, 28) : undefined,
+          ...(terminalLines ? { terminalLines } : {}),
+          ...(ctaKeyword ? { ctaKeyword } : {}),
+          ...(ctaUrl ? { ctaUrl } : {}),
+          ...(footnote ? { footnote } : {}),
+          ...(bentoCards ? { bentoCards } : {}),
+          ...(matrixConfig ? { matrixConfig } : {}),
         };
       });
 
@@ -753,15 +1218,16 @@ async function polishScreenplayCopyWithAI(
         b.stops?.map((s) => `${s.name}: ${s.fact}`) ||
         b.steps?.map((s) => `${s.title}: ${s.detail}`) ||
         b.metrics?.map((m) => `${m.label} (${m.value}): ${m.note}`) ||
+        b.bentoCards?.map((c) => `${c.title}: ${c.subtitle}`) ||
         [],
     }));
 
-    const criticSystem = `You are a Chief Editorial Copywriter reviewing a video script in ${langName}.
-Fix EVERY beat so the video reads like an award-winning documentary or commercial:
-1. LOGICAL SPINE: Beat 0 (hook, NO "Avvalo...") -> Beat 1 (how/steps) -> Beat 2 (proven value) -> Final Beat (clean conclusion).
-2. SCREEN ↔ VOICE MATCH & TIGHT LUXURY COPY: Each beat's "headline" MUST be STRICT MAX 2–4 PUNCHY WORDS (<= 30 chars, e.g. "Tandirdan issiq patir", "Bir dasturxon atrofida", "Har tong yangi taʼm"). "subline" MUST be MAX 3–6 SHORT WORDS (<= 45 chars), never repeating headline. Both MUST match "narration" and "visualItems".
-3. NATURAL UZBEK AGENCY VOICE & COMPLETE GRAMMAR: Every "narration" MUST be a complete natural sentence ending with a proper verb (6-10 words). Write warm, rhythmic, idiomatic Uzbek like a real Tashkent creative agency — fix literal translations ("Boshlang'ichdan dasturxonga", "Har bir non ortida inson", "Xulosa qilib aytganda", "yulduz tarmog'i", "modelga o'rgatiladi" -> "model o'qitiladi", "durak" -> "bekat").
-4. ZERO FAKE CLICHES: Remove invented generic names ("AIPlatform", "Brand Studio", "UzTrain") or template headings ("Natijani belgilovchi uch ustun", "Uch qatlamli tizim") unless explicitly in user prompt.
+    const criticSystem = `You are a Chief Editorial Copywriter reviewing a ${draft.beats.length}-chapter video script in ${langName}.
+Fix EVERY beat so the video reads like an award-winning viral motion film:
+1. LOGICAL SPINE: Hook/Problem -> Discovery -> Capabilities/Mechanism -> Contrast/Proof -> Terminal/Payoff -> Final CTA.
+2. SCREEN ↔ VOICE MATCH & TIGHT COPY: Each beat's "headline" MUST be STRICT MAX 2–4 PUNCHY WORDS (<= 34 chars). "subline" MUST be MAX 3–6 SHORT WORDS (<= 48 chars), never repeating headline. Both MUST match "narration" and "visualItems".
+3. NATURAL AGENCY VOICE & COMPLETE GRAMMAR: Every "narration" MUST be a complete natural sentence ending with a proper verb (6-11 words). Fix literal translations ("Boshlang'ichdan dasturxonga", "Xulosa qilib aytganda", "modelga o'rgatiladi" -> "model o'qitiladi", "durak" -> "bekat").
+4. ZERO FAKE CLICHES: Remove invented generic names ("AIPlatform", "Brand Studio", "UzTrain") unless explicitly in user prompt.
 
 Return STRICT JSON ONLY:
 {"beats":[{"i":0,"kicker":"...","headline":"...","subline":"...","narration":"..."}]}`;
@@ -776,7 +1242,7 @@ Return STRICT JSON ONLY:
         },
       ],
       temperature: 0.15,
-      max_tokens: 1500,
+      max_tokens: 1650,
       stream: false,
       reasoning_effort: 'low',
     });
@@ -791,8 +1257,8 @@ Return STRICT JSON ONLY:
       return {
         ...orig,
         kicker: sanitizeCopy(fix.kicker, orig.kicker, 28),
-        headline: sanitizeCopy(fix.headline, orig.headline, 40),
-        subline: sanitizeCopy(fix.subline, orig.subline, 64),
+        headline: sanitizeCopy(fix.headline, orig.headline, 44),
+        subline: sanitizeCopy(fix.subline, orig.subline, 68),
         narration: sanitizeCopy(fix.narration, orig.narration, 210),
       };
     });

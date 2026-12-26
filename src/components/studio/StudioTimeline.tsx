@@ -2,11 +2,14 @@
 
 import React, { useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   Copy,
   Film,
+  Grid3X3,
   Layers,
+  LayoutGrid,
   MapPin,
   Mic,
   Monitor,
@@ -14,8 +17,10 @@ import {
   Plus,
   Quote,
   Scissors,
+  Share2,
   Sparkles,
   SplitSquareHorizontal,
+  Terminal,
   Timer,
   Trash2,
   Type,
@@ -75,6 +80,12 @@ const ADD_SCENE_OPTIONS: {
   icon: React.FC<{ className?: string }>;
 }[] = [
   { archetype: 'hero_3d_title', label: '3D Sarlavha', desc: 'Katta kirish / bob sarlavhasi', icon: Type },
+  { archetype: 'pain_cards_fan', label: '3D Kartalar', desc: 'Muammo va og‘riq kartalari', icon: AlertTriangle },
+  { archetype: 'bento_stack_grid', label: 'Bento Setka', desc: '4–6 ta imkoniyatlar panjarasi', icon: LayoutGrid },
+  { archetype: 'strikethrough_compare', label: 'Taqqos ×/✓', desc: 'Chizib tashlanadigan eski vs yangi', icon: SplitSquareHorizontal },
+  { archetype: 'terminal_typing', label: 'Terminal', desc: 'Jonli kod va buyruq yozilishi', icon: Terminal },
+  { archetype: 'matrix_nodes', label: 'Matritsa', desc: 'Faol ekspert tugunlar panjarasi', icon: Grid3X3 },
+  { archetype: 'social_cta_card', label: 'Ijtimoiy CTA', desc: 'Saqlash, izoh kalit so‘zi va havola', icon: Share2 },
   { archetype: 'photo_story_card', label: 'Rasm sahnasi', desc: 'Katta kadr + matn qatlami', icon: ImageIcon },
   { archetype: 'website_showcase', label: 'Sayt vitrinasi', desc: '3D telefon/brauzerda jonli scroll', icon: Monitor },
   { archetype: 'bento_metrics', label: 'Statistika', desc: '2–3 ta asosiy raqam kartasi', icon: BarChart3 },
@@ -112,6 +123,20 @@ function archetypeBadgeLabel(arch: StudioBeatArchetype): string {
       return 'Iqtibos';
     case 'brand_logo_outro':
       return 'Yakuniy';
+    case 'pain_cards_fan':
+      return '3D Kartalar';
+    case 'bento_stack_grid':
+      return 'Bento Setka';
+    case 'strikethrough_compare':
+      return 'Taqqos ×/✓';
+    case 'terminal_typing':
+      return 'Terminal';
+    case 'matrix_nodes':
+      return 'Matritsa';
+    case 'social_cta_card':
+      return 'Ijtimoiy CTA';
+    default:
+      return 'Sahna';
   }
 }
 

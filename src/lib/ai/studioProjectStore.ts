@@ -203,41 +203,74 @@ export function resolveCohesiveFormat(
   return 'cinema-commercial';
 }
 
+function hashPromptSeed(text: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h);
+}
+
 function resolveCohesiveTemplateForFormat(
   format: CohesiveVideoFormat,
   prompt: string,
   primarySite: CrawledSiteProfile | null
 ) {
-  const combinedText = `${prompt || ''} ${primarySite?.url || ''} ${primarySite?.title || ''} ${primarySite?.description || ''}`;
-  if (format === 'saas-launch') {
-    if (
-      /\b(ai\b|sun['ʻ‘’]?iy|kiber|cyber|xavfsiz|security|tahlil|analytics|radar|kosmos|ilm|fan|data)\b/i.test(
-        combinedText
-      )
-    ) {
-      return getStudioTemplate('opus-radar-scan');
-    }
-    return getStudioTemplate('opus-dark-keynote');
-  }
-  if (format === 'editorial-reels') {
-    if (
-      /\b(tarix|arxiv|hujjatli|yodgorlik|samarqand|buxoro|xiva)\b/i.test(
-        combinedText
-      )
-    ) {
-      return getStudioTemplate('opus-archive-lighttable');
-    }
-    return getStudioTemplate('opus-briefing-board');
-  }
-  // 'cinema-commercial'
-  if (
-    /\b(tarix|yodgorlik|samarqand|buxoro|xiva|registon|meros|muzey|sayohat|arxeolog|arxiv|qadimiy)\b/i.test(
+  const combinedText = `${prompt || ''} ${primarySite?.url || ''} ${primarySite?.title || ''} ${primarySite?.description || ''}`.trim();
+
+  const isLuxuryOrCinema = /\b(luxury|premium|hashamat|oltin|gold|art[\s-]*deco|cinema|kino)\b/i.test(
+    combinedText
+  );
+  const isHistoryCultureFoodTravel =
+    /\b(tarix|history|madaniyat|culture|ta['ʻ‘’]?lim|education|hujjatli|documentary|hikoya|story|sayohat|travel|ovqat|food|taom|non|patir|tandir|osh|restoran|kafe|bakery|bread|samarqand|buxoro|xiva|registon|meros|muzey|kitob|ilm|fan|yodgorlik|arxeolog|arxiv|qadimiy|moda|fashion|libos|mehmonxona)\b/i.test(
       combinedText
-    )
-  ) {
-    return getStudioTemplate('opus-archive-lighttable');
+    );
+  const isBusinessFintech =
+    /\b(biznes|business|moliya|finance|fintech|savdo|sales|marketing|startup|growth|o['ʻ‘’]?sish|e-?commerce|do['ʻ‘’]?kon|daromad|investitsiya|bank|bozor|sotuv|foyda|kurs)\b/i.test(
+      combinedText
+    );
+  const isTechOrAi =
+    format === 'saas-launch' ||
+    /\b(ai\b|sun['ʻ‘’]?iy|tech|texnolog|hardware|arxitektura|architecture|benchmark|llm|model|code|kod|api|saas|dev|app|ilova|dastur|software|server|cloud|gpu|ram|cli|github|terminal|how[\s-]+it[\s-]+works|qanday\s+ishlaydi)\b/i.test(
+      combinedText
+    );
+  const isDeepTechOrHardware =
+    /\b(model|llm|gpu|ram|hardware|arxitektura|architecture|benchmark|qanday\s+ishlaydi|how\s+it\s+works|server|klaster|moe|neural|transformer|tahlil)\b/i.test(
+      combinedText
+    );
+  const isDarkUiLaunch =
+    /\b(bepul|free|6-in-1|obuna|subscription|open[\s-]*source|github|cli|terminal|npm|npx|sayt|website|vosita|tool)\b/i.test(
+      combinedText
+    );
+
+  if (isTechOrAi && !isHistoryCultureFoodTravel) {
+    if (isBusinessFintech && !isDeepTechOrHardware && !isDarkUiLaunch) {
+      return getStudioTemplate('emerald-fintech');
+    }
+    if (isDeepTechOrHardware && !isDarkUiLaunch) {
+      return getStudioTemplate('editorial-polarity');
+    }
+    if (isDarkUiLaunch && !isDeepTechOrHardware) {
+      return getStudioTemplate('viral-tech-dark');
+    }
+    return hashPromptSeed(combinedText.toLowerCase()) % 2 === 0
+      ? getStudioTemplate('viral-tech-dark')
+      : getStudioTemplate('editorial-polarity');
   }
-  return getStudioTemplate('opus-art-deco');
+
+  if (isBusinessFintech && !isHistoryCultureFoodTravel) {
+    return getStudioTemplate('emerald-fintech');
+  }
+
+  if (
+    isLuxuryOrCinema &&
+    !/\b(tarix|hujjatli|ta['ʻ‘’]?lim|arxiv|kitob|ilm|fan)\b/i.test(combinedText)
+  ) {
+    return getStudioTemplate('opus-art-deco');
+  }
+
+  return getStudioTemplate('warm-minimal-paper');
 }
 
 function resolveBgMusicPresetForFormat(
@@ -368,7 +401,8 @@ export async function createStudioProjectFromPrompt(params: {
 
   const resolvedAspect = intent.aspectRatio || aspectRatio;
   const dims = getDimensionsForAspect(resolvedAspect);
-  const targetSec = Math.min(Math.max(durationSec || intent.durationSec || 16, 10), 45);
+  const explicitDuration = durationSec || intent.directives.duration;
+  const targetSec = explicitDuration ? Math.min(Math.max(explicitDuration, 10), 48) : 34;
   const skillsSummary = selectVideoSkillsContext(intent);
   const combinedFormatText = `${prompt} ${primarySite?.title || ''} ${primarySite?.description || ''}`.trim();
   const cohesiveFormat = resolveCohesiveFormat(prompt, primarySite);
@@ -454,187 +488,75 @@ export async function createStudioProjectFromPrompt(params: {
         }
 
         if (isOutro) {
-          beatArchetype = 'brand_logo_outro';
+          beatArchetype = beatArchetype === 'social_cta_card' ? 'social_cta_card' : 'brand_logo_outro';
           return;
         }
 
-        if (cohesiveFormat === 'cinema-commercial') {
-          const mediaRes = await fetchRealMediaForBeat({
-            query: englishMediaQuery,
-            fallbackPrompt: fallbackPhotoPrompt,
-            width: dims.width,
-            height: dims.height,
-            seed: 4100 + idx * 91,
-            preferRealPhoto: true,
-          }).catch(() => null);
+        const hasSiteCapture = Boolean(
+          siteCapture && (siteCapture.desktopFullDataUrl || siteCapture.mobileFullDataUrl)
+        );
 
-          if (mediaRes) {
-            if (mediaRes.source !== 'none') mediaSource = mediaRes.source;
-            if (mediaRes.videoUrl) {
-              beatArchetype = 'video_clip';
-              videoUrl = mediaRes.videoUrl;
-              if (mediaRes.imageDataUrl) photoDataUrl = mediaRes.imageDataUrl;
-              return;
-            }
-            if (mediaRes.imageDataUrl) {
-              beatArchetype = 'photo_story_card';
-              photoDataUrl = mediaRes.imageDataUrl;
-              return;
-            }
-          }
-
-          if (idx === 0 && primarySite?.heroImageDataUrl) {
-            beatArchetype = 'photo_story_card';
-            photoDataUrl = primarySite.heroImageDataUrl;
-            mediaSource = 'website-og';
-            return;
-          }
-
-          beatArchetype = 'photo_story_card';
-          return;
-        }
-
-        if (cohesiveFormat === 'saas-launch') {
-          const hasSiteCapture = Boolean(
-            siteCapture && (siteCapture.desktopFullDataUrl || siteCapture.mobileFullDataUrl)
-          );
-          if (hasSiteCapture && siteCapture && (idx === 0 || (idx === 2 && screenplay.beats.length >= 4))) {
-            beatArchetype = 'website_showcase';
-            siteUrl = siteCapture.url;
-            siteScreenshotDataUrl =
-              idx === 0 ? siteCapture.desktopHeroDataUrl : siteCapture.desktopFullDataUrl;
-            siteMobileScreenshotDataUrl = siteCapture.mobileFullDataUrl;
-            mediaSource = 'site-capture';
-            return;
-          }
-
-          if (idx === 0 || (idx === 2 && screenplay.beats.length >= 4)) {
-            if (idx === 0 && primarySite?.heroImageDataUrl) {
-              beatArchetype = 'photo_story_card';
-              photoDataUrl = primarySite.heroImageDataUrl;
-              mediaSource = 'website-og';
-              return;
-            }
-            const mediaRes = await fetchRealMediaForBeat({
-              query: englishMediaQuery,
-              fallbackPrompt: fallbackPhotoPrompt,
-              width: dims.width,
-              height: dims.height,
-              seed: 4100 + idx * 91,
-              preferRealPhoto: true,
-            }).catch(() => null);
-            if (mediaRes) {
-              if (mediaRes.source !== 'none') mediaSource = mediaRes.source;
-              if (mediaRes.videoUrl) {
-                beatArchetype = 'video_clip';
-                videoUrl = mediaRes.videoUrl;
-                if (mediaRes.imageDataUrl) photoDataUrl = mediaRes.imageDataUrl;
-                return;
-              }
-              if (mediaRes.imageDataUrl) {
-                beatArchetype = 'photo_story_card';
-                photoDataUrl = mediaRes.imageDataUrl;
-                return;
-              }
-            }
-            beatArchetype = 'photo_story_card';
-            return;
-          }
-
-          // Middle story beats (Beat 1, Beat 3, etc.): clean minimal bento_metrics / timeline_steps / comparison_split + crisp Iconify icon
-          if (
-            beatArchetype !== 'bento_metrics' &&
-            beatArchetype !== 'timeline_steps' &&
-            beatArchetype !== 'comparison_split'
-          ) {
-            if (sb.comparison) {
-              beatArchetype = 'comparison_split';
-            } else if (sb.steps && sb.steps.length > 0) {
-              beatArchetype = 'timeline_steps';
-            } else if (sb.metrics && sb.metrics.length > 0) {
-              beatArchetype = 'bento_metrics';
-            } else {
-              beatArchetype = 'kinetic_quote';
-            }
-          }
-
-          iconDataUrl = await fetchIconifySvgDataUri(
-            englishMediaQuery,
-            activePalette.accent
-          ).catch(() => null);
-          return;
-        }
-
-        // 'editorial-reels' format: Beat 0 & even story beats -> full-bleed real photo/video;
-        // odd story beats -> clean editorial structured beat with soft high-res photo backdrop
-        if (idx === 0 || idx % 2 === 0) {
-          const mediaRes = await fetchRealMediaForBeat({
-            query: englishMediaQuery,
-            fallbackPrompt: fallbackPhotoPrompt,
-            width: dims.width,
-            height: dims.height,
-            seed: 4100 + idx * 91,
-            preferRealPhoto: true,
-          }).catch(() => null);
-
-          if (mediaRes) {
-            if (mediaRes.source !== 'none') mediaSource = mediaRes.source;
-            if (mediaRes.videoUrl) {
-              beatArchetype = 'video_clip';
-              videoUrl = mediaRes.videoUrl;
-              if (mediaRes.imageDataUrl) photoDataUrl = mediaRes.imageDataUrl;
-              return;
-            }
-            if (mediaRes.imageDataUrl) {
-              beatArchetype = 'photo_story_card';
-              photoDataUrl = mediaRes.imageDataUrl;
-              return;
-            }
-          }
-
-          if (idx === 0 && primarySite?.heroImageDataUrl) {
-            beatArchetype = 'photo_story_card';
-            photoDataUrl = primarySite.heroImageDataUrl;
-            mediaSource = 'website-og';
-            return;
-          }
-
-          beatArchetype = 'photo_story_card';
-          return;
-        }
-
-        // Odd story beats in 'editorial-reels'
         if (
-          beatArchetype !== 'bento_metrics' &&
-          beatArchetype !== 'comparison_split' &&
-          beatArchetype !== 'map_route_flow' &&
-          beatArchetype !== 'kinetic_quote'
+          hasSiteCapture &&
+          siteCapture &&
+          (beatArchetype === 'website_showcase' ||
+            (cohesiveFormat === 'saas-launch' && idx === 1 && beatArchetype === 'photo_story_card'))
         ) {
-          if (sb.metrics && sb.metrics.length > 0) {
-            beatArchetype = 'bento_metrics';
-          } else if (sb.comparison) {
-            beatArchetype = 'comparison_split';
-          } else if (sb.stops && sb.stops.length > 0) {
-            beatArchetype = 'map_route_flow';
-          } else {
-            beatArchetype = 'kinetic_quote';
-          }
+          beatArchetype = 'website_showcase';
+          siteUrl = siteCapture.url;
+          siteScreenshotDataUrl =
+            idx <= 1 ? siteCapture.desktopHeroDataUrl : siteCapture.desktopFullDataUrl;
+          siteMobileScreenshotDataUrl = siteCapture.mobileFullDataUrl;
+          mediaSource = 'site-capture';
+          return;
         }
 
-        const mediaRes = await fetchRealMediaForBeat({
-          query: englishMediaQuery,
-          fallbackPrompt: fallbackPhotoPrompt,
-          width: dims.width,
-          height: dims.height,
-          seed: 4100 + idx * 91,
-          preferRealPhoto: true,
-        }).catch(() => null);
-        if (mediaRes) {
-          if (mediaRes.source !== 'none') mediaSource = mediaRes.source;
-          if (mediaRes.imageDataUrl) {
-            photoDataUrl = mediaRes.imageDataUrl;
-          }
+        if (beatArchetype === 'website_showcase') {
+          beatArchetype = 'photo_story_card';
         }
+
+        const isMediaBackdropArchetype =
+          beatArchetype === 'photo_story_card' ||
+          beatArchetype === 'hero_3d_title' ||
+          beatArchetype === 'kinetic_quote';
+
+        if (isMediaBackdropArchetype) {
+          if (idx <= 1 && primarySite?.heroImageDataUrl && beatArchetype === 'photo_story_card') {
+            photoDataUrl = primarySite.heroImageDataUrl;
+            mediaSource = 'website-og';
+            return;
+          }
+
+          const mediaRes = await fetchRealMediaForBeat({
+            query: englishMediaQuery,
+            fallbackPrompt: fallbackPhotoPrompt,
+            width: dims.width,
+            height: dims.height,
+            seed: 4100 + idx * 91,
+            preferRealPhoto: true,
+          }).catch(() => null);
+
+          if (mediaRes) {
+            if (mediaRes.source !== 'none') mediaSource = mediaRes.source;
+            if (mediaRes.videoUrl && beatArchetype === 'photo_story_card') {
+              beatArchetype = 'video_clip';
+              videoUrl = mediaRes.videoUrl;
+              if (mediaRes.imageDataUrl) photoDataUrl = mediaRes.imageDataUrl;
+              return;
+            }
+            if (mediaRes.imageDataUrl) {
+              photoDataUrl = mediaRes.imageDataUrl;
+              return;
+            }
+          }
+          return;
+        }
+
+        // Interactive & Viral Motion UI archetypes keep their exact screenplay layout + optional designer Iconify SVG
+        iconDataUrl = await fetchIconifySvgDataUri(
+          englishMediaQuery,
+          activePalette.accent
+        ).catch(() => null);
       })();
 
       const [, ttsRes] = await Promise.all([
@@ -671,6 +593,15 @@ export async function createStudioProjectFromPrompt(params: {
         countdown: sb.countdown,
         comparison: sb.comparison,
         quoteHighlight: sb.quoteHighlight,
+        ...(sb.headlineAccent ? { headlineAccent: sb.headlineAccent } : {}),
+        ...(sb.polarity ? { polarity: sb.polarity } : {}),
+        ...(sb.highlightWord ? { highlightWord: sb.highlightWord } : {}),
+        ...(sb.terminalLines ? { terminalLines: sb.terminalLines } : {}),
+        ...(sb.ctaKeyword ? { ctaKeyword: sb.ctaKeyword } : {}),
+        ...(sb.ctaUrl ? { ctaUrl: sb.ctaUrl } : {}),
+        ...(sb.footnote ? { footnote: sb.footnote } : {}),
+        ...(sb.bentoCards ? { bentoCards: sb.bentoCards } : {}),
+        ...(sb.matrixConfig ? { matrixConfig: sb.matrixConfig } : {}),
         audioDataUrl: ttsRes?.audioDataUrl || null,
         audioDurationSec: ttsRes?.audioDurationSec,
       };
@@ -716,7 +647,7 @@ export async function createStudioProjectFromPrompt(params: {
     bgMusicPreset: existing?.bgMusicPreset || resolvedBgMusicPreset,
     bgMusicVolume: existing?.bgMusicVolume ?? 0.16,
     captionsEnabled: existing?.captionsEnabled ?? true,
-    captionStyle: existing?.captionStyle || resolvedTemplate.captionStyle,
+    captionStyle: existing?.captionStyle || resolvedTemplate.captionStyle || 'viral-karaoke',
     watermarkText: existing?.watermarkText ?? 'ai.iportal.uz',
     appliedSkills: skillsSummary.appliedSkills,
     narrativeSummary: screenplay.narrativeSummary,
@@ -819,6 +750,7 @@ The user is chatting with you in the right-hand Assistant panel to either:
 Current project:
 - Title: "${project.title}" | Aspect: ${project.aspectRatio} | Template: ${project.templateId || 'cinema-3d'} | Theme: ${project.themeId} | Hero3D: ${project.hero3dKind}
 - Available Templates: ${STUDIO_TEMPLATES.map((t) => `${t.id} (${t.name})`).join(', ')}
+- Valid Beat Archetypes: hero_3d_title, photo_story_card, video_clip, website_showcase, pain_cards_fan, bento_stack_grid, strikethrough_compare, terminal_typing, matrix_nodes, social_cta_card, bento_metrics, timeline_steps, isometric_stack, map_route_flow, comparison_split, countdown_hook, kinetic_quote, brand_logo_outro
 - Beats (${project.beats.length}): ${JSON.stringify(compactBeats)}
 - Active selected beat index: ${selectedBeatIdx}
 - Has user attachment now: ${attachmentKind ? `${attachmentKind} (${attachmentName || 'file'}, role preference: ${attachmentRole})` : 'none'}
@@ -838,10 +770,15 @@ Return STRICT JSON ONLY:
   "beatPatches": [
     {
       "index": 0,
-      "archetype": "optional archetype",
+      "archetype": "optional valid archetype from Valid Beat Archetypes above",
+      "polarity": "optional dark|light",
       "kicker": "optional",
       "headline": "optional",
+      "headlineAccent": "optional colored 2nd headline line",
       "subline": "optional",
+      "highlightWord": "optional caption highlight word",
+      "ctaKeyword": "optional CTA keyword",
+      "ctaUrl": "optional CTA URL",
       "narration": "optional complete spoken sentence (regenerates TTS automatically)",
       "durationSec": 4.0,
       "attachUploadedImageHere": false,
@@ -852,8 +789,10 @@ Return STRICT JSON ONLY:
     {
       "insertAfterIndex": 0,
       "archetype": "photo_story_card",
+      "polarity": "dark",
       "kicker": "...",
       "headline": "...",
+      "headlineAccent": "optional",
       "subline": "...",
       "narration": "...",
       "durationSec": 4.0,
@@ -1010,7 +949,22 @@ Return STRICT JSON ONLY:
         archetype: nextArch,
         kicker: typeof p.kicker === 'string' && p.kicker.trim() ? p.kicker.trim() : orig.kicker,
         headline: typeof p.headline === 'string' && p.headline.trim() ? p.headline.trim() : orig.headline,
+        headlineAccent:
+          typeof p.headlineAccent === 'string' && p.headlineAccent.trim()
+            ? p.headlineAccent.trim()
+            : orig.headlineAccent,
         subline: typeof p.subline === 'string' && p.subline.trim() ? p.subline.trim() : orig.subline,
+        polarity: p.polarity === 'dark' || p.polarity === 'light' ? p.polarity : orig.polarity,
+        highlightWord:
+          typeof p.highlightWord === 'string' && p.highlightWord.trim()
+            ? p.highlightWord.trim()
+            : orig.highlightWord,
+        ctaKeyword:
+          typeof p.ctaKeyword === 'string' && p.ctaKeyword.trim()
+            ? p.ctaKeyword.trim()
+            : orig.ctaKeyword,
+        ctaUrl:
+          typeof p.ctaUrl === 'string' && p.ctaUrl.trim() ? p.ctaUrl.trim() : orig.ctaUrl,
         narration: nextNarration,
         imageDataUrl: nextImage,
         audioDataUrl: ttsRes ? ttsRes.audioDataUrl : orig.audioDataUrl,
@@ -1050,7 +1004,11 @@ Return STRICT JSON ONLY:
       durationSec: Math.max(typeof add.durationSec === 'number' ? add.durationSec : 3.8, ttsRes?.audioDurationSec || 3.5),
       kicker: typeof add.kicker === 'string' && add.kicker.trim() ? add.kicker.trim() : 'YANGI QISM',
       headline: typeof add.headline === 'string' && add.headline.trim() ? add.headline.trim() : 'Muhim tafsilot',
+      ...(typeof add.headlineAccent === 'string' && add.headlineAccent.trim()
+        ? { headlineAccent: add.headlineAccent.trim() }
+        : {}),
       subline: typeof add.subline === 'string' ? add.subline.trim() : '',
+      ...(add.polarity === 'dark' || add.polarity === 'light' ? { polarity: add.polarity } : {}),
       narration,
       imageDataUrl: img,
       audioDataUrl: ttsRes?.audioDataUrl || null,

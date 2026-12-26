@@ -9,6 +9,7 @@ import type {
 } from './types';
 import { getStudioTemplate, type StudioTemplateDefinition } from './templates';
 import { isOpuscarTemplate, renderOpuscarFilmFrame } from './opuscarRenderers';
+import { isViralMotionTemplate, renderViralMotionFrame } from './viralMotionRenderers';
 import { isReferenceTemplate, renderReferenceTemplateFrame } from './referenceRenderers';
 import { LottieCanvasManager } from './lottieCanvasEngine';
 import { pickLottiePresetForBeat } from './lottiePresets';
@@ -519,6 +520,81 @@ export class StudioCanvasCompositor {
     const tpl = getStudioTemplate(effectiveTemplateId);
     this.activeTemplate = tpl;
     this.activeAccent = project.palette.accent;
+
+    // Fast path for the 4 Viral Motion Film Worlds (Growup Gen / Magnitude / Emerald / Paper)
+    if (isViralMotionTemplate(effectiveTemplateId)) {
+      ctx.save();
+      ctx.fillStyle = project.palette.ground;
+      ctx.fillRect(0, 0, W, H);
+
+      const beatVid = beat.videoUrl ? this.videoCache.get(beat.videoUrl) : undefined;
+      if (beatVid && beatVid.duration && !Number.isNaN(beatVid.duration) && !beatVid.seeking) {
+        const targetVidT = localT % beatVid.duration;
+        if (Math.abs(beatVid.currentTime - targetVidT) > 0.14) {
+          beatVid.currentTime = targetVidT;
+        }
+      }
+
+      const pickCachedImg = (url?: string | null): HTMLImageElement | undefined => {
+        if (!url) return undefined;
+        const img = this.imageCache.get(url);
+        return img && img.naturalWidth > 0 ? img : undefined;
+      };
+      const beatImg = pickCachedImg(beat.imageDataUrl);
+      const logoImg = pickCachedImg(project.userLogoDataUrl);
+      const siteImg = isVert
+        ? pickCachedImg(beat.siteMobileScreenshotDataUrl) || pickCachedImg(beat.siteScreenshotDataUrl)
+        : pickCachedImg(beat.siteScreenshotDataUrl) || pickCachedImg(beat.siteMobileScreenshotDataUrl);
+
+      ctx.save();
+      ctx.globalAlpha = beatAlpha;
+      this.applyBeatTransition(ctx, beat.transition, active.idx, localT, W, H);
+
+      const rendered = renderViralMotionFrame({
+        ctx,
+        project,
+        beat,
+        beatIdx: active.idx,
+        totalBeats: spans.length,
+        tSec,
+        totalDur,
+        localT,
+        beatProg,
+        W,
+        H,
+        isVert,
+        vScale,
+        beatImg,
+        beatVid,
+        siteImg,
+        logoImg,
+      });
+      ctx.restore();
+
+      if (rendered) {
+        // Clean thin 3px bottom progress bar (viralMotionRenderers handles its own HUD & boxless captions)
+        const globalProg = clamp(tSec / Math.max(0.1, totalDur), 0, 1);
+        const barH = Math.max(2, 3 * vScale);
+        ctx.fillStyle = 'rgba(255,255,255,0.10)';
+        ctx.fillRect(0, H - barH, W, barH);
+        ctx.fillStyle = project.palette.accent || '#3b82f6';
+        ctx.fillRect(0, H - barH, W * globalProg, barH);
+
+        if (showSafeGuides) {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+          ctx.lineWidth = 1.5;
+          ctx.setLineDash([6, 6]);
+          const sx = W * (isVert ? 0.07 : 0.065);
+          const sy = H * (isVert ? 0.11 : 0.08);
+          ctx.strokeRect(sx, sy, W - sx * 2, H - sy - H * (isVert ? 0.19 : 0.15));
+          ctx.restore();
+        }
+        ctx.restore();
+        return;
+      }
+      ctx.restore();
+    }
 
     // Fast path for the 5 Opuscar Film Styles!
     if (isOpuscarTemplate(effectiveTemplateId)) {
@@ -3456,6 +3532,110 @@ export class StudioCanvasCompositor {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       lines.forEach((ln, li) => ctx.fillText(ln, W / 2, by + 12 * vScale + (li + 0.5) * lineH));
+      return;
+    }
+
+    if (style === 'viral-karaoke' || style === 'figma-highlight') {
+      const isFigma = style === 'figma-highlight';
+      const chunkSize = isVert ? 4 : 5;
+      const chunkIdx = Math.floor(activeIdx / chunkSize);
+      const chunkWords = words.slice(chunkIdx * chunkSize, (chunkIdx + 1) * chunkSize);
+      const localActive = activeIdx - chunkIdx * chunkSize;
+      const fontSize = Math.round((isVert ? 24 : 25) * vScale * scale);
+      ctx.font = `800 ${fontSize}px "Inter", system-ui, sans-serif`;
+
+      const maxLineW = W * (isVert ? 0.88 : 0.78);
+      const spaceW = ctx.measureText(' ').width + 4 * vScale;
+      const rows: { word: string; idx: number; w: number }[][] = [];
+      let curRow: { word: string; idx: number; w: number }[] = [];
+      let curW = 0;
+
+      chunkWords.forEach((w, i) => {
+        const ww = ctx.measureText(w).width;
+        if (curRow.length > 0 && curW + spaceW + ww > maxLineW) {
+          rows.push(curRow);
+          curRow = [{ word: w, idx: i, w: ww }];
+          curW = ww;
+        } else {
+          curRow.push({ word: w, idx: i, w: ww });
+          curW += (curRow.length > 1 ? spaceW : 0) + ww;
+        }
+      });
+      if (curRow.length) rows.push(curRow);
+
+      const lineH = fontSize * 1.34;
+      const totalH = rows.length * lineH;
+      const startY = resolveBlockY(totalH) + lineH * 0.5;
+      const isLightGround = isLightColor(project.palette.ground);
+      const kwLower = (beat.highlightWord || '').trim().toLowerCase();
+      const boxAccent = isFigma ? '#f97316' : accent;
+
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'left';
+
+      rows.forEach((row, ri) => {
+        const rowW = row.reduce((acc, item, idx) => acc + item.w + (idx > 0 ? spaceW : 0), 0);
+        let cursorX = W / 2 - rowW / 2;
+        const cy = startY + ri * lineH;
+
+        row.forEach((item) => {
+          const isAct = item.idx === localActive;
+          const isPast = item.idx < localActive;
+          const clean = item.word.replace(/[.,!?;:"'()]+/g, '').toLowerCase();
+          const isKeyword = Boolean(kwLower && (clean === kwLower || clean.includes(kwLower)));
+
+          ctx.save();
+          if (isAct) {
+            ctx.translate(cursorX + item.w / 2, cy);
+            ctx.scale(1.06, 1.06);
+            ctx.translate(-(cursorX + item.w / 2), -cy);
+          }
+
+          if (isFigma && (isAct || isKeyword)) {
+            const padX = 9 * vScale;
+            const padY = 4 * vScale;
+            const bx = cursorX - padX;
+            const by = cy - fontSize * 0.52 - padY;
+            const bw = item.w + padX * 2;
+            const bh = fontSize * 1.04 + padY * 2;
+            ctx.fillStyle = 'rgba(249, 115, 22, 0.14)';
+            ctx.fillRect(bx, by, bw, bh);
+            ctx.strokeStyle = boxAccent;
+            ctx.lineWidth = Math.max(1.8, 2 * vScale);
+            ctx.strokeRect(bx, by, bw, bh);
+            const dotR = 4 * vScale;
+            for (const [dx, dy] of [[bx, by], [bx + bw, by + bh]]) {
+              ctx.beginPath();
+              ctx.arc(dx, dy, dotR, 0, Math.PI * 2);
+              ctx.fillStyle = '#ffffff';
+              ctx.fill();
+              ctx.strokeStyle = boxAccent;
+              ctx.lineWidth = Math.max(1.6, 1.8 * vScale);
+              ctx.stroke();
+            }
+          }
+
+          if (!isLightGround) {
+            ctx.shadowColor = 'rgba(0, 0, 0, 0.72)';
+            ctx.shadowBlur = 10 * vScale;
+            ctx.shadowOffsetY = 2 * vScale;
+          }
+
+          if (isAct) {
+            ctx.fillStyle = isKeyword
+              ? (project.captionColor || boxAccent)
+              : (isLightGround ? '#0f172a' : '#ffffff');
+          } else if (isPast) {
+            ctx.fillStyle = isLightGround ? 'rgba(15, 23, 42, 0.68)' : 'rgba(248, 250, 252, 0.70)';
+          } else {
+            ctx.fillStyle = isLightGround ? 'rgba(15, 23, 42, 0.35)' : 'rgba(255, 255, 255, 0.34)';
+          }
+
+          ctx.fillText(item.word, cursorX, cy);
+          ctx.restore();
+          cursorX += item.w + spaceW;
+        });
+      });
       return;
     }
 
