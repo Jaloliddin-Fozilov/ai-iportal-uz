@@ -62,9 +62,13 @@ function resolveBeatPolarity(
   idx: number,
   worldClass: ViralMotionWorldClass | ''
 ): 'dark' | 'light' {
-  if (beat.polarity === 'dark' || beat.polarity === 'light') return beat.polarity;
-  if (worldClass === 'hf-viral-polarity') return idx % 2 === 1 ? 'light' : 'dark';
   if (worldClass === 'hf-viral-paper') return 'light';
+  if (worldClass === 'hf-viral-tech-dark' || worldClass === 'hf-viral-emerald') return 'dark';
+  if (worldClass === 'hf-viral-polarity') {
+    if (beat.polarity === 'dark' || beat.polarity === 'light') return beat.polarity;
+    return idx % 2 === 1 ? 'light' : 'dark';
+  }
+  if (beat.polarity === 'dark' || beat.polarity === 'light') return beat.polarity;
   return 'dark';
 }
 
