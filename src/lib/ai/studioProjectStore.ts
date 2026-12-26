@@ -375,7 +375,7 @@ export async function createStudioProjectFromPrompt(params: {
       hasUserImage: Boolean(uploadedDataUrl),
       messages: Array.isArray(messages) ? messages : [],
     }),
-    webSearch ? searchWebForData(targetedSearchQuery).catch(() => null) : Promise.resolve(null),
+    webSearch !== false ? searchWebForData(targetedSearchQuery).catch(() => null) : Promise.resolve(null),
   ]);
 
   // Determine whether attached image is genuinely a Brand Logo OR a scene/sample/reference image
@@ -457,10 +457,12 @@ export async function createStudioProjectFromPrompt(params: {
     screenplay.beats.map(async (sb, idx): Promise<StudioBeat> => {
       let beatArchetype: StudioBeatArchetype = sb.archetype;
       const customImage: string | null = userImageSlotMap.get(idx) || null;
-      const isOutro =
-        idx === screenplay.beats.length - 1 ||
-        beatArchetype === 'brand_logo_outro' ||
-        sb.role === 'endcard';
+      const isLastBeat = idx === screenplay.beats.length - 1;
+      const hasTerminalLines = Array.isArray(sb.terminalLines) && sb.terminalLines.length > 0;
+      if (!isLastBeat && hasTerminalLines && (beatArchetype === 'brand_logo_outro' || beatArchetype !== 'terminal_typing')) {
+        beatArchetype = 'terminal_typing';
+      }
+      const isOutro = isLastBeat || beatArchetype === 'brand_logo_outro';
 
       let photoDataUrl: string | null = null;
       let videoUrl: string | null = null;
@@ -568,7 +570,7 @@ export async function createStudioProjectFromPrompt(params: {
 
       return {
         id: sb.id || `beat-${idx}`,
-        role: sb.role,
+        role: !isLastBeat && beatArchetype === 'terminal_typing' && sb.role === 'endcard' ? 'payoff' : sb.role,
         archetype: beatArchetype,
         cameraMove: sb.cameraMove || 'push-in',
         durationSec: ttsRes ? Math.max(sb.durationSec, ttsRes.audioDurationSec) : sb.durationSec,
@@ -859,6 +861,7 @@ Return STRICT JSON ONLY:
       imageDataUrl: attachmentKind === 'image' ? attachmentDataUrl : undefined,
       imageRole: attachmentRole,
       fileTextContext: attachmentText,
+      webSearch: useWebSearch !== false,
       existingProjectId: project.id,
       existingHistory: [...(project.assistantHistory || []), userHistoryItem],
     });

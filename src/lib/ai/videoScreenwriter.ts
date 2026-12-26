@@ -219,14 +219,10 @@ function inferDefaultSubjectTitle(prompt: string, intent: VideoConsumerIntent): 
   return words.join(' ') || 'Studio Hikoya';
 }
 
-function inferDomainOrHandle(prompt: string, subject: string): string {
+function inferDomainOrHandle(prompt: string, _subject: string): string {
   const urlMatch = prompt.match(/(?:https?:\/\/)?([a-z0-9-]+(?:\.[a-z0-9-]+)+)/i);
   if (urlMatch?.[1]) return urlMatch[1].toLowerCase().slice(0, 48);
-  const slug = subject
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '')
-    .slice(0, 18);
-  return slug ? `${slug}.uz` : 'ai.iportal.uz';
+  return 'ai.iportal.uz';
 }
 
 function cleanAsciiKeywords(text: string, maxWords = 6): string {
@@ -441,7 +437,7 @@ function buildCohesiveFallbackScreenplay(
       },
       {
         id: 'b6',
-        role: 'endcard',
+        role: 'payoff',
         archetype: isTech ? 'terminal_typing' : 'photo_story_card',
         polarity: 'dark',
         durationSec: beatDur,
@@ -655,7 +651,7 @@ function buildCohesiveFallbackScreenplay(
     },
     {
       id: 'b6',
-      role: 'endcard',
+      role: 'payoff',
       archetype: isTech ? 'terminal_typing' : 'kinetic_quote',
       polarity: 'dark',
       durationSec: beatDur,
@@ -792,14 +788,15 @@ Write ONE cohesive ${beatCount}-chapter video script (~${targetSec}s, ~3.6-5.2s/
 
 MANDATORY RULES:
 1. STRICT SUBJECT FIDELITY: If [CRAWLED WEBSITE DATA] is provided, 100% of the script MUST be about THAT website's REAL product/service — NEVER invent unrelated tools.
-2. STRICT CREATIVE DIVERSITY & NO-REPEAT RULE:
+2. HARD ANTI-HALLUCINATION RULE: NEVER invent fictional platforms, apps, or fake domains like "DevFree", "devfree.uz", "DevAI", "FreeHub", "SmartApp", "TechFlow"! Use ONLY real brands/URLs explicitly mentioned by the user OR real existing services/facts from the [WEB SEARCH DATA] context (or well-known real services like GitHub "free-for-dev", Vercel, Cloudflare, Supabase, Groq, iPortal AI "ai.iportal.uz"). If no specific brand was requested, present the real ecosystem/collection honestly instead of making up a fake company name.
+3. STRICT CREATIVE DIVERSITY & NO-REPEAT RULE:
    - NEVER repeat the same "archetype" on consecutive beats!
    - Use AT LEAST 6 DIFFERENT archetypes across a 7-8 beat video!
    - Recommended domain arcs:
      * Tech/AI/SaaS/Dev/App: pain_cards_fan -> website_showcase or photo_story_card -> bento_stack_grid (4-6 cards) -> matrix_nodes or isometric_stack -> strikethrough_compare -> bento_metrics -> terminal_typing or brand_logo_outro -> social_cta_card.
      * Business/Finance/Marketing/Product: pain_cards_fan -> photo_story_card -> bento_stack_grid -> strikethrough_compare -> bento_metrics -> timeline_steps -> brand_logo_outro -> social_cta_card.
      * History/Education/Travel/Food/Culture: hero_3d_title -> photo_story_card -> map_route_flow or timeline_steps -> bento_stack_grid -> strikethrough_compare or kinetic_quote -> bento_metrics -> photo_story_card -> social_cta_card or brand_logo_outro.
-3. POPULATE RICH VISUAL FIELDS ON EVERY BEAT:
+4. POPULATE RICH VISUAL FIELDS ON EVERY BEAT:
    - "kicker": short 1-2 word chapter tag (e.g. "MUAMMO", "TOPILMA", "IMKONIYATLAR", "FARQI", "ISBOT", "AMALDA", "HAVOLA").
    - "headline": 2-4 punchy words (<=30 chars).
    - "headlineAccent": optional 2-3 word punchy colored 2nd line (e.g. "Hali ham to'laysizmi?", "Barchasi bepul.", "Eng muhimi?").
@@ -809,9 +806,9 @@ MANDATORY RULES:
    - "polarity": "dark" or "light" (alternate thoughtfully for visual contrast!).
    - "mediaQuery": 2-4 literal English visual keywords (NEVER Uzbek words or URLs).
    - Archetype-specific payloads (REQUIRED when using that archetype):
-     * pain_cards_fan -> "bentoCards": 3 items [{ "icon":"zap|chart|shield", "title":"...", "subtitle":"...", "badge":"$49/oy", "bad":true }]
+     * pain_cards_fan -> "bentoCards": 3 items [{ "icon":"zap|chart|shield", "title":"...", "subtitle":"...", "badge":"$20/oy", "bad":true }]. For pain_cards_fan: bentoCards (3 items, all bad: true) MUST show the real PAIN, COST, or FRICTION (e.g. Hosting "$20/oy", Domen "$15/yil", AI API "$30/oy", or "Pullik", "Sekin", "Qimmat"). NEVER write "$0", "FREE", or "BEPUL" on a pain_cards_fan card!
      * bento_stack_grid -> "bentoCards": 4-6 items [{ "icon":"globe|mail|server|db|code|spark|chart|shield|zap|layers", "title":"...", "subtitle":"...", "badge":"TAG" }]
-     * strikethrough_compare / comparison_split -> "comparison": { "leftTitle":"...", "leftPoints":[2-3], "rightTitle":"...", "rightPoints":[2-3] }
+     * strikethrough_compare / comparison_split -> "comparison": { "leftTitle":"...", "leftPoints":[2-3], "rightTitle":"...", "rightPoints":[2-3] }. For strikethrough_compare: comparison.leftTitle and comparison.leftPoints MUST be the OLD / BAD / EXPENSIVE / PROBLEM side (it gets crossed out with a red × strikethrough line!), and comparison.rightTitle and comparison.rightPoints MUST be the NEW / GOOD / FREE / SOLUTION side (it gets glowing ✓ checkmarks!).
      * bento_metrics -> "metrics": 3 items [{ "value":"...", "label":"...", "note":"..." }]
      * terminal_typing -> "terminalLines": 2-4 realistic CLI/log lines
      * matrix_nodes -> "matrixConfig": { "total":24, "active":6, "label":"6 / 24 faol" }
@@ -852,7 +849,7 @@ Return STRICT COMPACT JSON ONLY (no markdown, no comments):
     ? `[CRAWLED WEBSITE DATA — PRIMARY SOURCE OF TRUTH]\n${siteContext.trim().slice(0, 1100)}\n\n`
     : '';
   const webBlock = webContext?.trim()
-    ? `[WEB SEARCH DATA]\n${webContext.trim().slice(0, 800)}\n\n`
+    ? `[WEB SEARCH DATA]\n${webContext.trim().slice(0, 1200)}\n\n`
     : '';
 
   const userMsg = `${siteBlock}${webBlock}Write the ${beatCount}-beat screenplay (~${targetSec}s, ${isVertical ? '9:16 Reels' : '16:9 Landscape'}) in ${langName}:
@@ -889,9 +886,15 @@ Has Uploaded User Logo/Photo: ${hasUserImage} (role: ${intent.userImageRole})`;
 
       const beats: ScreenplayBeat[] = rawBeats.map((b: Record<string, unknown>, idx: number): ScreenplayBeat => {
         const fbBeat = fallback.beats[Math.min(idx, fallback.beats.length - 1)];
+        const isLastBeat = idx === rawBeats.length - 1;
+        const hasTerminalLines = Array.isArray(b?.terminalLines) && b.terminalLines.length > 0;
         let arch: ScreenplayBeatArchetype = VALID_ARCHETYPES.has(b?.archetype as ScreenplayBeatArchetype)
           ? (b.archetype as ScreenplayBeatArchetype)
           : fbBeat.archetype;
+
+        if (!isLastBeat && hasTerminalLines && (arch === 'brand_logo_outro' || arch !== 'terminal_typing')) {
+          arch = 'terminal_typing';
+        }
 
         // Enforce strict NO-CONSECUTIVE-REPEAT rule
         if (prevArchetype && arch === prevArchetype) {
@@ -901,6 +904,9 @@ Has Uploaded User Logo/Photo: ${hasUserImage} (role: ${intent.userImageRole})`;
           );
           const candidateAny = ARCHETYPE_DIVERSITY_POOL.find((a) => a !== prevArchetype);
           arch = candidateFromFb || candidateUnused || candidateAny || 'bento_metrics';
+        }
+        if (!isLastBeat && hasTerminalLines && prevArchetype !== 'terminal_typing') {
+          arch = 'terminal_typing';
         }
         prevArchetype = arch;
         usedArchetypes.add(arch);
@@ -993,7 +999,7 @@ Has Uploaded User Logo/Photo: ${hasUserImage} (role: ${intent.userImageRole})`;
             : undefined;
 
         const rawComp = b?.comparison as Record<string, unknown> | undefined;
-        const comparison =
+        let comparison =
           arch === 'comparison_split' || arch === 'strikethrough_compare'
             ? rawComp && (rawComp.leftTitle || Array.isArray(rawComp.leftPoints))
               ? {
@@ -1020,22 +1026,42 @@ Has Uploaded User Logo/Photo: ${hasUserImage} (role: ${intent.userImageRole})`;
                 }
             : undefined;
 
+        if (arch === 'strikethrough_compare' && comparison) {
+          const POSITIVE_TITLE_RE = /\b(bepul|free|yangi|zamonaviy|tezkor|smart|pro|to['ʻ‘’]?g['ʻ‘’]?ri|optimal|real)\b/i;
+          const NEGATIVE_TITLE_RE = /\b(pullik|paid|eski|qimmat|sekin|xato|tasodifiy|oddiy|qo['ʻ‘’]?lda|random|old|slow)\b/i;
+          if (POSITIVE_TITLE_RE.test(comparison.leftTitle) && NEGATIVE_TITLE_RE.test(comparison.rightTitle)) {
+            comparison = {
+              leftTitle: comparison.rightTitle,
+              leftPoints: comparison.rightPoints,
+              rightTitle: comparison.leftTitle,
+              rightPoints: comparison.leftPoints,
+            };
+          }
+        }
+
         const rawBentoCards = Array.isArray(b?.bentoCards) ? b.bentoCards : [];
         let bentoCards: BentoCardItem[] | undefined;
         if (arch === 'pain_cards_fan') {
+          const PAIN_FALLBACK_BADGES = ['$20+/oy', 'PULLIK', 'XARAJAT'] as const;
+          const FAKE_FREE_PAIN_BADGE_RE = /^\s*(\$?\s*0(\s*\/\s*\w+)?|free|bepul|0\s*so['ʻ‘’]?m)\s*$/i;
           if (rawBentoCards.length >= 2) {
-            bentoCards = rawBentoCards.slice(0, 4).map((c: Record<string, unknown>, ci: number) => ({
-              icon: normalizeBentoIcon(c?.icon, VALID_BENTO_ICON_KEYS[(ci + 6) % VALID_BENTO_ICON_KEYS.length]),
-              title: sanitizeCopy(c?.title, `Muammo ${ci + 1}`, 28),
-              subtitle: sanitizeCopy(c?.subtitle, 'Vaqt va resurs sarfi', 56),
-              badge: sanitizeCopy(c?.badge, 'XARAJAT', 14),
-              bad: c?.bad !== false,
-            }));
+            bentoCards = rawBentoCards.slice(0, 4).map((c: Record<string, unknown>, ci: number) => {
+              const fallbackBadge = PAIN_FALLBACK_BADGES[ci % PAIN_FALLBACK_BADGES.length];
+              const sanitizedBadge = sanitizeCopy(c?.badge, fallbackBadge, 14);
+              const badge = FAKE_FREE_PAIN_BADGE_RE.test(sanitizedBadge) ? fallbackBadge : sanitizedBadge;
+              return {
+                icon: normalizeBentoIcon(c?.icon, VALID_BENTO_ICON_KEYS[(ci + 6) % VALID_BENTO_ICON_KEYS.length]),
+                title: sanitizeCopy(c?.title, `Muammo ${ci + 1}`, 28),
+                subtitle: sanitizeCopy(c?.subtitle, 'Vaqt va resurs sarfi', 56),
+                badge,
+                bad: true,
+              };
+            });
           } else {
             bentoCards = [
-              { icon: 'zap', title: 'Sekin jarayon', subtitle: truncateWordsCleanly(subline, 44) || 'Ko‘p vaqt ketadi', badge: 'SEKIN', bad: true },
-              { icon: 'chart', title: 'Ortiqcha xarajat', subtitle: 'Har oy qo‘shimcha to‘lovlar', badge: 'QIMMAT', bad: true },
-              { icon: 'shield', title: 'Murakkab boshqaruv', subtitle: 'Qo‘lda nazorat qilish qiyin', badge: 'XATO', bad: true },
+              { icon: 'zap', title: 'Sekin jarayon', subtitle: truncateWordsCleanly(subline, 44) || 'Ko‘p vaqt ketadi', badge: '$20+/oy', bad: true },
+              { icon: 'chart', title: 'Ortiqcha xarajat', subtitle: 'Har oy qo‘shimcha to‘lovlar', badge: 'PULLIK', bad: true },
+              { icon: 'shield', title: 'Murakkab boshqaruv', subtitle: 'Qo‘lda nazorat qilish qiyin', badge: 'XARAJAT', bad: true },
             ];
           }
         } else if (arch === 'bento_stack_grid') {
@@ -1130,9 +1156,13 @@ Has Uploaded User Logo/Photo: ${hasUserImage} (role: ${intent.userImageRole})`;
         const defaultMove =
           idx === 0 ? 'push-in' : idx === rawBeats.length - 1 ? 'settle' : idx % 2 === 1 ? 'orbit-right' : 'pull-back';
 
+        const rawRole = typeof b?.role === 'string' ? (b.role as ScreenplayBeat['role']) : fbBeat.role;
+        const role: ScreenplayBeat['role'] =
+          !isLastBeat && arch === 'terminal_typing' && rawRole === 'endcard' ? 'payoff' : rawRole;
+
         return {
           id: `beat-${idx}`,
-          role: typeof b?.role === 'string' ? (b.role as ScreenplayBeat['role']) : fbBeat.role,
+          role,
           archetype: arch,
           cameraMove: VALID_MOVES.has(String(b?.cameraMove))
             ? (b.cameraMove as ScreenplayBeat['cameraMove'])
@@ -1227,7 +1257,7 @@ Fix EVERY beat so the video reads like an award-winning viral motion film:
 1. LOGICAL SPINE: Hook/Problem -> Discovery -> Capabilities/Mechanism -> Contrast/Proof -> Terminal/Payoff -> Final CTA.
 2. SCREEN ↔ VOICE MATCH & TIGHT COPY: Each beat's "headline" MUST be STRICT MAX 2–4 PUNCHY WORDS (<= 34 chars). "subline" MUST be MAX 3–6 SHORT WORDS (<= 48 chars), never repeating headline. Both MUST match "narration" and "visualItems".
 3. NATURAL AGENCY VOICE & COMPLETE GRAMMAR: Every "narration" MUST be a complete natural sentence ending with a proper verb (6-11 words). Fix literal translations ("Boshlang'ichdan dasturxonga", "Xulosa qilib aytganda", "modelga o'rgatiladi" -> "model o'qitiladi", "durak" -> "bekat").
-4. ZERO FAKE CLICHES: Remove invented generic names ("AIPlatform", "Brand Studio", "UzTrain") unless explicitly in user prompt.
+4. ZERO FAKE CLICHES OR HALLUCINATED BRANDS: Remove invented generic names or fake domains ("DevFree", "devfree.uz", "DevAI", "FreeHub", "SmartApp", "TechFlow", "AIPlatform", "Brand Studio", "UzTrain") unless explicitly in user prompt. Keep real services (GitHub free-for-dev, Cloudflare, Vercel, Supabase, Groq, ai.iportal.uz).
 
 Return STRICT JSON ONLY:
 {"beats":[{"i":0,"kicker":"...","headline":"...","subline":"...","narration":"..."}]}`;

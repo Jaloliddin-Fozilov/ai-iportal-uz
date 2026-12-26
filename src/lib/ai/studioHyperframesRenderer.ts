@@ -17,7 +17,7 @@ const globalForHfStudio = globalThis as unknown as {
 };
 
 const BROWSER_IDLE_CLOSE_MS = 45_000;
-const RENDER_FPS = 30;
+const RENDER_FPS = 24;
 const MAX_RENDER_DURATION_SEC = 60;
 
 export type ViralMotionWorldClass =
@@ -1671,7 +1671,7 @@ function renderOpusWorldForegroundMarkup(opusWorldClass: string): string {
 
 export function buildStudioHyperframesHtml(
   project: StudioProject,
-  options?: { disableRemoteVideos?: boolean }
+  options?: { disableRemoteVideos?: boolean; isHeadlessFast?: boolean }
 ): string {
   const effectiveProject: StudioProject = options?.disableRemoteVideos
     ? {
@@ -1699,6 +1699,7 @@ export function buildStudioHyperframesHtml(
   const tplId = String(project.templateId || '');
   const projectViralWorld = resolveViralWorldClass(tplId);
   const disableRemoteVideos = Boolean(options?.disableRemoteVideos);
+  const isHeadlessFast = Boolean(options?.isHeadlessFast);
   const opusWorldClass =
     tplId === 'opus-dark-keynote'
       ? 'hf-opus-keynote'
@@ -5598,10 +5599,41 @@ export function buildStudioHyperframesHtml(
       gap: calc(var(--u) * 0.8);
       font-size: calc(var(--u) * 1.65);
       color: var(--v-muted);
+    }${
+      isHeadlessFast
+        ? `
+    .hf-headless-fast *,
+    .hf-headless-fast *::before,
+    .hf-headless-fast *::after {
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
+    }
+    .hf-headless-fast .hf-grain-overlay {
+      display: none !important;
+    }
+    .hf-headless-fast .hf-beat {
+      filter: none !important;
+    }
+    .hf-headless-fast .hf-viral-card,
+    .hf-headless-fast .hf-vpain-card,
+    .hf-headless-fast .hf-vbento-card,
+    .hf-headless-fast .hf-vcomp-card,
+    .hf-headless-fast .hf-vcta-card,
+    .hf-headless-fast .hf-vterm-win,
+    .hf-headless-fast .hf-vbrowser-win {
+      background: var(--v-card-solid, rgba(13, 20, 38, 0.94));
+    }
+    .hf-headless-fast #hf-stage[data-active-polarity="light"] .hf-vpain-card,
+    .hf-headless-fast #hf-stage[data-active-polarity="light"] .hf-vbento-card,
+    .hf-headless-fast #hf-stage[data-active-polarity="light"] .hf-vcomp-card,
+    .hf-headless-fast #hf-stage[data-active-polarity="light"] .hf-vcta-card {
+      background: rgba(255, 255, 255, 0.96);
+    }`
+        : ''
     }
   </style>
 </head>
-<body>
+<body${isHeadlessFast ? ' class="hf-headless-fast"' : ''}>
   <div id="hf-viewport-wrap">
     <main id="hf-stage" class="${aspectClass}${captionsConfig.enabled ? ' hf-captions-on' : ''}${opusWorldClass ? ` ${opusWorldClass}` : ''}${projectViralWorld ? ` hf-viral-stage ${projectViralWorld}` : ''}" data-active-polarity="${beatMeta[0]?.polarity || 'dark'}" data-active-viral="${beatMeta[0]?.isViral ? 'true' : 'false'}">
       <div class="hf-orb hf-orb-1"></div>
@@ -6058,6 +6090,7 @@ export function buildStudioHyperframesHtml(
         }
       }
 
+      var isHeadlessFast = document.body.classList.contains('hf-headless-fast');
       var beatEls = document.querySelectorAll('.hf-beat');
       for (var i = 0; i < BEATS_META.length; i++) {
         var meta = BEATS_META[i];
@@ -6074,8 +6107,12 @@ export function buildStudioHyperframesHtml(
           if (meta.isViral) {
             master.fromTo(
               el,
-              { autoAlpha: 1, scale: 1.03, filter: 'blur(4px)' },
-              { autoAlpha: 1, scale: 1, filter: 'blur(0px)', duration: 0.26, ease: 'power2.out' },
+              isHeadlessFast
+                ? { autoAlpha: 1, scale: 1.035 }
+                : { autoAlpha: 1, scale: 1.03, filter: 'blur(4px)' },
+              isHeadlessFast
+                ? { autoAlpha: 1, scale: 1, duration: 0.26, ease: 'power2.out' }
+                : { autoAlpha: 1, scale: 1, filter: 'blur(0px)', duration: 0.26, ease: 'power2.out' },
               0
             );
           } else if (OPUS_WORLD === 'hf-opus-artdeco') {
@@ -6093,15 +6130,23 @@ export function buildStudioHyperframesHtml(
             if (meta.transition === 'whip') {
               master.fromTo(
                 el,
-                { autoAlpha: 0, xPercent: 12, scale: 1.03, filter: 'blur(4px)' },
-                { autoAlpha: 1, xPercent: 0, scale: 1, filter: 'blur(0px)', duration: 0.28, ease: 'power3.out' },
+                isHeadlessFast
+                  ? { autoAlpha: 0, xPercent: 12, scale: 1.035 }
+                  : { autoAlpha: 0, xPercent: 12, scale: 1.03, filter: 'blur(4px)' },
+                isHeadlessFast
+                  ? { autoAlpha: 1, xPercent: 0, scale: 1, duration: 0.28, ease: 'power3.out' }
+                  : { autoAlpha: 1, xPercent: 0, scale: 1, filter: 'blur(0px)', duration: 0.28, ease: 'power3.out' },
                 start
               );
             } else {
               master.fromTo(
                 el,
-                { autoAlpha: 0, filter: 'blur(6px)', scale: 1.04 },
-                { autoAlpha: 1, filter: 'blur(0px)', scale: 1, duration: 0.28, ease: 'power2.out' },
+                isHeadlessFast
+                  ? { autoAlpha: 0, scale: 1.035 }
+                  : { autoAlpha: 0, filter: 'blur(6px)', scale: 1.04 },
+                isHeadlessFast
+                  ? { autoAlpha: 1, scale: 1, duration: 0.28, ease: 'power2.out' }
+                  : { autoAlpha: 1, filter: 'blur(0px)', scale: 1, duration: 0.28, ease: 'power2.out' },
                 start
               );
             }
@@ -6136,8 +6181,12 @@ export function buildStudioHyperframesHtml(
           } else {
             master.fromTo(
               el,
-              { autoAlpha: 0, filter: 'blur(20px)', scale: 1.06 },
-              { autoAlpha: 1, filter: 'blur(0px)', scale: 1, duration: transDur, ease: 'power2.out' },
+              isHeadlessFast
+                ? { autoAlpha: 0, scale: 1.035 }
+                : { autoAlpha: 0, filter: 'blur(20px)', scale: 1.06 },
+              isHeadlessFast
+                ? { autoAlpha: 1, scale: 1, duration: transDur, ease: 'power2.out' }
+                : { autoAlpha: 1, filter: 'blur(0px)', scale: 1, duration: transDur, ease: 'power2.out' },
               start
             );
           }
@@ -6867,7 +6916,10 @@ export async function renderStudioProjectWithHyperFrames(
     const totalDurStr = totalDuration.toFixed(3);
     const fps = RENDER_FPS;
     const totalFrames = Math.max(1, Math.round(durationSec * fps));
-    const html = buildStudioHyperframesHtml(project, { disableRemoteVideos: true });
+    const html = buildStudioHyperframesHtml(project, {
+      disableRemoteVideos: true,
+      isHeadlessFast: true,
+    });
 
     const preset =
       project.bgMusicPreset && project.bgMusicPreset !== 'none'
@@ -7120,7 +7172,7 @@ export async function renderStudioProjectWithHyperFrames(
 
         const shot = (await cdp.send('Page.captureScreenshot', {
           format: 'jpeg',
-          quality: 88,
+          quality: 84,
           optimizeForSpeed: true,
         })) as { data: string };
 

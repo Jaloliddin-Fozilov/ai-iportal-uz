@@ -658,7 +658,7 @@ function drawTopHudRow(
   vScale: number,
   beatProg: number
 ): void {
-  const hudY = H * (isVert ? 0.065 : 0.065);
+  const hudY = isVert ? H * 0.056 : H * 0.048;
   const padX = W * (isVert ? 0.072 : 0.055);
   const enter = easeOutExpo(beatProg / 0.22);
 
@@ -927,7 +927,9 @@ function drawViralCaptions(
       ? H * (isVert ? 0.105 : 0.095)
       : pos === 'center'
         ? H * 0.5
-        : H * (isVert ? 0.835 : 0.865);
+        : isVert
+          ? H * 0.855
+          : H * 0.86;
 
   const fontSize = Math.round((isVert ? 24 : 25) * vScale * scale);
   ctx.save();
@@ -1041,7 +1043,7 @@ function drawFootnote(
   ctx.fillStyle = theme.muted;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(fitText(ctx, note, W * 0.84), W / 2, H * (isVert ? 0.915 : 0.935));
+  ctx.fillText(fitText(ctx, note, W * 0.84), W / 2, isVert ? H * 0.95 : H * 0.945);
   ctx.restore();
 }
 
@@ -1123,6 +1125,8 @@ function renderPainCardsFan(
   theme: WorldTheme,
   beat: StudioBeat,
   stage: { x: number; y: number; w: number; h: number },
+  W: number,
+  isVert: boolean,
   vScale: number,
   beatProg: number
 ): void {
@@ -1151,32 +1155,39 @@ function renderPainCardsFan(
     });
   }
 
-  const angles = [-9, 0, 9];
-  const delays = [0.08, 0.22, 0.36];
-  const cardW = Math.min(stage.w * 0.88, 500 * vScale);
-  const cardH = Math.min(stage.h * 0.27, 132 * vScale);
-  const gapY = cardH * 0.96;
-  const startY = stage.y + (stage.h - (gapY * 2 + cardH)) / 2;
+  const angles = [-7, 0, 7];
+  const delays = [0.08, 0.2, 0.32];
+  const cardW = isVert ? W * 0.275 : Math.min(stage.w * 0.33, 215 * vScale);
+  const cardH = isVert
+    ? Math.min(stage.h * 0.54, cardW * 1.32)
+    : Math.min(stage.h * 0.68, cardW * 1.28);
+  const offsetX = isVert ? W * 0.305 : cardW * 0.96;
+  const xOffsets = [-offsetX, 0, offsetX];
+  const yOffsets = [14 * vScale, -12 * vScale, 14 * vScale];
+  const baseCx = stage.x + stage.w / 2;
+  const baseCy = stage.y + stage.h / 2;
+  const drawOrder = [0, 2, 1];
 
-  items.forEach((item, i) => {
+  for (const i of drawOrder) {
+    const item = items[i];
     const t = clamp((beatProg - delays[i]) / 0.28, 0, 1);
     const e = easeOutBack(t);
-    if (t <= 0) return;
+    if (t <= 0) continue;
 
-    const cx = stage.x + stage.w / 2;
-    const cy = startY + i * gapY + cardH / 2 + (1 - e) * 38 * vScale;
+    const cx = baseCx + xOffsets[i] * e;
+    const cy = baseCy + yOffsets[i] + (1 - e) * 44 * vScale;
     const rot = ((angles[i] * Math.PI) / 180) * e;
 
     ctx.save();
     ctx.globalAlpha = clamp(t * 2, 0, 1);
     ctx.translate(cx, cy);
     ctx.rotate(rot);
-    ctx.scale(0.88 + 0.12 * e, 0.88 + 0.12 * e);
+    ctx.scale(0.84 + 0.16 * e, 0.84 + 0.16 * e);
 
     const x = -cardW / 2;
     const y = -cardH / 2;
-    const isDanger = i !== 1;
-    const pillColor = isDanger ? theme.danger : '#f59e0b';
+    const pad = Math.round(14 * vScale);
+    const pillColor = theme.danger;
 
     drawGlassCard(
       ctx,
@@ -1185,15 +1196,15 @@ function renderPainCardsFan(
       y,
       cardW,
       cardH,
-      18 * vScale,
-      hexToRgba(pillColor, 0.38)
+      16 * vScale,
+      hexToRgba(pillColor, i === 1 ? 0.56 : 0.38)
     );
 
-    // Icon box
-    const iconBox = cardH * 0.56;
-    const ibx = x + 18 * vScale;
-    const iby = y + (cardH - iconBox) / 2;
-    rr(ctx, ibx, iby, iconBox, iconBox, 14 * vScale);
+    // Top row: Icon box on left + Red badge pill on right
+    const iconBox = Math.round(38 * vScale);
+    const ibx = x + pad;
+    const iby = y + pad;
+    rr(ctx, ibx, iby, iconBox, iconBox, 11 * vScale);
     ctx.fillStyle = hexToRgba(pillColor, 0.16);
     ctx.fill();
     drawVectorIcon(
@@ -1201,47 +1212,52 @@ function renderPainCardsFan(
       normalizeIconName(item.icon, i),
       ibx + iconBox / 2,
       iby + iconBox / 2,
-      iconBox * 0.62,
+      iconBox * 0.58,
       pillColor
     );
 
-    // Badge pill on right
     const badgeTxt = (item.badge || 'PAID PLAN').toUpperCase();
-    ctx.font = `700 ${Math.round(11.5 * vScale)}px ${theme.fontMono}`;
-    const bw = Math.min(cardW * 0.32, ctx.measureText(badgeTxt).width + 20 * vScale);
-    const bh = 26 * vScale;
-    const bx = x + cardW - bw - 16 * vScale;
-    const by = y + 18 * vScale;
+    ctx.font = `700 ${Math.round(9.5 * vScale)}px ${theme.fontMono}`;
+    const maxBadgeW = Math.max(40 * vScale, cardW - pad * 2 - iconBox - 8 * vScale);
+    const bw = Math.min(maxBadgeW, ctx.measureText(badgeTxt).width + 16 * vScale);
+    const bh = Math.round(22 * vScale);
+    const bx = x + cardW - pad - bw;
+    const by = iby + (iconBox - bh) / 2;
     rr(ctx, bx, by, bw, bh, bh / 2);
     ctx.fillStyle = hexToRgba(pillColor, 0.18);
     ctx.fill();
-    ctx.strokeStyle = hexToRgba(pillColor, 0.45);
+    ctx.strokeStyle = hexToRgba(pillColor, 0.48);
     ctx.lineWidth = 1;
     ctx.stroke();
 
     ctx.fillStyle = pillColor;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(fitText(ctx, badgeTxt, bw - 12 * vScale), bx + bw / 2, by + bh / 2);
+    ctx.fillText(fitText(ctx, badgeTxt, bw - 10 * vScale), bx + bw / 2, by + bh / 2);
 
-    // Title & subtitle
-    const textX = ibx + iconBox + 16 * vScale;
-    const titleMaxW = bx - textX - 10 * vScale;
+    // Title & subtitle stacked cleanly below top row
+    const innerW = cardW - pad * 2;
+    const titleY = iby + iconBox + 14 * vScale;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
-    ctx.font = `700 ${Math.round(19 * vScale)}px ${theme.fontDisplay}`;
+    ctx.font = `700 ${Math.round(15.5 * vScale)}px ${theme.fontDisplay}`;
     ctx.fillStyle = theme.ink;
-    ctx.fillText(fitText(ctx, item.title, titleMaxW), textX, y + 22 * vScale);
+    const titleLines = wrapLines(ctx, item.title, innerW, 2);
+    const titleLineH = 19.5 * vScale;
+    titleLines.forEach((ln, li) => {
+      ctx.fillText(ln, x + pad, titleY + li * titleLineH);
+    });
 
-    ctx.font = `500 ${Math.round(14 * vScale)}px ${theme.fontBody}`;
+    const subY = titleY + titleLines.length * titleLineH + 8 * vScale;
+    ctx.font = `500 ${Math.round(12 * vScale)}px ${theme.fontBody}`;
     ctx.fillStyle = theme.muted;
-    const subLines = wrapLines(ctx, item.subtitle, cardW - (textX - x) - 18 * vScale, 2);
+    const subLines = wrapLines(ctx, item.subtitle, innerW, 3);
     subLines.forEach((ln, li) => {
-      ctx.fillText(ln, textX, y + 52 * vScale + li * 19 * vScale);
+      ctx.fillText(ln, x + pad, subY + li * 16 * vScale);
     });
 
     ctx.restore();
-  });
+  }
 }
 
 // ── Widget 2: bento_stack_grid ────────────────────────────────────────────────
@@ -2909,7 +2925,7 @@ export function renderViralMotionFrame(params: ViralMotionRenderParams): boolean
   // 5. Center Stage Interactive Animated Widget
   const arch = beat.archetype;
   if (arch === 'pain_cards_fan') {
-    renderPainCardsFan(ctx, theme, beat, stageZone, vScale, beatProg);
+    renderPainCardsFan(ctx, theme, beat, stageZone, W, isVert, vScale, beatProg);
   } else if (arch === 'bento_stack_grid') {
     renderBentoStackGrid(ctx, theme, beat, stageZone, isVert, vScale, beatProg);
   } else if (arch === 'strikethrough_compare') {
