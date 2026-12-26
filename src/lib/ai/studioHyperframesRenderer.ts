@@ -5607,6 +5607,7 @@ export function buildStudioHyperframesHtml(
     .hf-headless-fast *::after {
       backdrop-filter: none !important;
       -webkit-backdrop-filter: none !important;
+      will-change: auto !important;
     }
     .hf-headless-fast .hf-grain-overlay {
       display: none !important;
@@ -5622,6 +5623,7 @@ export function buildStudioHyperframesHtml(
     .hf-headless-fast .hf-vterm-win,
     .hf-headless-fast .hf-vbrowser-win {
       background: var(--v-card-solid, rgba(13, 20, 38, 0.94));
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35) !important;
     }
     .hf-headless-fast #hf-stage[data-active-polarity="light"] .hf-vpain-card,
     .hf-headless-fast #hf-stage[data-active-polarity="light"] .hf-vbento-card,
@@ -6716,8 +6718,27 @@ export function buildStudioHyperframesHtml(
         }
       }
 
+      function getActiveBeatIdx(tSec) {
+        for (var i = 0; i < BEATS_META.length; i++) {
+          var bm = BEATS_META[i];
+          if (tSec >= bm.startSec && tSec < bm.startSec + bm.durationSec) {
+            return i;
+          }
+        }
+        if (BEATS_META.length > 0 && tSec >= BEATS_META[BEATS_META.length - 1].startSec) {
+          return BEATS_META.length - 1;
+        }
+        return 0;
+      }
+
       window.__hfSeek = function (tSec) {
         var clamped = Math.max(0, Math.min(TOTAL_DURATION, Number(tSec) || 0));
+        if (document.body.classList.contains('hf-headless-fast') && beatEls.length > 0) {
+          var activeIdx = getActiveBeatIdx(clamped);
+          for (var bi = 0; bi < beatEls.length; bi++) {
+            beatEls[bi].style.display = bi === activeIdx ? 'block' : 'none';
+          }
+        }
         master.time(clamped, false);
         updateCaptionForTime(clamped);
         updateViralWidgetsForTime(clamped);
@@ -6942,48 +6963,65 @@ export async function renderStudioProjectWithHyperFrames(
       `iportal-hf-${Date.now()}-${rand}.mp4`
     );
 
+    const workerCount = 3;
     const browser = await getSharedChromiumBrowser();
     const context = await browser.newContext({
       viewport: { width, height },
       deviceScaleFactor: 1,
     });
-    const page = await context.newPage();
+    let pages: Awaited<ReturnType<typeof context.newPage>>[] = [];
 
     try {
-      await page.addInitScript(() => {
+      await context.addInitScript(() => {
         (window as unknown as { __HF_MANUAL_SEEK?: boolean }).__HF_MANUAL_SEEK = true;
       });
+      pages = await Promise.all(
+        Array.from({ length: workerCount }, () => context.newPage())
+      );
 
       const pageErrors: string[] = [];
-      page.on('pageerror', (err) => {
-        pageErrors.push(err.message);
-      });
-
-      await page.setContent(html, { waitUntil: 'load', timeout: 30_000 });
-      await page.waitForFunction(
-        () => (window as unknown as { __hfReady?: boolean }).__hfReady === true,
-        { timeout: 15_000 }
-      );
-      if (hasVideoClips) {
-        await page
-          .waitForFunction(
-            () => {
-              const vids = Array.from(document.querySelectorAll('.hf-bg-video')) as HTMLVideoElement[];
-              return vids.every(
-                (v) => v.style.display === 'none' || v.readyState >= 1 || v.error !== null
-              );
-            },
-            { timeout: 3_000 }
-          )
-          .catch(() => {});
+      for (const p of pages) {
+        p.on('pageerror', (err) => {
+          pageErrors.push(err.message);
+        });
       }
-      await page.waitForTimeout(250);
+
+      await Promise.all(
+        pages.map(async (p) => {
+          await p.setContent(html, { waitUntil: 'load', timeout: 30_000 });
+          await p.waitForFunction(
+            () => (window as unknown as { __hfReady?: boolean }).__hfReady === true,
+            { timeout: 15_000 }
+          );
+          if (hasVideoClips) {
+            await p
+              .waitForFunction(
+                () => {
+                  const vids = Array.from(document.querySelectorAll('.hf-bg-video')) as HTMLVideoElement[];
+                  return vids.every(
+                    (v) => v.style.display === 'none' || v.readyState >= 1 || v.error !== null
+                  );
+                },
+                { timeout: 3_000 }
+              )
+              .catch(() => {});
+          }
+          await p
+            .evaluate(async () => {
+              if (document.fonts) {
+                await document.fonts.ready;
+              }
+            })
+            .catch(() => {});
+        })
+      );
+      await new Promise((r) => setTimeout(r, 250));
 
       if (pageErrors.length > 0) {
         throw new Error(`HyperFrames render pageerror: ${pageErrors[0]}`);
       }
 
-      const cdp = await context.newCDPSession(page);
+      const cdps = await Promise.all(pages.map((p) => context.newCDPSession(p)));
 
       const ffmpegArgs: string[] = [
         '-y',
@@ -7152,34 +7190,45 @@ export async function renderStudioProjectWithHyperFrames(
         });
       });
 
-      for (let f = 0; f < totalFrames; f++) {
-        const tSec = (f / totalFrames) * durationSec;
-        await page.evaluate((t: number) => {
-          (window as unknown as { __hfSeek: (sec: number) => void }).__hfSeek(t);
-        }, tSec);
+      ffmpegProc.stdin.on('error', () => {});
 
-        if (hasVideoClips) {
-          await page
-            .waitForFunction(
-              () => {
-                const vids = Array.from(document.querySelectorAll('.hf-bg-video')) as HTMLVideoElement[];
-                return vids.every((v) => v.style.display === 'none' || !v.seeking);
-              },
-              { timeout: 120 }
-            )
-            .catch(() => {});
-        }
+      for (let batchStart = 0; batchStart < totalFrames; batchStart += workerCount) {
+        const batchBufs = await Promise.all(
+          Array.from({ length: workerCount }, async (_, w) => {
+            const f = batchStart + w;
+            if (f >= totalFrames) return null;
+            const tSec = (f / totalFrames) * durationSec;
+            await pages[w].evaluate((t: number) => {
+              (window as unknown as { __hfSeek: (sec: number) => void }).__hfSeek(t);
+            }, tSec);
 
-        const shot = (await cdp.send('Page.captureScreenshot', {
-          format: 'jpeg',
-          quality: 84,
-          optimizeForSpeed: true,
-        })) as { data: string };
+            if (hasVideoClips) {
+              await pages[w]
+                .waitForFunction(
+                  () => {
+                    const vids = Array.from(document.querySelectorAll('.hf-bg-video')) as HTMLVideoElement[];
+                    return vids.every((v) => v.style.display === 'none' || !v.seeking);
+                  },
+                  { timeout: 120 }
+                )
+                .catch(() => {});
+            }
 
-        const frameBuf = Buffer.from(shot.data, 'base64');
-        const ok = ffmpegProc.stdin.write(frameBuf);
-        if (!ok) {
-          await new Promise<void>((res) => ffmpegProc.stdin.once('drain', res));
+            const shot = (await cdps[w].send('Page.captureScreenshot', {
+              format: 'jpeg',
+              quality: 82,
+              optimizeForSpeed: true,
+            })) as { data: string };
+            return Buffer.from(shot.data, 'base64');
+          })
+        );
+
+        for (const frameBuf of batchBufs) {
+          if (!frameBuf) continue;
+          const ok = ffmpegProc.stdin.write(frameBuf);
+          if (!ok) {
+            await new Promise<void>((res) => ffmpegProc.stdin.once('drain', res));
+          }
         }
       }
 
@@ -7197,7 +7246,7 @@ export async function renderStudioProjectWithHyperFrames(
           }
         }
       }
-      await page.close().catch(() => {});
+      await Promise.all(pages.map((p) => p.close().catch(() => {})));
       await context.close().catch(() => {});
       scheduleBrowserIdleShutdown();
     }

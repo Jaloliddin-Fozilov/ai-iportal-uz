@@ -204,7 +204,7 @@ function buildFallbackIntent(
     particleStyle,
     userImageRole,
     recommendedLayouts,
-    brandName: 'Brand Studio',
+    brandName: '',
     keyMessage: directives.cleanedPrompt.slice(0, 80),
     visualDirection: 'Cinematic studio atmosphere matching user prompt',
     useEmojis: Boolean(directives.wantsEmoji || (asksCommercial && !isSimple)),
@@ -220,6 +220,55 @@ function buildFallbackIntent(
       .map((s) => s.id),
     directives,
   };
+}
+
+const BANNED_FAKE_BRAND_RE =
+  /^(?:devfree|devai|techflow|smartapp|freehub|brand\s*studio|studio\s*craft|ai\s*platforma?|unknown|none|n\/a)$/i;
+
+/**
+ * Ensures `brandName` is only populated when explicitly grounded in the user's prompt
+ * or a crawled website URL, preventing invented placeholder brand names.
+ */
+function sanitizeIntentBrandName(rawBrand: unknown, prompt: string): string {
+  if (typeof rawBrand !== 'string') return '';
+  const trimmed = rawBrand.trim().slice(0, 24);
+  if (!trimmed) return '';
+
+  const promptLower = prompt.toLowerCase();
+  const normalizedPrompt = promptLower.replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const compactPrompt = promptLower.replace(/[^\p{L}\p{N}]/gu, '');
+  const normalizedBrand = trimmed.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const compactBrand = normalizedBrand.replace(/\s+/g, '');
+
+  if (!normalizedBrand) return '';
+
+  const exactMatch =
+    promptLower.includes(trimmed.toLowerCase()) ||
+    normalizedPrompt.includes(normalizedBrand) ||
+    (compactBrand.length >= 3 && compactPrompt.includes(compactBrand));
+
+  if (exactMatch) {
+    return trimmed;
+  }
+
+  // Reject known fictional placeholder brands unless explicitly written in the prompt
+  if (BANNED_FAKE_BRAND_RE.test(trimmed) || BANNED_FAKE_BRAND_RE.test(compactBrand)) {
+    return '';
+  }
+
+  const brandWords = normalizedBrand.split(/\s+/).filter((w) => w.length >= 3);
+  if (brandWords.some((word) => promptLower.includes(word) || normalizedPrompt.includes(word))) {
+    return trimmed;
+  }
+
+  // Exception: keep if prompt contains a crawled website URL (when site text isn't already appended)
+  const hasUrlInPrompt =
+    /(?:https?:\/\/[^\s]+|\bwww\.[^\s]+|\b[a-z0-9-]+\.(?:uz|com|org|net|io|ai|ru|co|app|dev)\b)/i.test(prompt);
+  if (hasUrlInPrompt) {
+    return trimmed;
+  }
+
+  return '';
 }
 
 /**
@@ -306,12 +355,16 @@ Return STRICT JSON ONLY:
   "creativeSkillDirection": "1 crisp sentence naming the exact visual treatment (e.g. orbit-ring opening + glass cards + ACES 3D lighting)",
   "object3dHint": "coffee_cup" | "torus_knot" | "rocket_craft" | "coin_stack" | "smartphone_3d" | "laptop_3d" | "trophy_cup" | "brain_neural" | "heart_pulse" | "hourglass_3d" | "compass_star" | "globe_network" | "city_blocks" | "crystal_cluster" | null,
   "markKindHint": "diamond_monogram" | "coffee_mark" | "rocket_mark" | "shield_mark" | "prism_mark" | "spark_mark",
-  "brandName": "Short brand/store/topic name (2-22 chars)",
+  "brandName": "ONLY an explicit real brand/product/domain name written in the prompt or crawled site title (2-24 chars), or \"\" (EMPTY STRING) if none",
   "keyMessage": "1 crisp proposition in pure target language (pure Uzbek Latin: use bekat/yangi/ajoyib, NEVER Turkish durak/tazelik/harika)",
   "visualDirection": "Vivid English photography & scene description",
   "useEmojis": true | false,
   "minimalStyle": false
-}`;
+}
+
+STRICT BRAND NAME RULE:
+- "brandName" MUST ONLY be populated if the user EXPLICITLY wrote a real brand/product/domain name in their prompt (or a crawled site title exists).
+- If the user prompt is about a general topic without a specific brand name (e.g. free developer tools, AI models, history, business tips), return "brandName": "" (EMPTY STRING). NEVER invent a fictional brand name like DevFree, DevAI, TechFlow, SmartApp, FreeHub!`;
 
   const userMsg = `Raw User Prompt: "${prompt}"
 Attached User Image/Logo: ${hasUserImage}
@@ -411,9 +464,7 @@ ${skillShortlistBlock}`;
         recommendedLayouts: layouts.length >= 3 ? layouts : fallback.recommendedLayouts,
         object3dHint: typeof parsed.object3dHint === 'string' && parsed.object3dHint ? (parsed.object3dHint as Object3DKind) : undefined,
         markKindHint: typeof parsed.markKindHint === 'string' ? (parsed.markKindHint as StudioMarkKind) : undefined,
-        brandName: typeof parsed.brandName === 'string' && parsed.brandName.trim()
-          ? parsed.brandName.trim().slice(0, 24)
-          : fallback.brandName,
+        brandName: sanitizeIntentBrandName(parsed.brandName, prompt),
         keyMessage: typeof parsed.keyMessage === 'string' && parsed.keyMessage.trim()
           ? parsed.keyMessage.trim().slice(0, 140)
           : fallback.keyMessage,
